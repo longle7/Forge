@@ -1,0 +1,11 @@
+{
+  "name": "forge-barcode-scanner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Scan a food's barcode with the iPhone camera (AVFoundation). The ML Kit plugin only ships for CocoaPods, and Forge's iPhone project uses Swift packages.",
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  }
+}

@@ -1,9 +1,11 @@
-import { useEffect, useState, type ChangeEvent } from 'react'
+import { registerPlugin } from '@capacitor/core'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
   deleteSavedMeal,
   getRecentFoods,
   getSavedMeals,
+  isNative,
   MEALS,
   randomId,
   saveFoodEntry,
@@ -92,10 +94,28 @@ function mealAt(now: Date): Meal {
   return hour < 10.5 ? 'breakfast' : hour < 15 ? 'lunch' : hour < 21 ? 'dinner' : 'snack'
 }
 
+// The iPhone's camera barcode scanner (plugins/barcode-scanner). Cancel rejects with the code "CANCELED".
+const BarcodeScanner = registerPlugin<{ scan(): Promise<{ code: string }> }>('BarcodeScanner')
+const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
+
+/** Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. */
 function FoodSearch({ onChoose }: { onChoose: (food: FoodResult) => void }) {
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
+  const [scanError, setScanError] = useState<string>()
+  const scanned = useRef<string>(undefined)
   const q = query.trim()
+
+  const scan = async () => {
+    setScanError(undefined)
+    try {
+      const { code } = await BarcodeScanner.scan()
+      scanned.current = code
+      setQuery(code)
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'CANCELED') setScanError((e as Error).message)
+    }
+  }
 
   // Search as you type, once you pause: each new keystroke cancels the last search.
   useEffect(() => {
@@ -116,12 +136,32 @@ function FoodSearch({ onChoose }: { onChoose: (food: FoodResult) => void }) {
   }, [q])
 
   const current = found?.query === q ? found : undefined
+  // A scanned barcode's food opens by itself, once.
+  useEffect(() => {
+    if (!scanned.current || current?.query !== scanned.current || current.foods?.length !== 1) return
+    scanned.current = undefined
+    onChoose(current.foods[0])
+  }, [current, onChoose])
   return (
     <>
-      <SearchInput value={query} onChange={setQuery} placeholder="Search foods, like greek yogurt" />
+      <div className="flex gap-2">
+        <div className="min-w-0 flex-1">
+          <SearchInput value={query} onChange={setQuery} placeholder="Search foods, like greek yogurt" />
+        </div>
+        {isNative && (
+          <button onClick={scan} aria-label="Scan a barcode" className="grid size-11 shrink-0 place-items-center rounded-xl bg-fill text-coral-ink active:opacity-70">
+            <Icon name="barcode" className="size-6" />
+          </button>
+        )}
+      </div>
+      {scanError && <Notice tone="error">{scanError}</Notice>}
       {q.length >= 2 && !current && <Status loading rows={3} />}
       {current?.error && <Notice tone="error">{current.error}</Notice>}
-      {current?.foods?.length === 0 && <p className="px-1 text-muted">Nothing found for “{q}”. Try other words, or use Quick Add.</p>}
+      {current?.foods?.length === 0 && (
+        <p className="px-1 text-muted">
+          {isBarcode(q) ? `No food with barcode ${q} in the USDA's database. Search by its name, or Scan a Label.` : `Nothing found for “${q}”. Try other words, or use Quick Add.`}
+        </p>
+      )}
       {current?.foods && current.foods.length > 0 && (
         <Group>
           {current.foods.map((food, i) => (
@@ -129,7 +169,7 @@ function FoodSearch({ onChoose }: { onChoose: (food: FoodResult) => void }) {
           ))}
         </Group>
       )}
-      {q.length < 2 && <p className="px-1 text-[15px] text-muted">Foods come from the USDA's database: generic foods per 100 g, and packaged foods per label serving.</p>}
+      {q.length < 2 && <p className="px-1 text-[15px] text-muted">Foods come from the USDA's database: generic foods per 100 g, and packaged foods per label serving. {isNative ? 'Scan a barcode' : 'Type the digits under a barcode'} to find that product.</p>}
     </>
   )
 }
