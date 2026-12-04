@@ -16,7 +16,7 @@ namespace Forge.Api.Controllers
             _usda = usda;
         }
 
-        // GET /foods?q=greek yogurt: up to 25 foods, each per one serving.
+        // GET /foods?q=greek yogurt: up to 25 foods, each per one serving. A barcode (q=00689544083016) finds its food.
         [HttpGet]
         public async Task<ActionResult<IReadOnlyList<FoodResult>>> Search([FromQuery, Required, MinLength(2), MaxLength(100)] string q, CancellationToken cancellationToken)
         {

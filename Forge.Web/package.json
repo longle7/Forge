@@ -19,6 +19,7 @@
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/share": "^8.0.3",
     "forge-apple-sign-in": "file:plugins/apple-sign-in",
+    "forge-barcode-scanner": "file:plugins/barcode-scanner",
     "forge-health": "file:plugins/health",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

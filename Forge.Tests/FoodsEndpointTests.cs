@@ -80,6 +80,45 @@ public class FoodsEndpointTests
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/foods?q=a")).StatusCode);
     }
 
+    // A barcode search can also match a food whose name or ingredients happen to hold those digits: only the food with
+    // that exact barcode counts.
+    private const string UsdaBarcodeAnswer = """
+        { "foods": [
+          { "description": "OTHER YOGURT 689544083016", "gtinUpc": "00012345678905",
+            "foodNutrients": [ { "nutrientNumber": "208", "unitName": "KCAL", "value": 80 } ] },
+          { "description": "FAGE TOTAL 0%", "gtinUpc": "00689544083016", "servingSize": 170, "servingSizeUnit": "g",
+            "foodNutrients": [ { "nutrientNumber": "208", "unitName": "KCAL", "value": 54 } ] }
+        ] }
+        """;
+
+    [Fact]
+    public async Task Search_ByBarcode_AsksForEveryWayOfWritingIt_AndKeepsOnlyThatFood()
+    {
+        var requests = new List<Uri>();
+        using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaBarcodeAnswer, requests);
+        using var client = factory.CreateClient();
+
+        // The iPhone reads a UPC-A as 13 digits, with a leading zero.
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=0689544083016");
+
+        Assert.Equal("Fage Total 0%", Assert.Single(foods!).Name);
+        var query = Uri.UnescapeDataString(requests.Single().Query);
+        Assert.Contains("query=689544083016 OR 0689544083016 OR 00689544083016", query);
+        Assert.Contains("dataType=Branded", query);
+    }
+
+    [Fact]
+    public async Task Search_ByUpcE_AlsoAsksForTheUpcAItStandsFor()
+    {
+        var requests = new List<Uri>();
+        using var factory = FactoryAnswering(HttpStatusCode.OK, """{ "foods": [] }""", requests);
+        using var client = factory.CreateClient();
+
+        await client.GetAsync("/foods?q=04963406"); // a can of Coca-Cola: UPC-A 049000006346
+
+        Assert.Contains("049000006346", Uri.UnescapeDataString(requests.Single().Query));
+    }
+
     private class FakeUsda(HttpStatusCode status, string body, List<Uri> requests) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
