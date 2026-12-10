@@ -67,6 +67,15 @@ it('knows a built-in by its name, and only by its own entries', () => {
   expect(liftInfo({ name: 'constructor', muscleGroup: 'Core' }).pose).toBe('crunch')
 })
 
+// The animations ship inside the app, so each one a lift names must be there, and nothing else.
+it('has a GIF in public/lifts for every lift animation, and none for a lift you added', () => {
+  const folder = new URL('../public/lifts/', import.meta.url)
+  const named = Object.values(LIFTS).flatMap((lift) => (lift.animation ? [`${lift.animation}.gif`] : []))
+  expect(readdirSync(folder).sort()).toEqual(named.sort())
+  for (const file of named) expect(readFileSync(new URL(file, folder)).subarray(0, 6).toString()).toMatch(/^GIF8[79]a$/)
+  expect(liftInfo({ name: 'Zercher Thing (Barbell)', muscleGroup: 'Legs' }).animation).toBeUndefined()
+})
+
 it.each([
   ['Zercher Squat', 'barbell', 'Zercher Squat (Barbell)'],
   ['Sled Push', 'machine', 'Sled Push (Machine)'],

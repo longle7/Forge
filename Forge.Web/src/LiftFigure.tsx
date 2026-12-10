@@ -22,15 +22,25 @@ export function LiftFigure({ pose, equipment, className }: { pose: Pose; equipme
 }
 
 /**
- * A lift's figure and, beside it, the muscles it works: for lists and headers, next to the lift's name. In ink, even in
- * a coral heading.
+ * A lift's animation in public/lifts (ExerciseDB's, credited on the Support page). It's drawn on white and highlights
+ * the muscles worked, so it sits on a white tile, in dark mode too. Decorative: the lift's name is always next to it.
  */
-export function LiftIcon({ exercise }: { exercise: Pick<Exercise, 'name' | 'muscleGroup'> }) {
+export function LiftAnimation({ animation, large = false }: { animation: string; large?: boolean }) {
+  const size = large ? 'size-48 rounded-2xl' : 'size-12 rounded-lg'
+  return <img src={`/lifts/${animation}.gif`} alt="" loading="lazy" decoding="async" className={`shrink-0 border border-line bg-white ${size}`} />
+}
+
+/**
+ * A lift's animation, or else its figure and, beside it, the muscles it works: for lists and headers, next to the lift's
+ * name, or large atop its page. In ink, even in a coral heading.
+ */
+export function LiftIcon({ exercise, large = false }: { exercise: Pick<Exercise, 'name' | 'muscleGroup'>; large?: boolean }) {
   const lift = liftInfo(exercise)
+  if (lift.animation) return <LiftAnimation animation={lift.animation} large={large} />
   return (
-    <span className="flex shrink-0 items-center gap-1 text-ink">
-      <LiftFigure pose={lift.pose} equipment={lift.equipment} className="size-10" />
-      <LiftMuscles lift={lift} className="h-10" />
+    <span className={`flex shrink-0 items-center text-ink ${large ? 'gap-6' : 'gap-1'}`}>
+      <LiftFigure pose={lift.pose} equipment={lift.equipment} className={large ? 'size-30' : 'size-10'} />
+      <LiftMuscles lift={lift} className={large ? 'h-30' : 'h-10'} />
     </span>
   )
 }
