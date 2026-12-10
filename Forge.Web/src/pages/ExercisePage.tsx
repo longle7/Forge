@@ -13,13 +13,13 @@ import { estimatedMax, percentTable, repMaxes } from '../maxes'
 import { LiftMuscles } from '../MuscleFigure'
 import { shortDate, strengthSeries } from '../progress'
 import { TestedMaxSheet } from '../TestedMaxSheet'
+import { toDisplay, unitLabel } from '../units'
 import { failure, useNow, usePolling, useSettled } from '../usePolling'
-import { bestSet, formatCardio, formatClock, formatDay, formatSet, formatWeight, oneRepMax, pace } from '../workouts'
+import { bestSet, formatCardio, formatClock, formatDay, formatSet, formatWeight, oneRepMax, pace, showWeight } from '../workouts'
 
 const MAX_HISTORY = 20
 const MAX_SWAPS = 4
 const BACK = { to: '/workouts/exercises', label: 'Exercises' }
-const lb = (value: number) => `${formatWeight(Math.round(value))} lb`
 
 /**
  * One exercise: its drawing and the muscles it works, how to do it, lifts to swap for it with your equipment, your best
@@ -106,7 +106,7 @@ export default function ExercisePage() {
         <div className="grid grid-cols-2 gap-3">
           {best && <StatCard label={cardio ? 'Longest' : 'Best set'} value={cardio ? formatCardio(best.set) : formatSet(best.set)} detail={formatDay(best.workout.startedAt)} />}
           {cardio && paces.length > 0 && <StatCard label="Best pace" value={`${formatClock(Math.min(...paces) * 1000)} /mi`} detail="minutes per mile" />}
-          {max && <StatCard label="Est. 1-rep max" value={lb(max.value)} detail={max.tested ? `tested ${shortDate(max.date)}` : 'from your best set'} />}
+          {max && <StatCard label="Est. 1-rep max" value={showWeight(max.value, true)} detail={max.tested ? `tested ${shortDate(max.date)}` : 'from your best set'} />}
         </div>
       )}
 
@@ -116,8 +116,8 @@ export default function ExercisePage() {
       {trend.length > 1 && (
         <Card>
           <p className="text-[13px] font-semibold text-muted uppercase">Est. 1-rep max over time</p>
-          <LineChart points={trend} label={`Estimated 1-rep max for ${exercise.name}, by workout`} color={RING.move} format={(v) => `${formatWeight(Math.round(v))} lb`} axis={(v) => formatWeight(v)} />
-          <ChartTable caption="Estimated 1-rep max" rows={[...trend].reverse().map((p) => [shortDate(p.day), `${lb(p.value)}${p.tested ? ' (tested)' : ''}`])} />
+          <LineChart points={trend.map((p) => ({ ...p, value: toDisplay(p.value) }))} label={`Estimated 1-rep max for ${exercise.name}, by workout`} color={RING.move} format={(v) => `${formatWeight(Math.round(v))} ${unitLabel()}`} axis={(v) => formatWeight(v)} />
+          <ChartTable caption="Estimated 1-rep max" rows={[...trend].reverse().map((p) => [shortDate(p.day), `${showWeight(p.value, true)}${p.tested ? ' (tested)' : ''}`])} />
         </Card>
       )}
 
@@ -125,7 +125,7 @@ export default function ExercisePage() {
         <Group title="Tested maxes" footer="A max from a meet or a test day outside Forge. It counts toward your estimated 1-rep max.">
           {tested.map((m) => (
             <button key={m.id} onClick={() => setEditing(m)} className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2.5 text-left active:bg-fill">
-              <span>{m.reps === 1 ? lb(m.weight) : `${lb(m.weight)} × ${m.reps}`}</span>
+              <span>{m.reps === 1 ? showWeight(m.weight, true) : `${showWeight(m.weight, true)} × ${m.reps}`}</span>
               <span className="text-[15px] text-muted">{shortDate(m.date)}</span>
             </button>
           ))}
@@ -185,7 +185,7 @@ function RepMaxes({ reps }: { reps: ReturnType<typeof repMaxes> }) {
         {reps.map(({ reps, best }) => (
           <div key={reps}>
             <p className="text-[13px] text-muted">{reps}RM</p>
-            <p className="text-[18px] font-bold tabular-nums">{best ? formatWeight(best.weight) : '–'}</p>
+            <p className="text-[18px] font-bold tabular-nums">{best ? formatWeight(toDisplay(best.weight)) : '–'}</p>
             {best && <p className="text-[13px] text-muted">{best.tested ? 'tested' : shortDate(best.date)}</p>}
           </div>
         ))}
@@ -200,7 +200,7 @@ function Percentages({ max }: { max: number }) {
     <Card>
       <details>
         <summary className="flex min-h-11 cursor-pointer items-center justify-between font-semibold">
-          Percentages of {lb(max)}
+          Percentages of {showWeight(max, true)}
           <span className="text-[15px] font-normal text-coral-ink">Show</span>
         </summary>
         <table className="mt-1 w-full text-[15px] tabular-nums">
@@ -215,7 +215,7 @@ function Percentages({ max }: { max: number }) {
             {percentTable(max).map((row) => (
               <tr key={row.percent}>
                 <td className="py-1.5">{row.percent}%</td>
-                <td className="py-1.5 font-semibold">{lb(row.weight)}</td>
+                <td className="py-1.5 font-semibold">{`${formatWeight(row.weight)} ${unitLabel()}`}</td>
                 <td className="py-1.5 text-muted">{row.plates.length ? row.plates.join(' · ') : 'bar'}</td>
               </tr>
             ))}

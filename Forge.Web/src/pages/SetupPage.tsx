@@ -5,6 +5,7 @@ import { Card, field, Group, Notice, Page, plainButton, primaryButton, Segmented
 import { localDate } from '../dates'
 import { Icon } from '../icons'
 import { ACTIVITY, calculateGoals, formatKcal, suggestedMicros, type GoalInputs } from '../nutrition'
+import { fromInput, toDisplay, unitLabel, unitName } from '../units'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
 
 const BACK = { to: '/', label: 'Home' }
@@ -31,11 +32,11 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
   const [birthYear, setBirthYear] = useState(existing ? String(existing.birthYear) : '')
   const [feet, setFeet] = useState(existing ? String(Math.floor(existing.heightIn / 12)) : '')
   const [inches, setInches] = useState(existing ? String(Math.round(existing.heightIn % 12)) : '')
-  const [weight, setWeight] = useState(existing ? String(existing.startWeight) : '')
+  const [weight, setWeight] = useState(existing ? String(toDisplay(existing.startWeight)) : '')
   const [activity, setActivity] = useState<Activity>(existing?.activity ?? 'light')
   const [goal, setGoal] = useState<Goal>(existing?.goal ?? 'lose')
   const [pace, setPace] = useState(existing?.pace || 1)
-  const [goalWeight, setGoalWeight] = useState(existing?.goalWeight ? String(existing.goalWeight) : '')
+  const [goalWeight, setGoalWeight] = useState(existing?.goalWeight ? String(toDisplay(existing.goalWeight)) : '')
   // Fiber, sugar, and sodium: empty = not tracked.
   const [micros, setMicros] = useState<Record<MicroSetting, string>>(() => ({
     fiberGoal: existing?.fiberGoal ? String(existing.fiberGoal) : '',
@@ -53,8 +54,8 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
 
   const save = async () => {
     if (!inputs || !goals) return setMessage('Fill in your details above to work out your goals.')
-    const target = goalWeight.trim() ? Number(goalWeight) : null
-    if (target !== null && !(target >= 50 && target <= 1000)) return setMessage('Enter your goal weight in pounds, or leave it empty.')
+    const target = goalWeight.trim() ? fromInput(Number(goalWeight)) : null
+    if (target !== null && !(target >= 50 && target <= 1000)) return setMessage(`Enter your goal weight in ${unitName()}, or leave it empty.`)
     const micro = (key: MicroSetting) => (micros[key].trim() ? Math.round(Number(micros[key])) : null)
     const outOfRange = MICRO_RANGES.find((r) => micro(r.key) !== null && !(micro(r.key)! >= r.min && micro(r.key)! <= r.max))
     if (outOfRange) return setMessage(`${outOfRange.label} goes from ${outOfRange.min} to ${formatKcal(outOfRange.max)}, or leave it empty.`)
@@ -120,8 +121,8 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
             </label>
           </div>
           <label className="block">
-            <span className="text-[15px] text-muted">Weight (lb)</span>
-            <input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" placeholder="185" maxLength={5} className={field} />
+            <span className="text-[15px] text-muted">Weight ({unitLabel()})</span>
+            <input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" placeholder={String(Math.round(toDisplay(185)))} maxLength={5} className={field} />
           </label>
         </div>
       </Group>
@@ -165,8 +166,8 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
             />
           )}
           <label className="block">
-            <span className="text-[15px] text-muted">Goal weight (lb, optional)</span>
-            <input value={goalWeight} onChange={(e) => setGoalWeight(e.target.value)} inputMode="decimal" placeholder="175" maxLength={5} className={field} />
+            <span className="text-[15px] text-muted">Goal weight ({unitLabel()}, optional)</span>
+            <input value={goalWeight} onChange={(e) => setGoalWeight(e.target.value)} inputMode="decimal" placeholder={String(Math.round(toDisplay(175)))} maxLength={5} className={field} />
           </label>
         </div>
       </Group>
@@ -275,7 +276,8 @@ function AdjustGoals({ goals, onChange }: { goals: Nutrition; onChange: (goals: 
 function validInputs(form: { sex: Sex; birthYear: string; feet: string; inches: string; weight: string; activity: Activity; goal: Goal; pace: number }, year: number): GoalInputs | null {
   const birthYear = Number(form.birthYear)
   const heightIn = Number(form.feet) * 12 + Number(form.inches || 0)
-  const weight = Number(form.weight)
+  // In pounds, to 0.1 lb as the profile keeps it, so the goals worked out here are the ones it works out again later.
+  const weight = Math.round(fromInput(Number(form.weight)) * 10) / 10
   if (!(birthYear >= 1900 && birthYear <= year - 13)) return null
   if (!(heightIn >= 36 && heightIn <= 96)) return null
   if (!(weight >= 50 && weight <= 1000)) return null

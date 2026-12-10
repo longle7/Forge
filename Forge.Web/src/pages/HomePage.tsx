@@ -12,7 +12,8 @@ import { RecoveryCard } from '../RecoveryCard'
 import { isUnlocked, todaySoFar, unlockGoals } from '../timeout'
 import { failure, useNow, usePolling } from '../usePolling'
 import { WeighInSheet } from '../WeighInSheet'
-import { formatWeight, personalRecords } from '../workouts'
+import { toDisplay, unitLabel } from '../units'
+import { formatWeight, personalRecords, showWeight } from '../workouts'
 import { TodayWorkoutCard } from './WorkoutsPage'
 
 /** Home: today at a glance: your rings, today's workout, calories left, your weight, and your latest workout. */
@@ -135,12 +136,12 @@ export default function HomePage() {
             <p className="text-[13px] font-semibold text-muted uppercase">Weight</p>
             <Icon name="plus" className="size-5 text-coral-ink" />
           </div>
-          <p className="mt-3 text-[28px] leading-tight font-bold">{latestWeighIn ? formatWeight(latestWeighIn.weight) : '–'}</p>
-          <p className="text-[15px] text-muted">{latestWeighIn ? `lb · ${dayLabel(latestWeighIn.date, today)}` : 'Tap to log'}</p>
+          <p className="mt-3 text-[28px] leading-tight font-bold">{latestWeighIn ? formatWeight(toDisplay(latestWeighIn.weight)) : '–'}</p>
+          <p className="text-[15px] text-muted">{latestWeighIn ? `${unitLabel()} · ${dayLabel(latestWeighIn.date, today)}` : 'Tap to log'}</p>
           {change !== undefined && (
             <p className="text-[13px] text-muted">
               {change > 0 ? '+' : change < 0 ? '−' : '±'}
-              {formatWeight(Math.abs(change))} lb in a week
+              {showWeight(Math.abs(change))} in a week
             </p>
           )}
           {latestWeighIn && goals?.goalWeight && <p className="text-[13px] text-muted">{toGo(latestWeighIn.weight, goals.goalWeight)}</p>}
@@ -178,4 +179,4 @@ function greeting(now: Date): string {
 }
 
 /** "8 lb to go", or "At your goal" within half a pound. */
-const toGo = (weight: number, goal: number) => (Math.abs(goal - weight) < 0.5 ? 'At your goal' : `${formatWeight(Math.round(Math.abs(goal - weight) * 10) / 10)} lb to go`)
+const toGo = (weight: number, goal: number) => (Math.abs(goal - weight) < 0.5 ? 'At your goal' : `${showWeight(Math.round(Math.abs(goal - weight) * 10) / 10)} to go`)

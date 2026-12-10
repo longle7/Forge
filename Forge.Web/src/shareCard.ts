@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 import type { HeartRatePoint, Workout } from './api'
-import { formatDay, formatDuration, formatMiles, formatTime, formatWeight, isCardioSet, isWarmup, plural, volume, workoutLength } from './workouts'
+import { formatDay, formatDuration, formatMiles, formatTime, isCardioSet, isWarmup, plural, showWeight, volume, workoutLength } from './workouts'
 
 // A finished workout as an image to post or send: 1080 × 1350 (4:5, the tallest a photo shows in Instagram's feed),
 // drawn on a canvas in the app's light Sunrise colors (index.css) whatever mode the phone is in.
@@ -75,7 +75,7 @@ export function cardStats(workout: Workout): Stat[] {
   const stats: (Stat | false | null | undefined | 0)[] = [
     { label: 'Time', value: formatDuration(workoutLength(workout)) },
     miles > 0 && { label: 'Distance', value: `${formatMiles(miles)} mi` },
-    volume(workout) > 0 && { label: 'Volume', value: `${formatWeight(volume(workout))} lb` },
+    volume(workout) > 0 && { label: 'Volume', value: showWeight(volume(workout)) },
     lifts > 0 && { label: 'Sets', value: String(lifts) },
     workout.activeCalories && { label: 'Active calories', value: `${Math.round(workout.activeCalories).toLocaleString()} kcal` },
     workout.avgHeartRate && { label: 'Avg heart rate', value: `${workout.avgHeartRate} bpm` },
