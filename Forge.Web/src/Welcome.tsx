@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { isCancel, isSignedIn, onSignInChange, signIn } from './api'
 import { read, write } from './cache'
 import { Notice, primaryButton } from './components'
+import { offerSetup } from './firstRun'
 import { EFFECTIVE_DATE, LEGAL_PAGES } from './legal'
 
 // Which version of the terms this device agreed to. A new EFFECTIVE_DATE (legal.ts) asks again.
@@ -16,12 +17,14 @@ const accepted = () => read(ACCEPTED_KEY) === EFFECTIVE_DATE // storage blocked:
  * holds up far better than terms that are only linked somewhere.
  *
  * On the iPhone it's also where you Sign in with Apple (one tap agrees and signs in), and it comes back if you sign out.
+ * Someone new goes on from here to set their goals (once; Skip for now goes Home).
  *
  * A native modal <dialog>: it traps focus and hides the app behind it from screen readers. Escape doesn't dismiss it
  * (agreeing is the way in). It steps aside on the legal pages themselves, so people can read them first.
  */
 export default function Welcome() {
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const [agreed, setAgreed] = useState(accepted)
   const signedIn = useSyncExternalStore(onSignInChange, isSignedIn)
   const [signingIn, setSigningIn] = useState(false)
@@ -41,6 +44,7 @@ export default function Welcome() {
   const agree = () => {
     write(ACCEPTED_KEY, EFFECTIVE_DATE) // if it can't be stored, it still counts for this visit
     setAgreed(true)
+    void offerSetup().then((offer) => offer && navigate('/setup'))
   }
 
   const agreeAndSignIn = async () => {
