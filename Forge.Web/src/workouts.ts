@@ -1,4 +1,5 @@
 import type { SetKind, Workout, WorkoutSet } from './api'
+import { loadUnit, toDisplay, unitLabel, weightStep, type Unit } from './units'
 
 /**
  * A workout's sets, one group for each exercise as it was done. Sets are saved exercise by exercise (see toWorkout), so
@@ -174,7 +175,7 @@ export const volume = (workout: Workout) => workout.sets.filter((s) => !isWarmup
 export function workoutTotals(workout: Workout): string {
   const miles = workout.sets.reduce((sum, s) => sum + (s.distance ?? 0), 0)
   return [
-    volume(workout) > 0 && `${formatWeight(volume(workout))} lb`,
+    volume(workout) > 0 && showWeight(volume(workout)),
     miles > 0 && `${formatMiles(miles)} mi`,
     workout.activeCalories && `${Math.round(workout.activeCalories).toLocaleString()} kcal`,
     workout.avgHeartRate && `${workout.avgHeartRate} bpm avg`,
@@ -193,30 +194,38 @@ export function workoutLength(workout: Workout): number {
 export const pace = (set: WorkoutSet) => (set.distance && set.durationSeconds ? set.durationSeconds / set.distance : undefined)
 
 /**
- * How much weight to add this time: 5 lb (10 for legs) when last time's sets, warm-ups aside, all hit their target reps
- * (this workout's reps, which a plan fills in), with at least as many sets; otherwise 0, as with no weights to go on.
+ * How much weight to add this time, in pounds: 5 lb or 2.5 kg in your unit (twice that for legs) when last time's sets,
+ * warm-ups aside, all hit their target reps (this workout's reps, which a plan fills in), with at least as many sets;
+ * otherwise 0, as with no weights to go on.
  */
 export function progressionStep(previous: WorkoutSet[], targets: number[], legs: boolean): number {
   const workingSets = previous.filter((s) => !isWarmup(s))
   const hitEveryRep =
     targets.length > 0 && workingSets.length >= targets.length && targets.every((reps, i) => reps > 0 && workingSets[i].weight > 0 && workingSets[i].reps >= reps)
-  return hitEveryRep ? (legs ? 10 : 5) : 0
+  return hitEveryRep ? (legs ? 2 : 1) * weightStep() : 0
 }
 
-export const BAR = 45
-const PLATES = [45, 35, 25, 10, 5, 2.5]
+/** A standard bar and its plates, in each unit. */
+export const BARBELL: Record<Unit, { bar: number; plates: number[] }> = {
+  lb: { bar: 45, plates: [45, 35, 25, 10, 5, 2.5] },
+  kg: { bar: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25] },
+}
 
-/** The plates for each side of a 45 lb bar, heaviest first, and the total they make (less when it can't be exact). */
-export function platesPerSide(total: number): { plates: number[]; loaded: number } {
+/**
+ * The plates for each side of the bar, heaviest first, and the total they make (less when it can't be exact). `total`
+ * and the plates are in `unit`.
+ */
+export function platesPerSide(total: number, unit = loadUnit()): { plates: number[]; loaded: number } {
+  const { bar, plates: sizes } = BARBELL[unit]
   const plates: number[] = []
-  let side = (total - BAR) / 2
-  for (const plate of PLATES) {
+  let side = (total - bar) / 2
+  for (const plate of sizes) {
     while (side >= plate) {
       plates.push(plate)
       side -= plate
     }
   }
-  return { plates, loaded: BAR + 2 * plates.reduce((sum, p) => sum + p, 0) }
+  return { plates, loaded: bar + 2 * plates.reduce((sum, p) => sum + p, 0) }
 }
 
 /** "1 exercise", "3 exercises" */
@@ -227,12 +236,18 @@ const decimals = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 /** "135", "137.5", "12,345" */
 export const formatWeight = (weight: number) => decimals.format(weight)
 
+/** A weight in pounds, in your unit (Settings): "137.5 lb", "62.4 kg"; `whole` rounds it, for an estimate. */
+export function showWeight(lb: number, whole = false): string {
+  const weight = toDisplay(lb)
+  return `${formatWeight(whole ? Math.round(weight) : weight)} ${unitLabel()}`
+}
+
 /** "3.1", "26.22" */
 export const formatMiles = (miles: number) => decimals.format(miles)
 
 /** "135 lb × 8", "12 reps" for a bodyweight set, or "3.1 mi · 27:00 · 8:42 /mi" for cardio. */
 export function formatSet(set: WorkoutSet): string {
-  if (!isCardioSet(set)) return set.weight > 0 ? `${formatWeight(set.weight)} lb × ${set.reps}` : `${set.reps} reps`
+  if (!isCardioSet(set)) return set.weight > 0 ? `${showWeight(set.weight)} × ${set.reps}` : `${set.reps} reps`
   const perMile = pace(set)
   return [set.distance && `${formatMiles(set.distance)} mi`, set.durationSeconds && formatClock(set.durationSeconds * 1000), perMile && `${formatClock(perMile * 1000)} /mi`]
     .filter(Boolean)

@@ -7,13 +7,13 @@ import { addDays, localDate } from '../dates'
 import { bigThree, estimatedMax, liftedExercises } from '../maxes'
 import { weightOn } from '../nutrition'
 import { strengthSeries } from '../progress'
+import { toDisplay, unitLabel } from '../units'
 import { failure, useNow, usePolling } from '../usePolling'
-import { formatWeight } from '../workouts'
+import { formatWeight, showWeight } from '../workouts'
 
 /** "Current" means your best in this many days, so an old max doesn't hide that you've lost (or gained) strength. */
 export const CURRENT_DAYS = 90
 const BACK = { to: '/workouts', label: 'Workouts' }
-const lb = (value: number) => `${formatWeight(Math.round(value))} lb`
 
 /** Every lift's estimated 1-rep max, and your squat, bench, and deadlift total against your bodyweight. */
 export default function MaxesPage() {
@@ -46,20 +46,20 @@ export default function MaxesPage() {
         <Card>
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="font-semibold">Big Three</h2>
-            {big.total !== undefined && <span className="text-[15px] font-semibold tabular-nums">{lb(big.total)} total</span>}
+            {big.total !== undefined && <span className="text-[15px] font-semibold tabular-nums">{showWeight(big.total, true)} total</span>}
           </div>
           <div className="mt-2 grid grid-cols-3 gap-3">
             {big.lifts.map((l) => (
               <Link key={l.id} to={`/workouts/exercises/${l.id}`} className="active:opacity-60">
                 <p className="text-[13px] text-muted">{l.label}</p>
-                <p className="text-[22px] leading-tight font-bold tabular-nums">{l.value ? formatWeight(Math.round(l.value)) : '–'}</p>
-                <p className="text-[13px] text-muted">{l.value ? (bodyweight > 0 ? times(l.value) : 'lb') : 'No lift yet'}</p>
+                <p className="text-[22px] leading-tight font-bold tabular-nums">{l.value ? formatWeight(Math.round(toDisplay(l.value))) : '–'}</p>
+                <p className="text-[13px] text-muted">{l.value ? (bodyweight > 0 ? times(l.value) : unitLabel()) : 'No lift yet'}</p>
               </Link>
             ))}
           </div>
           {big.total !== undefined && bodyweight > 0 && (
             <p className="mt-2 text-[15px] text-muted">
-              Your total is {times(big.total)} ({lb(bodyweight)}).
+              Your total is {times(big.total)} ({showWeight(bodyweight, true)}).
             </p>
           )}
         </Card>
@@ -76,8 +76,8 @@ export default function MaxesPage() {
               <Row key={id} to={`/workouts/exercises/${id}`} detail={series.length > 1 ? <Sparkline values={series.map((p) => p.value)} color={RING.move} /> : undefined}>
                 <span className="block font-medium">{names.get(id) ?? 'Exercise'}</span>
                 <span className="block text-[15px] text-muted tabular-nums">
-                  {current ? lb(current.value) : `None in ${CURRENT_DAYS} days`}
-                  {ever.value > (current?.value ?? 0) && ` · best ${lb(ever.value)}`}
+                  {current ? showWeight(current.value, true) : `None in ${CURRENT_DAYS} days`}
+                  {ever.value > (current?.value ?? 0) && ` · best ${showWeight(ever.value, true)}`}
                 </span>
               </Row>
             )

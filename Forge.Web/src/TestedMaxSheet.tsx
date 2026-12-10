@@ -2,7 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { deleteMax, randomId, saveMax, type TestedMax } from './api'
 import { dangerButton, field, Notice, plainButton, Sheet, Stepper } from './components'
 import { haptic } from './notify'
-import { oneRepMax, formatWeight } from './workouts'
+import { fromInput, toDisplay, unitLabel, unitName } from './units'
+import { oneRepMax, showWeight } from './workouts'
 import { useAction } from './usePolling'
 
 /**
@@ -16,15 +17,15 @@ export function TestedMaxSheet({ exerciseId, max, today, onSaved, onClose }: {
   onSaved: () => void
   onClose: () => void
 }) {
-  const [weight, setWeight] = useState(max ? String(max.weight) : '')
+  const [weight, setWeight] = useState(max ? String(toDisplay(max.weight)) : '')
   const [reps, setReps] = useState(max?.reps ?? 1)
   const [date, setDate] = useState(max?.date ?? today)
   const { busy, error, setError, run } = useAction()
-  const pounds = Number(weight)
+  const pounds = fromInput(Number(weight))
 
   const save = (event: FormEvent) => {
     event.preventDefault()
-    if (!(pounds >= 1 && pounds <= 2000)) return setError('Enter the weight in pounds.')
+    if (!(pounds >= 1 && pounds <= 2000)) return setError(`Enter the weight in ${unitName()}.`)
     if (!date || date > today) return setError('Pick the day you lifted it.')
     void run(async () => {
       await saveMax(max?.id ?? randomId(), { exerciseId, date, weight: Math.round(pounds * 10) / 10, reps })
@@ -53,8 +54,8 @@ export function TestedMaxSheet({ exerciseId, max, today, onSaved, onClose }: {
     >
       <form id="tested-max" onSubmit={save} className="space-y-3">
         <label className="block">
-          <span className="text-[15px] text-muted">Weight (lb)</span>
-          <input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" placeholder="225" className={`${field} min-h-14 text-center text-[28px] font-bold`} />
+          <span className="text-[15px] text-muted">Weight ({unitLabel()})</span>
+          <input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" placeholder={String(Math.round(toDisplay(225)))} className={`${field} min-h-14 text-center text-[28px] font-bold`} />
         </label>
         <div className="flex items-center justify-between">
           <span className="text-[15px] text-muted">Reps</span>
@@ -64,7 +65,7 @@ export function TestedMaxSheet({ exerciseId, max, today, onSaved, onClose }: {
           <span className="text-[15px] text-muted">Day</span>
           <input type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} className={field} />
         </label>
-        {pounds > 0 && reps > 1 && <p className="text-[15px] text-muted">That's about {formatWeight(Math.round(oneRepMax(pounds, reps)))} lb for one rep.</p>}
+        {pounds > 0 && reps > 1 && <p className="text-[15px] text-muted">That's about {showWeight(oneRepMax(pounds, reps), true)} for one rep.</p>}
         {error && <Notice tone="error">{error}</Notice>}
         {max && (
           <button type="button" onClick={remove} disabled={busy} className={dangerButton}>

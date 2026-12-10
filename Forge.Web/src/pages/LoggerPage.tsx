@@ -12,9 +12,11 @@ import { ExerciseMenu, SetMenu, type ExerciseAction } from '../LoggerMenus'
 import { haptic, notifyRestEnd } from '../notify'
 import { activityState, endWorkout, isLive, showWorkout } from '../liveActivity'
 import { Icon } from '../icons'
+import { loadUnit, toDisplay, toInputText, unitLabel, unitName, type Unit } from '../units'
 import { useNow, usePolling, useTitle } from '../usePolling'
+import { WeightInput } from '../WeightInput'
 import {
-  BAR,
+  BARBELL,
   formatCardio,
   formatClock,
   formatDay,
@@ -36,6 +38,7 @@ import {
   recentExercises,
   SET_KINDS,
   setLabels,
+  showWeight,
 } from '../workouts'
 import { estimatedMax } from '../maxes'
 
@@ -80,7 +83,7 @@ const chip = 'flex min-h-9 items-center gap-1.5 rounded-full bg-fill px-3 text-[
 const UNDO_SECONDS = 8
 
 /** A set in short, as in the Previous column: "135 × 8", "12 reps", or for cardio "3.1 mi". */
-const shortSet = (set: WorkoutSet) => (isCardioSet(set) ? formatCardio(set) : set.weight > 0 ? `${formatWeight(set.weight)} × ${set.reps}` : `${set.reps} reps`)
+const shortSet = (set: WorkoutSet) => (isCardioSet(set) ? formatCardio(set) : set.weight > 0 ? `${formatWeight(toDisplay(set.weight))} × ${set.reps}` : `${set.reps} reps`)
 
 /** The workout in progress (/workouts/active). Started from Home or the Workouts tab, which put it on this phone. */
 export default function LoggerPage() {
@@ -138,7 +141,8 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     draft.exercises.map((ex, i) => (i !== e ? ex : { ...ex, sets: ex.sets.map((set, j) => (j !== s ? set : { ...set, ...change })) }))
 
   const previous = (exerciseId: number) => previousSets(workouts, exerciseId, draft.editing ? draft.id : undefined)
-  // Weight to add this time: 5 lb (10 for legs) when you hit every target rep last time. Warm-ups have no targets.
+  // Weight to add this time: 5 lb or 2.5 kg (twice that for legs) when you hit every target rep last time. Warm-ups
+  // have no targets.
   const stepFor = (ex: DraftExercise) =>
     cardio.has(ex.exerciseId) ? 0 : progressionStep(previous(ex.exerciseId), ex.sets.filter((s) => !isWarmup(s)).map((s) => Number(s.reps)), legs.has(ex.exerciseId))
   // What last time says for set `s`: its set then, and the weight to try now, raised by the step unless it's a warm-up.
@@ -245,7 +249,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   const openPlates = (ex: DraftExercise) => {
     const next = Math.max(0, ex.sets.findIndex((set) => !set.done))
     const weight = ex.sets[next] && (ex.sets[next].weight || hintFor(ex, next)?.weight)
-    setPlateWeight(weight ? String(weight) : '')
+    setPlateWeight(weight ? toInputText(String(weight)) : '')
   }
 
   const finish = async () => {
@@ -369,11 +373,11 @@ function Logger({ draft, update, workouts, exercises, tested }: {
               )}
             </div>
           )}
-          {step > 0 && <p className="mt-2 text-[15px] text-green-ink">↑ You hit every rep last time. Try {step} lb more.</p>}
+          {step > 0 && <p className="mt-2 text-[15px] text-green-ink">↑ You hit every rep last time. Try {showWeight(step)} more.</p>}
           <div className="mt-2 grid grid-cols-[2rem_1fr_4.5rem_4rem_2.75rem] items-center gap-x-2 gap-y-1.5 text-center text-[15px]">
             <span className="text-[13px] font-semibold text-muted">SET</span>
             <span className="text-[13px] font-semibold text-muted">PREVIOUS</span>
-            <span className="text-[13px] font-semibold text-muted">{isCardioExercise ? 'MI' : 'LB'}</span>
+            <span className="text-[13px] font-semibold text-muted">{isCardioExercise ? 'MI' : unitLabel().toUpperCase()}</span>
             <span className="text-[13px] font-semibold text-muted">{isCardioExercise ? 'TIME' : 'REPS'}</span>
             {/* A real cell: an sr-only element alone is taken out of the grid and would shift every row. */}
             <span>
@@ -410,7 +414,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
                           { label: `${setName} time, in minutes or minutes:seconds`, value: set.time ?? '', placeholder: last?.durationSeconds ? formatClock(last.durationSeconds * 1000) : 'min', mode: 'decimal', onChange: (time) => change({ time }) },
                         ]
                       : [
-                          { label: `${setName} weight in pounds`, value: set.weight, placeholder: hint && `${hint.weight > hint.last.weight ? '↑' : ''}${formatWeight(hint.weight)}`, mode: 'decimal', onChange: (weight) => change({ weight }) },
+                          { label: `${setName} weight in ${unitName()}`, value: set.weight, placeholder: hint && `${hint.weight > hint.last.weight ? '↑' : ''}${formatWeight(toDisplay(hint.weight))}`, mode: 'decimal', weight: true, onChange: (weight) => change({ weight }) },
                           { label: `${setName} reps`, value: set.reps, placeholder: last && String(last.reps), mode: 'numeric', onChange: (reps) => change({ reps }) },
                         ]
                   }
@@ -421,7 +425,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
           </div>
           {bestToday > 0 && (
             <p className="mt-2 text-[13px] text-muted tabular-nums">
-              Est. 1-rep max today {formatWeight(Math.round(bestToday))} lb{bestBefore ? ` · best ${formatWeight(Math.round(bestBefore))} lb` : ''}
+              Est. 1-rep max today {showWeight(bestToday, true)}{bestBefore ? ` · best ${showWeight(bestBefore, true)}` : ''}
             </p>
           )}
           <button onClick={() => addSet(e)} className={`mt-2 ${plainButton}`}>
@@ -568,6 +572,7 @@ interface SetField {
   value: string
   placeholder: string | undefined
   mode: 'decimal' | 'numeric'
+  weight?: boolean // a draft's weight in pounds, typed in your unit
   onChange: (value: string) => void
 }
 
@@ -584,9 +589,14 @@ function SetRow({ name, label, done, previous, fields, onToggle }: {
     <>
       {label}
       <span className="truncate text-muted">{previous ?? '–'}</span>
-      {fields.map((f) => (
-        <input key={f.label} value={f.value} onChange={(e) => f.onChange(e.target.value)} inputMode={f.mode} placeholder={f.placeholder} aria-label={f.label} className={input} />
-      ))}
+      {fields.map((f) => {
+        const props = { inputMode: f.mode, placeholder: f.placeholder, 'aria-label': f.label, className: input }
+        return f.weight ? (
+          <WeightInput key={f.label} value={f.value} onChange={f.onChange} {...props} />
+        ) : (
+          <input key={f.label} value={f.value} onChange={(e) => f.onChange(e.target.value)} {...props} />
+        )
+      })}
       <button
         onClick={onToggle}
         role="checkbox"
@@ -627,42 +637,47 @@ function RestTimer({ seconds, total, onAdjust, onSkip }: { seconds: number; tota
   )
 }
 
-/** Plate heights, as a share of a 45's. */
-const PLATE_HEIGHT: Record<number, number> = { 45: 100, 35: 88, 25: 76, 10: 58, 5: 46, 2.5: 36 }
+/** Plate heights, as a share of the heaviest plate's. */
+const PLATE_HEIGHT: Record<Unit, Record<number, number>> = {
+  lb: { 45: 100, 35: 88, 25: 76, 10: 58, 5: 46, 2.5: 36 },
+  kg: { 25: 100, 20: 92, 15: 82, 10: 68, 5: 52, 2.5: 40, 1.25: 32 },
+}
 
-/** Which plates go on each side of the bar for a total weight (Plates, on a barbell exercise). */
+/** Which plates go on each side of the bar for a total weight in your unit (Plates, on a barbell exercise). */
 function PlateSheet({ initial, onClose }: { initial: string; onClose: () => void }) {
   const [weight, setWeight] = useState(initial)
+  const unit = loadUnit()
+  const { bar } = BARBELL[unit]
   const total = Number(weight) || 0
-  const { plates, loaded } = platesPerSide(total)
+  const { plates, loaded } = platesPerSide(total, unit)
   return (
     <Sheet title="Plates" onClose={onClose}>
       <input
         value={weight}
         onChange={(e) => setWeight(e.target.value)}
         inputMode="decimal"
-        placeholder="Total weight, lb"
-        aria-label="Total weight in pounds"
+        placeholder={`Total weight, ${unit}`}
+        aria-label={`Total weight in ${unitName(unit)}`}
         className={`${field} text-center text-[22px] font-semibold`}
       />
       <Card>
-        <p className="text-[13px] font-semibold text-muted uppercase">Each side of a {BAR} lb bar</p>
+        <p className="text-[13px] font-semibold text-muted uppercase">Each side of a {bar} {unit} bar</p>
         {plates.length > 0 ? (
           <>
             {/* One end of the bar: its middle on the left, plates loaded heaviest first from the inside out. */}
             <div className="mt-3 flex h-24 items-center" aria-hidden>
               <span className="h-2.5 flex-1 rounded-l-full bg-line" />
               {plates.map((plate, i) => (
-                <span key={i} className="ml-0.5 w-3.5 rounded-[4px] bg-linear-to-b from-coral to-pink" style={{ height: `${PLATE_HEIGHT[plate]}%` }} />
+                <span key={i} className="ml-0.5 w-3.5 rounded-[4px] bg-linear-to-b from-coral to-pink" style={{ height: `${PLATE_HEIGHT[unit][plate]}%` }} />
               ))}
               <span className="h-2.5 w-6 rounded-r-full bg-line" />
             </div>
             <p className="mt-2 text-[22px] font-bold">{plates.map(formatWeight).join(' + ')}</p>
           </>
         ) : (
-          <p className="mt-1">{total === 0 ? 'Enter the total weight.' : total < BAR ? `That's less than the bar alone (${BAR} lb).` : 'Just the bar.'}</p>
+          <p className="mt-1">{total === 0 ? 'Enter the total weight.' : total < bar ? `That's less than the bar alone (${bar} ${unit}).` : 'Just the bar.'}</p>
         )}
-        {total > BAR && loaded !== total && <p className="mt-1 text-[15px] text-muted">That can't be loaded exactly with standard plates. This makes {formatWeight(loaded)} lb.</p>}
+        {total > bar && loaded !== total && <p className="mt-1 text-[15px] text-muted">That can't be loaded exactly with standard plates. This makes {formatWeight(loaded)} {unit}.</p>}
       </Card>
     </Sheet>
   )

@@ -5,7 +5,7 @@ import { Card, Notice, plainButton, tintedButton } from './components'
 import { addDays, weekday } from './dates'
 import { adaptiveCalories, formatKcal } from './nutrition'
 import { useAction, usePolling } from './usePolling'
-import { formatWeight } from './workouts'
+import { showWeight } from './workouts'
 
 export const DISMISSED_KEY = 'forge.adaptiveDismissed'
 
@@ -24,7 +24,7 @@ export function AdaptiveGoalCard({ profile, weighIns, today, onUpdated }: { prof
   if (!advice || dismissed) return null
 
   const change = advice.suggested - profile.calorieGoal
-  const moved = advice.trend < 0 ? `lost ${formatWeight(Math.abs(Math.round(advice.trend * 10) / 10))} lb a week` : advice.trend > 0 ? `gained ${formatWeight(Math.round(advice.trend * 10) / 10)} lb a week` : 'held steady'
+  const moved = advice.trend < 0 ? `lost ${showWeight(Math.abs(Math.round(advice.trend * 10) / 10))} a week` : advice.trend > 0 ? `gained ${showWeight(Math.round(advice.trend * 10) / 10)} a week` : 'held steady'
   const update = () =>
     run(async () => {
       await saveProfile({ ...profile, calorieGoal: advice.suggested, carbsGoal: Math.max(0, profile.carbsGoal + Math.round(change / 4)) })

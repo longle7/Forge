@@ -2,18 +2,19 @@ import { useState } from 'react'
 import { appleSignIn, deleteMyData, forgetUserId, getProfile, isCancel, isNative, signOut } from '../api'
 import { DISMISSED_KEY } from '../AdaptiveGoalCard'
 import { forgetRemembered, write } from '../cache'
-import { dangerButton, Group, Notice, Page, Row, tintedButton } from '../components'
+import { dangerButton, Group, Notice, Page, Row, Segmented, tintedButton } from '../components'
 import { saveDraft } from '../draft'
 import { EQUIPMENT_KEY } from '../equipment'
 import { EquipmentSettings } from '../EquipmentSettings'
 import { forgetHealth, healthSupported } from '../health'
 import { HealthSettings } from '../HealthSettings'
 import { formatKcal } from '../nutrition'
+import { loadUnit, saveUnit, UNIT_KEY, type Unit } from '../units'
 import { usePolling } from '../usePolling'
 
 /**
- * Settings (from the person button on Home): goals, your equipment, your account, Delete Account, the legal pages, and
- * the version.
+ * Settings (from the person button on Home): goals, units, your equipment, your account, Delete Account, the legal pages,
+ * and the version.
  */
 export default function SettingsPage() {
   const [message, setMessage] = useState<string>()
@@ -31,7 +32,7 @@ export default function SettingsPage() {
       await deleteMyData(appleCode)
       forgetRemembered()
       saveDraft(undefined)
-      for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY]) write(key, null)
+      for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY]) write(key, null)
       forgetHealth()
       if (isNative) return signOut() // Welcome takes over; signing in again starts a new, empty account
       forgetUserId()
@@ -49,6 +50,8 @@ export default function SettingsPage() {
           Goals
         </Row>
       </Group>
+
+      <UnitSetting />
 
       <EquipmentSettings />
 
@@ -84,5 +87,29 @@ export default function SettingsPage() {
         <Row detail={__APP_VERSION__}>Version</Row>
       </Group>
     </Page>
+  )
+}
+
+/** Settings → Units: pounds or kilograms for lifting and body weights. Saved as you change it. */
+function UnitSetting() {
+  const [unit, setUnit] = useState(loadUnit)
+  const change = (next: Unit) => {
+    setUnit(next)
+    saveUnit(next)
+  }
+  return (
+    <Group title="Units" footer="For lifting and body weights. Kept on this device.">
+      <div className="p-4">
+        <Segmented
+          label="Weight unit"
+          options={[
+            { value: 'lb', label: 'Pounds (lb)' },
+            { value: 'kg', label: 'Kilograms (kg)' },
+          ]}
+          value={unit}
+          onChange={change}
+        />
+      </div>
+    </Group>
   )
 }

@@ -20,8 +20,7 @@ namespace Forge.Api.Domain
         // checked off in, which in a superset goes back and forth between exercises.
         public int Position { get; set; }
 
-        // Pounds; 0 for a bodyweight set.
-        // ponytail: pounds only, add a kg display toggle if ever wanted.
+        // Pounds; 0 for a bodyweight set. The app can show and take kilograms (Settings), converting only on screen.
         public decimal Weight { get; set; }
 
         // 0 for cardio.

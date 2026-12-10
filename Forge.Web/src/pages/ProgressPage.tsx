@@ -14,7 +14,8 @@ import { adherence, calorieBars, DOT_LABELS, muscleSets, plannedDays, shortDate,
 import { SleepAndStepsCard } from '../SleepAndStepsCard'
 import { failure, useNow, usePolling } from '../usePolling'
 import { WeighInSheet } from '../WeighInSheet'
-import { formatSet, formatWeight, personalRecords, plural } from '../workouts'
+import { toDisplay, unitLabel } from '../units'
+import { formatSet, formatWeight, personalRecords, plural, showWeight } from '../workouts'
 
 // `bucket`: what one calorie bar covers.
 const RANGES: { value: number; label: string; bucket: Bucket }[] = [
@@ -102,8 +103,8 @@ function GoalStat({ weighIns, profile, goal, today }: { weighIns: WeighIn[]; pro
   const detail = eta === today ? 'You made it!' : eta ? `about ${when(eta)} ${trend === undefined ? 'at your planned pace' : 'at this pace'}` : 'Not heading there yet'
   return (
     <p className="mt-3 text-[15px]">
-      <span className="font-semibold">Goal {formatWeight(goal)} lb</span>
-      <span className="text-muted"> · {eta === today ? '' : `${formatWeight(Math.round(Math.abs(goal - current) * 10) / 10)} lb to go, `}{detail}</span>
+      <span className="font-semibold">Goal {showWeight(goal)}</span>
+      <span className="text-muted"> · {eta === today ? '' : `${showWeight(Math.round(Math.abs(goal - current) * 10) / 10)} to go, `}{detail}</span>
     </p>
   )
 }
@@ -120,14 +121,14 @@ function WeightCard({ weighIns: all, from, profile, today, period, onSaved }: { 
       {weighIns.length >= 2 ? (
         <>
           <div className="mt-2 grid grid-cols-2 gap-3">
-            <Stat label="Latest" value={`${formatWeight(last!.weight)} lb`} detail={shortDate(last!.date)} />
-            <Stat label={`Change, ${period}`} value={`${change > 0 ? '+' : change < 0 ? '−' : ''}${formatWeight(Math.abs(Math.round(change * 10) / 10))} lb`} detail={`since ${shortDate(first!.date)}`} />
+            <Stat label="Latest" value={showWeight(last!.weight)} detail={shortDate(last!.date)} />
+            <Stat label={`Change, ${period}`} value={`${change > 0 ? '+' : change < 0 ? '−' : ''}${showWeight(Math.abs(Math.round(change * 10) / 10))}`} detail={`since ${shortDate(first!.date)}`} />
           </div>
-          <LineChart points={weighIns.map((w) => ({ day: w.date, value: w.weight }))} label={`Weight over the last ${period}`} color={RING.move} format={(v) => `${formatWeight(v)} lb`} axis={(v) => formatWeight(v)} />
-          <ChartTable caption="Weigh-ins" rows={[...weighIns].reverse().map((w) => [shortDate(w.date), `${formatWeight(w.weight)} lb`])} />
+          <LineChart points={weighIns.map((w) => ({ day: w.date, value: toDisplay(w.weight) }))} label={`Weight over the last ${period}`} color={RING.move} format={(v) => `${formatWeight(v)} ${unitLabel()}`} axis={(v) => formatWeight(v)} />
+          <ChartTable caption="Weigh-ins" rows={[...weighIns].reverse().map((w) => [shortDate(w.date), showWeight(w.weight)])} />
         </>
       ) : (
-        <p className="mt-1 text-[15px] text-muted">{last ? `${formatWeight(last.weight)} lb on ${shortDate(last.date)}. ` : ''}Weigh in a few times to see your trend.</p>
+        <p className="mt-1 text-[15px] text-muted">{last ? `${showWeight(last.weight)} on ${shortDate(last.date)}. ` : ''}Weigh in a few times to see your trend.</p>
       )}
       {profile?.goalWeight && <GoalStat weighIns={all} profile={profile} goal={profile.goalWeight} today={today} />}
       <button onClick={() => setWeighing(true)} className={`-ml-1 ${plainButton}`}>
@@ -363,7 +364,7 @@ function StrengthCard({ workouts, from, names, period }: { workouts: Workout[]; 
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{names.get(id) ?? 'Exercise'}</span>
                   <span className="block text-[13px] text-muted">
-                    {formatWeight(Math.round(latest))} lb{series.length > 1 && ` · ${change >= 0 ? '+' : '−'}${formatWeight(Math.abs(Math.round(change)))} lb in ${period}`}
+                    {showWeight(latest, true)}{series.length > 1 && ` · ${change >= 0 ? '+' : '−'}${showWeight(Math.abs(change), true)} in ${period}`}
                   </span>
                 </span>
                 <Sparkline values={series.map((p) => p.value)} color={RING.move} />

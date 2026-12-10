@@ -1,5 +1,6 @@
 import type { TestedMax, Workout } from './api'
 import { workoutDay } from './dates'
+import { LOAD_STEP, loadUnit, toDisplay } from './units'
 import { isLift, oneRepMax, platesPerSide } from './workouts'
 
 /** The lifts in a powerlifting total, by their built-in IDs (BuiltInExercises.cs). */
@@ -54,11 +55,15 @@ export function estimatedMax(workouts: Workout[], tested: TestedMax[], exerciseI
   return best
 }
 
-/** 95% down to 50% of `max`, each rounded to the nearest 5 lb, with the plates for each side of a 45 lb bar. */
-export function percentTable(max: number): { percent: number; weight: number; plates: number[] }[] {
+/**
+ * 95% down to 50% of `max` (pounds), each in `unit` and rounded to the nearest 5 lb or 2.5 kg, with the plates for each
+ * side of the bar.
+ */
+export function percentTable(max: number, unit = loadUnit()): { percent: number; weight: number; plates: number[] }[] {
+  const step = LOAD_STEP[unit]
   return [95, 90, 85, 80, 75, 70, 65, 60, 55, 50].map((percent) => {
-    const weight = Math.round((max * percent) / 100 / 5) * 5
-    return { percent, weight, plates: platesPerSide(weight).plates }
+    const weight = Math.round((toDisplay(max, unit) * percent) / 100 / step) * step
+    return { percent, weight, plates: platesPerSide(weight, unit).plates }
   })
 }
 

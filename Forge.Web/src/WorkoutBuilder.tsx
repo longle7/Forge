@@ -6,7 +6,9 @@ import { ExercisePicker } from './ExercisePicker'
 import { Icon } from './icons'
 import { LiftFigure } from './LiftFigure'
 import { liftInfo } from './lifts'
+import { unitLabel, unitName } from './units'
 import { usePolling } from './usePolling'
+import { WeightInput } from './WeightInput'
 import { groupSupersets, move, recentExercises, setKindsSummary } from './workouts'
 
 const iconButton = 'grid size-11 place-items-center rounded-lg active:bg-fill disabled:opacity-30'
@@ -156,13 +158,13 @@ function SetsFields({ name, exercise, cardio, weights, onChange }: {
       </div>
       {weights && normal.length > 0 && (
         <label className={`mt-2 justify-between ${caption}`}>
-          Weight (lb)
-          <input
+          Weight ({unitLabel()})
+          <WeightInput
             value={normal[0].weight}
-            onChange={(e) => changeAll({ weight: e.target.value })}
+            onChange={(weight) => changeAll({ weight })}
             inputMode="decimal"
             placeholder="Bodyweight"
-            aria-label={`${name} weight in pounds`}
+            aria-label={`${name} weight in ${unitName()}`}
             className={`${field} max-w-32 text-center`}
           />
         </label>
