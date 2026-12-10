@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { getExercises, getWorkouts, isCardio, type Exercise } from './api'
 import { Card, field, Stepper, SupersetGroup, Switch, tintedButton } from './components'
-import { isNormalSet, planExerciseToBuilder, separateFromNext, supersetWithNext, withSetCount, withNormalSets, type DraftExercise, type DraftSet } from './draft'
+import { isNormalSet, planExerciseToBuilder, separateFromNext, supersetWithNext, withSet, withSetCount, withNormalSets, type DraftExercise, type DraftSet } from './draft'
 import { ExercisePicker } from './ExercisePicker'
 import { Icon } from './icons'
 import { LiftAnimation, LiftFigure } from './LiftFigure'
@@ -9,20 +9,23 @@ import { liftInfo } from './lifts'
 import { unitLabel, unitName } from './units'
 import { usePolling } from './usePolling'
 import { WeightInput } from './WeightInput'
-import { groupSupersets, move, recentExercises, setKindsSummary } from './workouts'
+import { groupSupersets, move, recentExercises, setKindsSummary, setLabels } from './workouts'
 
 const iconButton = 'grid size-11 place-items-center rounded-lg active:bg-fill disabled:opacity-30'
 
+type Weights = 'past' | 'routine'
+
 /**
  * The exercises of a plan day, a routine, or a past workout, in order, each with its sets and reps: to put together
- * from scratch or change. `weights` (a past workout): each lift's weight, and each cardio exercise's distance and time.
- * `supersets` (a routine): an exercise can go back to back with the next. Warm-ups, drop sets, and sets to failure
- * (only a routine has them) stay as they are, shown as "+2 warm-ups".
+ * from scratch or change. `weights`: each set's weight and reps; 'past' (a past workout) also each cardio exercise's
+ * distance and time, while in a 'routine' a weight is optional, left to decide in the gym. `supersets` (a routine): an
+ * exercise can go back to back with the next. Warm-ups, drop sets, and sets to failure (only a routine has them) stay
+ * as they are, shown as "+2 warm-ups".
  */
-export function WorkoutBuilder({ exercises, onChange, weights = false, supersets = false }: {
+export function WorkoutBuilder({ exercises, onChange, weights, supersets = false }: {
   exercises: DraftExercise[]
   onChange: (exercises: DraftExercise[]) => void
-  weights?: boolean
+  weights?: Weights
   supersets?: boolean
 }) {
   const known = usePolling(getExercises, '/exercises')
@@ -103,20 +106,22 @@ export function WorkoutBuilder({ exercises, onChange, weights = false, supersets
 }
 
 /**
- * One exercise's normal sets: how many, their reps, and with `weights` their weight; or a cardio exercise's distance
- * and time. Reps that differ from set to set ("8, 8, 6") stay until the stepper sets them all.
+ * One exercise's normal sets: how many and their reps, or with `weights` a row for each with its weight and reps; or a
+ * cardio exercise's distance and time. Without `weights`, reps that differ from set to set ("8, 8, 6") stay until the
+ * stepper sets them all.
  */
 function SetsFields({ name, exercise, cardio, weights, onChange }: {
   name: string
   exercise: DraftExercise
   cardio: boolean
-  weights: boolean
+  weights: Weights | undefined
   onChange: (exercise: DraftExercise) => void
 }) {
   const changeAll = (change: Partial<DraftSet>) => onChange(withNormalSets(exercise, change))
+  const changeSet = (index: number, change: Partial<DraftSet>) => onChange(withSet(exercise, index, change))
   const caption = 'flex items-center gap-2 text-[15px] text-muted'
 
-  if (cardio && !weights) return <p className="text-[15px] text-muted">You'll log the distance and time when you go.</p>
+  if (cardio && weights !== 'past') return <p className="text-[15px] text-muted">You'll log the distance and time when you go.</p>
   if (cardio) {
     const [set] = exercise.sets
     return (
@@ -136,13 +141,16 @@ function SetsFields({ name, exercise, cardio, weights, onChange }: {
   const normal = exercise.sets.filter(isNormalSet)
   const reps = normal.map((s) => s.reps)
   const kinds = setKindsSummary(exercise.sets)
+  const labels = setLabels(exercise.sets)
+  const header = 'text-[13px] font-semibold text-muted'
+  const input = `${field} px-1 text-center`
   return (
     <>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
         <span className={caption}>
           Sets <Stepper value={normal.length} onChange={(count) => onChange(withSetCount(exercise, count))} min={1} max={20} label={`sets of ${name}`} />
         </span>
-        {normal.length > 0 && (
+        {!weights && normal.length > 0 && (
           <span className={caption}>
             Reps
             <Stepper
@@ -157,17 +165,30 @@ function SetsFields({ name, exercise, cardio, weights, onChange }: {
         )}
       </div>
       {weights && normal.length > 0 && (
-        <label className={`mt-2 justify-between ${caption}`}>
-          Weight ({unitLabel()})
-          <WeightInput
-            value={normal[0].weight}
-            onChange={(weight) => changeAll({ weight })}
-            inputMode="decimal"
-            placeholder="Bodyweight"
-            aria-label={`${name} weight in ${unitName()}`}
-            className={`${field} max-w-32 text-center`}
-          />
-        </label>
+        // As in the logger: a row for each set, its weight and its reps.
+        <div className="mt-2 grid grid-cols-[2rem_1fr_1fr] items-center gap-x-2 gap-y-1.5 text-center text-[15px]">
+          <span className={header}>SET</span>
+          <span className={header}>{unitLabel().toUpperCase()}</span>
+          <span className={header}>REPS</span>
+          {exercise.sets.map(
+            (set, s) =>
+              isNormalSet(set) && (
+                <Fragment key={s}>
+                  <span className="font-semibold">{labels[s]}</span>
+                  <WeightInput
+                    value={set.weight}
+                    onChange={(weight) => changeSet(s, { weight })}
+                    inputMode="decimal"
+                    // Empty: bodyweight in a past workout; in a routine, last time's weight, raised when you hit every rep.
+                    placeholder={weights === 'past' ? 'Bodyweight' : '–'}
+                    aria-label={`${name} set ${labels[s]} weight in ${unitName()}`}
+                    className={input}
+                  />
+                  <input value={set.reps} onChange={(e) => changeSet(s, { reps: e.target.value })} inputMode="numeric" aria-label={`${name} set ${labels[s]} reps`} className={input} />
+                </Fragment>
+              ),
+          )}
+        </div>
       )}
       {kinds && <p className="mt-1 text-[15px] text-muted">{kinds}</p>}
     </>

@@ -7,6 +7,7 @@ import {
   editDraft,
   emptyDraft,
   hasEmptySet,
+  hasSetWithoutReps,
   leaveSuperset,
   planExercisesToBuilder,
   planExerciseToBuilder,
@@ -18,6 +19,7 @@ import {
   separateFromNext,
   supersetWithNext,
   toWorkout,
+  withSet,
   withSetCount,
   withNormalSets,
   workoutName,
@@ -143,11 +145,15 @@ it('toWorkout saves cardio as distance and time, and repeating one shows its tim
   ])
 })
 
-it('routineDraft keeps the sets, reps, kinds, and supersets, and leaves weights and cardio values for last time to fill', () => {
+it('routineDraft keeps the sets, reps, kinds, supersets, and each set’s weight, and leaves the rest for last time to fill', () => {
   const routine: Routine = {
     id: 'r1',
     name: 'Evening Workout', // a routine keeps its name, even one that reads like an automatic one
-    sets: [...saved.sets, { exerciseId: RUNNING, weight: 0, reps: 0, distance: 3.1, durationSeconds: 1620 }],
+    sets: [
+      ...saved.sets,
+      { exerciseId: 1, weight: 0, reps: 5 }, // no weight: decided in the gym
+      { exerciseId: RUNNING, weight: 0, reps: 0, distance: 3.1, durationSeconds: 1620 },
+    ],
   }
   const now = new Date(2026, 9, 10, 7)
   const draft = routineDraft(routine, now)
@@ -158,12 +164,18 @@ it('routineDraft keeps the sets, reps, kinds, and supersets, and leaves weights 
       exerciseId: 1,
       superset: 1,
       sets: [
-        { weight: '', reps: '10', kind: 'warmup', done: false },
-        { weight: '', reps: '8', done: false },
+        { weight: '95', reps: '10', kind: 'warmup', done: false },
+        { weight: '135', reps: '8', done: false },
       ],
     },
-    { exerciseId: 25, superset: 1, sets: [{ weight: '', reps: '12', kind: 'failure', done: false }] },
-    { exerciseId: 1, sets: [{ weight: '', reps: '10', kind: 'drop', done: false }] },
+    { exerciseId: 25, superset: 1, sets: [{ weight: '20', reps: '12', kind: 'failure', done: false }] },
+    {
+      exerciseId: 1,
+      sets: [
+        { weight: '115', reps: '10', kind: 'drop', done: false },
+        { weight: '', reps: '5', done: false },
+      ],
+    },
     { exerciseId: RUNNING, sets: [{ weight: '', reps: '', distance: '', time: '', done: false }] },
   ])
 })
@@ -271,6 +283,32 @@ describe('the workout builder', () => {
     { name: 'with only warm-ups, adds a normal copy of the last one', sets: [W, W], count: 1, expected: [W, W, { ...W, kind: undefined }] },
   ])('withSetCount $name, other kinds of sets staying as they are', ({ sets, count, expected }) => {
     expect(withSetCount({ exerciseId: 1, sets }, count).sets).toEqual(expected)
+  })
+
+  it('a new set copies the weight and reps of the set before it, and each set keeps its own weight when saved', () => {
+    const bench = withSetCount({ exerciseId: 1, sets: [W, { weight: '135', reps: '8', done: false }, { weight: '155', reps: '6', done: false }] }, 3)
+    expect(bench.sets[3]).toEqual({ weight: '155', reps: '6', done: false })
+
+    const heavier = withSet(withSet(bench, 1, { weight: '145' }), 3, { weight: '165', reps: '4' })
+    expect(builderToSets([heavier])).toEqual([
+      { exerciseId: 1, weight: 95, reps: 10, kind: 'warmup' },
+      { exerciseId: 1, weight: 145, reps: 8 },
+      { exerciseId: 1, weight: 155, reps: 6 },
+      { exerciseId: 1, weight: 165, reps: 4 },
+    ])
+    expect(routineDraft({ id: 'r1', name: 'Bench', sets: builderToRoutineSets([heavier]) }).exercises[0].sets.map((s) => s.weight)).toEqual(['95', '145', '155', '165'])
+  })
+
+  it('a routine’s set with no weight is an empty field, saved back as 0', () => {
+    const sets: WorkoutSet[] = [{ exerciseId: 1, weight: 0, reps: 8 }]
+    expect(routineToBuilder({ sets })[0].sets).toEqual([{ weight: '', reps: '8', done: false }])
+    expect(builderToRoutineSets(routineToBuilder({ sets }))).toEqual(sets)
+  })
+
+  it('hasSetWithoutReps finds a lift’s set with its reps cleared, not a cardio one', () => {
+    const running = planExerciseToBuilder({ exerciseId: RUNNING, sets: 1, reps: 1 }, true)
+    expect(hasSetWithoutReps([{ exerciseId: 1, sets: [normal('8'), normal('')] }])).toBe(true)
+    expect(hasSetWithoutReps([{ exerciseId: 1, sets: [normal('8')] }, running])).toBe(false)
   })
 
   it('withNormalSets changes only the normal sets', () => {

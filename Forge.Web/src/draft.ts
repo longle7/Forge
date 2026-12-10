@@ -93,17 +93,17 @@ export const planDraft = (plan: PlanDay, cardio: Set<number>, now = new Date()):
 })
 
 /**
- * A routine, ready to log: its exercises, sets, reps, kinds, and supersets. Weights and cardio values stay empty, as in
- * planDraft, so they come from last time with the progression hint, not from the workout the routine was saved from.
+ * A routine, ready to log: its exercises, sets, reps, kinds, supersets, and each set's weight. A set with no weight
+ * (left to decide in the gym) and cardio values stay empty, as in planDraft, so they come from last time with the
+ * progression hint.
  */
 export function routineDraft(routine: Routine, now = new Date()): Draft {
-  const draft = repeatDraft(routine, now)
-  const exercises = draft.exercises.map((e) => ({
+  const exercises = routineToBuilder(routine).map((e) => ({
     ...e,
     // Only cardio sets have a distance and time.
-    sets: e.sets.map((s) => (s.distance === undefined ? { ...s, weight: '' } : { ...s, distance: '', time: '' })),
+    sets: e.sets.map((s) => (s.distance === undefined ? s : { ...s, distance: '', time: '' })),
   }))
-  return { ...draft, name: routine.name, routineId: routine.id, exercises }
+  return { ...emptyDraft(now), name: routine.name, routineId: routine.id, exercises }
 }
 
 /** A saved workout opened for editing: the same ID and times, every set checked off. */
@@ -213,13 +213,21 @@ export const planExercisesToBuilder = (exercises: PlanExercise[], cardio: Set<nu
 export const builderToPlanExercises = (exercises: DraftExercise[]): PlanExercise[] =>
   exercises.map(({ exerciseId, sets }) => (sets[0].distance === undefined ? { exerciseId, sets: sets.length, reps: Number(sets[0].reps) } : { exerciseId, sets: 1, reps: 1 }))
 
-/** A routine's exercises with all of their sets: values, kinds, and supersets. */
-export const routineToBuilder = (routine: Pick<Routine, 'sets'>) => draftExercises(routine, false)
+/**
+ * A routine's exercises with all of their sets: values, kinds, and supersets. A weight of 0 (none given: decided in the
+ * gym, or bodyweight) is an empty field, which saves back as 0.
+ */
+export const routineToBuilder = (routine: Pick<Routine, 'sets'>): DraftExercise[] =>
+  draftExercises(routine, false).map((e) => ({ ...e, sets: e.sets.map((s) => (s.weight === '0' ? { ...s, weight: '' } : s)) }))
 
 /** Every set in the builder as it will be saved, all done, as in a past workout. */
 export const builderToSets = (exercises: DraftExercise[]): WorkoutSet[] => toSets(exercises.map((e) => ({ ...e, sets: e.sets.map((s) => ({ ...s, done: true })) })))
 
-/** Whether a set in the builder has nothing to save: a cardio one with no distance or time. */
+/** Whether a lift in the builder has a set with no reps, which saving would leave out. */
+export const hasSetWithoutReps = (exercises: DraftExercise[]) =>
+  exercises.some((e) => e.sets.some((s) => s.distance === undefined && !(Math.round(Number(s.reps)) > 0)))
+
+/** Whether a set in the builder has nothing to save: a cardio one with no distance or time, or a lift with no reps. */
 export const hasEmptySet = (exercises: DraftExercise[]) => exercises.some((e) => e.sets.some((s) => !toSet(e.exerciseId, { ...s, done: true })))
 
 /**
@@ -246,6 +254,12 @@ export function withSetCount(exercise: DraftExercise, count: number): DraftExerc
   }
   return { ...exercise, sets }
 }
+
+/** The exercise with `change` (a weight or reps) made to its set at `index`. */
+export const withSet = (exercise: DraftExercise, index: number, change: Partial<DraftSet>): DraftExercise => ({
+  ...exercise,
+  sets: exercise.sets.map((s, i) => (i === index ? { ...s, ...change } : s)),
+})
 
 /** The exercise with `change` (reps, a weight, or a distance or time) made to every normal set. */
 export const withNormalSets = (exercise: DraftExercise, change: Partial<DraftSet>): DraftExercise => ({

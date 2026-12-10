@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { getRoutines, randomId, saveRoutine, type Routine } from '../api'
 import { field, Notice, NotFound, Page, plainButton, Status } from '../components'
-import { builderToRoutineSets, routineToBuilder } from '../draft'
+import { builderToRoutineSets, hasSetWithoutReps, routineToBuilder } from '../draft'
 import { haptic } from '../notify'
 import { failure, useAction, usePolling, useSettled } from '../usePolling'
 import { WorkoutBuilder } from '../WorkoutBuilder'
@@ -38,6 +38,7 @@ function RoutineEditor({ routine }: { routine?: Routine }) {
   const save = () => {
     if (!name.trim()) return setError('Give it a name, like Push A.')
     if (exercises.length === 0) return setError('Add at least one exercise.')
+    if (hasSetWithoutReps(exercises)) return setError('Enter the reps for each set.')
     void run(async () => {
       await saveRoutine(id, { name: name.trim(), sets: builderToRoutineSets(exercises) })
       void haptic('success')
@@ -57,7 +58,7 @@ function RoutineEditor({ routine }: { routine?: Routine }) {
     >
       <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, like Push A" aria-label="Routine name" maxLength={50} className={field} />
       {error && <Notice tone="error">{error}</Notice>}
-      <WorkoutBuilder exercises={exercises} onChange={setExercises} supersets />
+      <WorkoutBuilder exercises={exercises} onChange={setExercises} weights="routine" supersets />
     </Page>
   )
 }
