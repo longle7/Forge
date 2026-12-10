@@ -279,6 +279,8 @@ export const getFoodLog = (date: string) => api<FoodEntry[]>(foodLogPath(date))
 export const foodDaysPath = (from: string, to: string) => `/food-log/days?from=${from}&to=${to}`
 export const getFoodDays = (from: string, to: string) => api<DayTotals[]>(foodDaysPath(from, to))
 export const getRecentFoods = () => api<FoodEntry[]>('/food-log/recent')
+/** Everything you've logged, oldest first (Export My Data). */
+export const getAllFoodLog = () => api<FoodEntry[]>('/food-log/all')
 /** Logs an entry, or replaces it: like saveWorkout, a retry never logs it twice. */
 export const saveFoodEntry = (id: string, entry: FoodEntryInput) => api<FoodEntry>(`/food-log/${id}`, put(entry))
 export const deleteFoodEntry = (id: string) => api<void>(`/food-log/${id}`, { method: 'DELETE' })
