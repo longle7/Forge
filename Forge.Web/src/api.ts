@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { forgetRemembered, read, write } from './cache'
+import { forgetRemembered, read, readJson, write } from './cache'
+import { enqueue, type PendingWrite } from './outbox'
 
 // Types mirror the Forge API responses (camelCase JSON).
 
@@ -234,6 +235,69 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   return (response.status === 204 ? undefined : response.json()) as Promise<T>
 }
 
+// Saves made with no connection, kept on this phone until they're sent (see outbox.ts).
+const OUTBOX_KEY = 'forge.outbox'
+let outbox: PendingWrite[] = readJson(OUTBOX_KEY) ?? []
+const outboxListeners = new Set<() => void>()
+
+function setOutbox(next: PendingWrite[]) {
+  outbox = next
+  write(OUTBOX_KEY, next.length ? JSON.stringify(next) : null)
+  outboxListeners.forEach((listener) => listener())
+}
+
+/** For useSyncExternalStore: the saves waiting to be sent, and a call back when they change. */
+export const pendingWrites = () => outbox
+export function onPendingChange(listener: () => void) {
+  outboxListeners.add(listener)
+  return () => void outboxListeners.delete(listener)
+}
+
+const send = ({ method, path, body }: PendingWrite) => api<unknown>(path, { method, body: JSON.stringify(body) })
+
+/**
+ * A save that can wait: with no answer it's kept on this phone to send later (sendPending) and resolves, so what you
+ * changed stays (one that timed out may have arrived, but sending it again is harmless). An error from the server rejects.
+ */
+async function saveOrQueue(change: PendingWrite): Promise<void> {
+  try {
+    await send(change)
+    // A waiting save to the same path is out of date now: sent later, it would undo this one.
+    if (outbox.some((w) => w.path === change.path)) setOutbox(outbox.filter((w) => w.path !== change.path))
+  } catch (error) {
+    if (!(error instanceof ApiError && error.status === 0)) throw error
+    setOutbox(enqueue(outbox, change))
+  }
+}
+
+// Worth sending again later: no answer, the server failing, or signed out (it goes once you sign in again).
+const isTransient = (error: unknown) => !(error instanceof ApiError) || error.status === 0 || error.status === 401 || error.status >= 500
+
+let sending: Promise<boolean> | undefined
+
+/**
+ * Sends the saves that waited, oldest first, and resolves whether any went. Stops at one that can't get through, to
+ * try again next time. One the server turns down is dropped, as it would have been when saved online (e.g. deleting
+ * a food that's already gone).
+ */
+export function sendPending(): Promise<boolean> {
+  sending ??= (async () => {
+    let sent = false
+    for (const change of outbox) {
+      try {
+        await send(change)
+        sent = true
+      } catch (error) {
+        if (isTransient(error)) break
+      }
+      // By identity: a newer save to the same path made meanwhile stays to be sent.
+      setOutbox(outbox.filter((w) => w !== change))
+    }
+    return sent
+  })().finally(() => (sending = undefined))
+  return sending
+}
+
 export const getExercises = () => api<Exercise[]>('/exercises')
 export const addExercise = (name: string, muscleGroup: string) =>
   api<Exercise>('/exercises', { method: 'POST', body: JSON.stringify({ name, muscleGroup }) })
@@ -260,10 +324,12 @@ export const makeRestDay = (day: number) => api<void>(`/plan/${day}`, { method: 
 export const getHabits = () => api<Habit[]>('/habits')
 export const saveHabit = (id: string, habit: HabitInput) => api<Habit>(`/habits/${id}`, put(habit))
 export const deleteHabit = (id: string) => api<void>(`/habits/${id}`, { method: 'DELETE' })
-export const checkHabit = (id: string, date: string, count: number) => api<void>(`/habits/${id}/checks/${date}`, put({ count }))
+/** Offline, waits on this phone (saveOrQueue). */
+export const checkHabit = (id: string, date: string, count: number) => saveOrQueue({ method: 'PUT', path: `/habits/${id}/checks/${date}`, body: { count } })
 
 export const getWeighIns = () => api<WeighIn[]>('/weigh-ins')
-export const saveWeighIn = (date: string, weight: number) => api<WeighIn>(`/weigh-ins/${date}`, put({ weight }))
+/** Offline, waits on this phone (saveOrQueue). */
+export const saveWeighIn = (date: string, weight: number) => saveOrQueue({ method: 'PUT', path: `/weigh-ins/${date}`, body: { weight } })
 
 /** The days from `from` to `to` with Apple Watch data, oldest first. */
 export const activityPath = (from: string, to: string) => `/activity?from=${from}&to=${to}`
@@ -279,9 +345,9 @@ export const getFoodLog = (date: string) => api<FoodEntry[]>(foodLogPath(date))
 export const foodDaysPath = (from: string, to: string) => `/food-log/days?from=${from}&to=${to}`
 export const getFoodDays = (from: string, to: string) => api<DayTotals[]>(foodDaysPath(from, to))
 export const getRecentFoods = () => api<FoodEntry[]>('/food-log/recent')
-/** Logs an entry, or replaces it: like saveWorkout, a retry never logs it twice. */
-export const saveFoodEntry = (id: string, entry: FoodEntryInput) => api<FoodEntry>(`/food-log/${id}`, put(entry))
-export const deleteFoodEntry = (id: string) => api<void>(`/food-log/${id}`, { method: 'DELETE' })
+/** Logs an entry, or replaces it: like saveWorkout, a retry never logs it twice. Offline, waits on this phone (saveOrQueue). */
+export const saveFoodEntry = (id: string, entry: FoodEntryInput) => saveOrQueue({ method: 'PUT', path: `/food-log/${id}`, body: entry })
+export const deleteFoodEntry = (id: string) => saveOrQueue({ method: 'DELETE', path: `/food-log/${id}` })
 
 /** A meal you eat often, saved to log again in one tap. */
 export interface SavedMeal {
