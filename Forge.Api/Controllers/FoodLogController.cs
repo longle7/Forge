@@ -56,6 +56,17 @@ namespace Forge.Api.Controllers
                 .ToListAsync();
         }
 
+        // GET /food-log/all: every entry you've logged, oldest first, for Settings → Export My Data (one request instead
+        // of one a day).
+        [HttpGet("all")]
+        public async Task<IEnumerable<FoodEntryDto>> GetAll([FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId) =>
+            (await _db.FoodEntries
+                .Where(f => f.UserId == userId)
+                .OrderBy(f => f.Date)
+                .ThenBy(f => f.CreatedAtUtc)
+                .ToListAsync())
+            .Select(FoodEntryDto.From);
+
         // GET /food-log/recent: the foods you logged lately, each once, newest first: one tap to log again.
         [HttpGet("recent")]
         public async Task<IEnumerable<FoodEntryDto>> GetRecent([FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId)
