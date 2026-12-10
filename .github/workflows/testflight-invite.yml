@@ -1,0 +1,38 @@
+name: TestFlight invite
+
+# Emails the TestFlight invitation again to everyone in Forge's internal tester groups, for when the app doesn't show
+# up in the TestFlight app. Run it by hand: Actions -> TestFlight invite -> Run workflow, or
+#   gh workflow run testflight-invite.yml
+# Uses the same App Store Connect key secrets as testflight.yml.
+
+on:
+  workflow_dispatch:
+
+env:
+  BUNDLE_ID: com.longledev.forge
+
+jobs:
+  invite:
+    runs-on: ubuntu-latest # just API calls: no Mac needed
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Write the App Store Connect key
+        env:
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: printf '%s' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+
+      - name: Send the invitations again
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_PATH: ${{ runner.temp }}/AuthKey.p8
+        run: node .github/scripts/resend-testflight-invites.mjs
+
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8"
