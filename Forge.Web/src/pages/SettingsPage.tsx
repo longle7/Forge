@@ -6,6 +6,7 @@ import { dangerButton, Group, Notice, Page, Row, tintedButton } from '../compone
 import { saveDraft } from '../draft'
 import { EQUIPMENT_KEY } from '../equipment'
 import { EquipmentSettings } from '../EquipmentSettings'
+import { ExportSettings } from '../ExportSettings'
 import { forgetHealth, healthSupported } from '../health'
 import { HealthSettings } from '../HealthSettings'
 import { formatKcal } from '../nutrition'
@@ -63,6 +64,8 @@ export default function SettingsPage() {
           </div>
         </Group>
       )}
+
+      <ExportSettings />
 
       {message && <Notice>{message}</Notice>}
 

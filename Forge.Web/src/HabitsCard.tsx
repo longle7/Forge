@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { checkHabit, getHabits, randomId, saveHabit, type Habit } from './api'
 import { Card, Notice, SectionTitle, Status, tapArea } from './components'
 import { localDate } from './dates'
-import { countOn, EVERY_DAY, habitStreak, SUGGESTIONS, today as todayOf } from './habits'
+import { countOn, EVERY_DAY, habitStreak, SUGGESTIONS, today as todayOf, withCount } from './habits'
 import { Icon } from './icons'
-import { haptic } from './notify'
+import { haptic, remindHabits } from './notify'
 import { useNow, usePolling } from './usePolling'
 
 /**
@@ -18,6 +18,12 @@ export function HabitsCard() {
   const [error, setError] = useState<string>()
   const { due } = todayOf(habits.data, day)
   const count = (h: Habit) => taps[h.id] ?? countOn(h, day)
+
+  // Reminders follow the check-offs: one checked off today won't remind you, one taken back will. Home is where the
+  // app opens, so this also brings the week of reminders up to date then.
+  useEffect(() => {
+    if (habits.data) remindHabits(habits.data.map((h) => (h.id in taps ? withCount(h, day, taps[h.id]) : h)))
+  }, [habits.data, taps, day])
 
   // A tap counts up (at the target, starts over); `next` sets the count, for the − on counted habits.
   const tap = async (habit: Habit, next = count(habit) >= habit.dailyTarget ? 0 : count(habit) + 1) => {
@@ -65,7 +71,7 @@ export function HabitsCard() {
           {due.map((habit) => {
             const n = count(habit)
             const done = n >= habit.dailyTarget
-            const streak = habitStreak({ ...habit, checks: [...habit.checks.filter((c) => c.date !== day), { date: day, count: n }] }, day)
+            const streak = habitStreak(withCount(habit, day, n), day)
             return (
               <div key={habit.id} className="flex items-center">
                 <button

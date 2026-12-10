@@ -1,10 +1,10 @@
-import { useState } from 'react'
-import { deleteHabit, getHabits, randomId, saveHabit, type Habit, type HabitInput } from '../api'
+import { useEffect, useState } from 'react'
+import { deleteHabit, getHabits, isNative, randomId, saveHabit, type Habit, type HabitInput } from '../api'
 import { dangerButton, field, Group, Notice, Page, plainButton, Sheet, Status, Stepper, tapArea, tintedButton } from '../components'
 import { addDays, DAY_NAMES, localDate } from '../dates'
-import { completion, daysLabel, EVERY_DAY, habitStreak, SUGGESTIONS } from '../habits'
+import { completion, daysLabel, EVERY_DAY, habitStreak, loadReminders, saveReminder, SUGGESTIONS } from '../habits'
 import { Icon } from '../icons'
-import { haptic } from '../notify'
+import { haptic, remindHabits } from '../notify'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
 import { plural } from '../workouts'
 
@@ -16,6 +16,11 @@ export default function HabitsPage() {
   const [editing, setEditing] = useState<{ id: string; habit: HabitInput; isNew: boolean }>()
   const active = habits.data?.filter((h) => !h.archived) ?? []
   const archived = habits.data?.filter((h) => h.archived) ?? []
+
+  // Every save, archive, or delete reloads the habits: reminders follow, including a reminder time just changed.
+  useEffect(() => {
+    if (habits.data) remindHabits(habits.data)
+  }, [habits.data])
 
   const row = (habit: Habit) => {
     const { done, scheduled } = completion(habit, addDays(today, -27), today)
@@ -43,6 +48,7 @@ export default function HabitsPage() {
   return (
     <Page title="Habits" back={{ to: '/', label: 'Home' }}>
       <Status loading={habits.data === undefined && !habits.error} error={failure(habits)} rows={3} onRetry={habits.reload} />
+      {habits.data?.length === 0 && <p className="text-muted">No habits yet. Add one, like Water or Stretch, and check it off on Home each day.</p>}
       {active.length > 0 && <Group footer="Streaks count the days each habit is scheduled. Last 4 weeks shown.">{active.map(row)}</Group>}
       <button onClick={() => setEditing({ id: randomId(), habit: { name: '', emoji: '', dailyTarget: 1, days: EVERY_DAY, archived: false }, isNew: true })} className={`w-full ${tintedButton}`}>
         <Icon name="plus" className="size-5" />
@@ -66,6 +72,7 @@ export default function HabitsPage() {
 
 function HabitSheet({ id, habit, isNew, onSaved, onClose }: { id: string; habit: HabitInput; isNew: boolean; onSaved: () => void; onClose: () => void }) {
   const [form, setForm] = useState(habit)
+  const [reminder, setReminder] = useState(() => loadReminders()[id] ?? '')
   const action = useAction()
   const { busy, error, setError } = action
   const set = (change: Partial<HabitInput>) => setForm({ ...form, ...change })
@@ -75,7 +82,11 @@ function HabitSheet({ id, habit, isNew, onSaved, onClose }: { id: string; habit:
       void haptic('success')
       onSaved()
     })
-  const submit = () => (form.days ? run(() => saveHabit(id, { ...form, name: form.name.trim() })) : setError('Pick at least one day.'))
+  const submit = () => {
+    if (!form.days) return setError('Pick at least one day.')
+    saveReminder(id, reminder)
+    run(() => saveHabit(id, { ...form, name: form.name.trim() }))
+  }
 
   return (
     <Sheet
@@ -128,6 +139,20 @@ function HabitSheet({ id, habit, isNew, onSaved, onClose }: { id: string; habit:
           })}
         </div>
       </div>
+      {isNative && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-2">
+          <label htmlFor="reminder" className="flex-1">
+            Reminder
+            <span className="block text-[13px] text-muted">{reminder ? "Each day it's due, unless it's done" : 'None'}</span>
+          </label>
+          {reminder && (
+            <button type="button" onClick={() => setReminder('')} className={plainButton}>
+              Clear
+            </button>
+          )}
+          <input id="reminder" type="time" value={reminder} onChange={(e) => setReminder(e.target.value)} className={`${field} max-w-32`} />
+        </div>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
       {!isNew && (
         <>

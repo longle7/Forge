@@ -1,5 +1,6 @@
 import type { Habit } from './api'
-import { addDays, DAY_NAMES, localDate, weekday } from './dates'
+import { readJson, write } from './cache'
+import { addDays, DAY_NAMES, localDate, parseDateTime, weekday } from './dates'
 
 export const EVERY_DAY = 127
 
@@ -10,6 +11,9 @@ export const scheduledOn = (habit: Habit, day: string) => (habit.days & (1 << we
 export const countOn = (habit: Habit, day: string) => habit.checks.find((c) => c.date === day)?.count ?? 0
 
 export const doneOn = (habit: Habit, day: string) => countOn(habit, day) >= habit.dailyTarget
+
+/** The habit with that day's count set to `count`: a tap, before it's saved. */
+export const withCount = (habit: Habit, day: string, count: number): Habit => ({ ...habit, checks: [...habit.checks.filter((c) => c.date !== day), { date: day, count }] })
 
 /**
  * Scheduled days in a row it was done, counting back from today. Today only adds once it's done (it isn't missed
@@ -52,6 +56,50 @@ export function daysLabel(days: number): string {
   if (days === 0b0111110) return 'Weekdays'
   if (days === 0b1000001) return 'Weekends'
   return DAY_NAMES.filter((_, i) => days & (1 << i)).map((name) => name.slice(0, 3)).join(', ')
+}
+
+// ponytail: reminder times are kept on this phone only, so another phone has none; move them to Habit if that matters.
+export const REMINDERS_KEY = 'forge.habitReminders'
+
+/** Each habit's daily reminder time ("08:30"), by habit id; a habit without one has no reminder. */
+export const loadReminders = () => readJson<Record<string, string>>(REMINDERS_KEY) ?? {}
+
+/** Sets a habit's reminder time; '' clears it. */
+export function saveReminder(habitId: string, time: string) {
+  const reminders = loadReminders()
+  if (time) reminders[habitId] = time
+  else delete reminders[habitId]
+  write(REMINDERS_KEY, JSON.stringify(reminders))
+}
+
+/**
+ * The reminders to schedule from `now`: for each active habit with a time, one on each of its days in the next week,
+ * except a day it's already done (today, once checked off) or a time already past. Scheduled a week ahead as one-offs,
+ * not repeating, so checking it off can take back just today's.
+ */
+export function habitReminders(habits: Habit[], reminders: Record<string, string>, now: Date): { id: number; title: string; body: string; at: Date }[] {
+  const today = localDate(now)
+  return habits.flatMap((habit) => {
+    const time = reminders[habit.id]
+    if (!time || habit.archived) return []
+    return Array.from({ length: 7 }, (_, i) => addDays(today, i))
+      .filter((day) => scheduledOn(habit, day) && !doneOn(habit, day))
+      .map((day) => ({ id: reminderId(habit.id, day), title: `${habit.emoji} ${habit.name}`.trim(), body: 'Not done yet today.', at: parseDateTime(day, time) }))
+      .filter((reminder) => reminder.at > now)
+  })
+}
+
+/** Reminders' notification ids start here, clear of the rest timer's (notify.ts). */
+export const FIRST_REMINDER_ID = 1000
+
+/**
+ * A notification id for a habit's reminder that day: the same each week, so rescheduling replaces it. Ids are whole
+ * numbers, so the habit's id is hashed: two habits sharing one is a 1-in-100-million chance.
+ */
+function reminderId(habitId: string, day: string) {
+  let hash = 0
+  for (const c of habitId) hash = (hash * 31 + c.charCodeAt(0)) % 100_000_000
+  return FIRST_REMINDER_ID + hash * 7 + weekday(day) // under 2^31, the most an id can be
 }
 
 /** Ideas for a first habit. */
