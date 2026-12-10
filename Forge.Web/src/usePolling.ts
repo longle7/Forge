@@ -1,5 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { onPendingChange, pendingWrites } from './api'
 import { remember, remembered } from './cache'
+import { withPending } from './outbox'
 
 // Requests in flight by key: a page and its cards that ask for the same thing as they open share one request. Only
 // one started moments ago is joined, so a page opened right after a save never gets data from before it.
@@ -41,6 +43,9 @@ export function usePolling<T>(fetcher: () => Promise<T>, key: string): PollState
   }
   // A new key starts from what's remembered for it, not the previous key's data.
   if (state.key !== key) setState(start(key))
+  // Saves still waiting to be sent show as if they'd gone: a food logged offline doesn't vanish when the page reloads.
+  const pending = usePendingWrites()
+  const data = useMemo(() => withPending(key, state.data, pending), [key, state.data, pending])
 
   useEffect(() => {
     let cancelled = false
@@ -70,7 +75,7 @@ export function usePolling<T>(fetcher: () => Promise<T>, key: string): PollState
   }, [key, reloads])
 
   // Don't show the previous key's data while the new key loads.
-  return state.key === key ? { ...state, reload } : { data: undefined, error: undefined, updatedAt: undefined, reload }
+  return state.key === key ? { ...state, data, reload } : { data: undefined, error: undefined, updatedAt: undefined, reload }
 }
 
 /** The error worth a red box: only when there's nothing to show. With last-known data, pages say how old it is instead. */
@@ -115,6 +120,9 @@ export function useNow(intervalMs = 1000): Date {
   }, [intervalMs])
   return now
 }
+
+/** The saves made offline that haven't been sent yet (see saveOrQueue in api.ts). */
+export const usePendingWrites = () => useSyncExternalStore(onPendingChange, pendingWrites)
 
 /** Whether the device has a network connection, updated as it comes and goes. */
 export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine)

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router'
-import { isSignedIn, onSignInChange } from './api'
+import { isSignedIn, onSignInChange, sendPending } from './api'
 import { ErrorBoundary, NotFound } from './components'
 import { loadDraft } from './draft'
 import { syncHealth } from './health'
 import { Icon, type IconName } from './icons'
 import { endWorkout, isLive } from './liveActivity'
-import { useOnline } from './usePolling'
+import { REFRESH, useOnline, usePendingWrites } from './usePolling'
+import { plural } from './workouts'
 import AddFoodPage from './pages/AddFoodPage'
 import CaloriesPage from './pages/CaloriesPage'
 import ExercisePage from './pages/ExercisePage'
@@ -46,6 +47,21 @@ export default function App() {
     sync()
     document.addEventListener('visibilitychange', sync)
     return () => document.removeEventListener('visibilitychange', sync)
+  }, [])
+
+  // Saves made offline go when the connection is back, and when the app opens or comes back (it may have closed
+  // offline). Pages then load again to show what the server has now.
+  useEffect(() => {
+    const send = () => {
+      if (!document.hidden && isSignedIn()) void sendPending().then((sent) => sent && window.dispatchEvent(new Event(REFRESH)))
+    }
+    send()
+    window.addEventListener('online', send)
+    document.addEventListener('visibilitychange', send)
+    return () => {
+      window.removeEventListener('online', send)
+      document.removeEventListener('visibilitychange', send)
+    }
   }, [])
 
   // A Live Activity left up when no workout is going (the app closed before it could end it) comes down at launch.
@@ -128,10 +144,12 @@ function ScrollAndFocus() {
 /** Stays in view on every page while offline (a common moment in a gym basement). */
 function OfflineBanner() {
   const online = useOnline()
+  const waiting = usePendingWrites().length
   if (online) return null
   return (
     <p role="status" className="sticky top-0 z-20 bg-amber px-4 pt-[env(safe-area-inset-top)] pb-1.5 text-center text-sm font-semibold text-[#2a1f1a]">
       You're offline. Your workout in progress is kept on this phone.
+      {waiting > 0 && ` ${plural(waiting, 'change')} waiting to sync.`}
     </p>
   )
 }
