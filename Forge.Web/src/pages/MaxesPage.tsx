@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { getExercises, getMaxes, getProfile, getWeighIns, getWorkouts } from '../api'
 import { Sparkline } from '../charts'
 import { RING } from '../colors'
-import { Card, Group, Page, Row, Status } from '../components'
+import { Card, Group, Page, plainButton, Row, Status } from '../components'
 import { addDays, localDate } from '../dates'
 import { bigThree, estimatedMax, liftedExercises } from '../maxes'
 import { weightOn } from '../nutrition'
@@ -65,7 +65,14 @@ export default function MaxesPage() {
         </Card>
       )}
 
-      {loaded && lifts.length === 0 && <p className="text-muted">Log a workout with weights, or add a tested max from an exercise's page.</p>}
+      {loaded && lifts.length === 0 && (
+        <div>
+          <p className="text-muted">No maxes yet. Log a workout with weights, or pick an exercise and add a max you tested.</p>
+          <Link to="/workouts/exercises" className={`-ml-1 ${plainButton}`}>
+            Choose an Exercise
+          </Link>
+        </div>
+      )}
       {lifts.length > 0 && (
         <Group title="All lifts" footer="Tap a lift for its rep maxes, a percentage chart, and the maxes you tested.">
           {lifts.map((id) => {

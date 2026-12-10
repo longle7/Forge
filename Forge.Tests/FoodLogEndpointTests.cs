@@ -87,6 +87,20 @@ public class FoodLogEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task All_ListsEveryEntry_OldestFirst_OnlyYours()
+    {
+        using var alice = _factory.ClientFor("alice");
+        using var bob = _factory.ClientFor("bob");
+        await alice.PutAsJsonAsync($"/food-log/{Guid.NewGuid()}", Yogurt());
+        await alice.PutAsJsonAsync($"/food-log/{Guid.NewGuid()}", Yogurt(date: Today.AddDays(-500), meal: "lunch")); // past any range
+        await bob.PutAsJsonAsync($"/food-log/{Guid.NewGuid()}", Yogurt());
+
+        var all = await alice.GetFromJsonAsync<List<FoodEntryDto>>("/food-log/all");
+
+        Assert.Equal([Today.AddDays(-500), Today], all!.Select(f => f.Date));
+    }
+
+    [Fact]
     public async Task OtherUsersEntries_AreInvisible_AndCantBeOverwritten()
     {
         using var alice = _factory.ClientFor("alice");

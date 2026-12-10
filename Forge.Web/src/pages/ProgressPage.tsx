@@ -6,7 +6,7 @@ import { BodyMap } from '../BodyMap'
 import { completion, habitStreak } from '../habits'
 import { BarChart, ChartTable, LineChart, Sparkline } from '../charts'
 import { RING } from '../colors'
-import { BadgeIcon, BarRow, Card, Page, plainButton, Segmented, Status } from '../components'
+import { BadgeIcon, BarRow, Card, Page, plainButton, primaryButton, Segmented, Status } from '../components'
 import { addDays, dayLabel, localDate, monthStart, parseDate, workoutDay } from '../dates'
 import { Icon } from '../icons'
 import { calorieAdherence, formatKcal, goalEta, plannedTrend, weightTrend } from '../nutrition'
@@ -46,6 +46,16 @@ export default function ProgressPage() {
       {/* One range for every chart below, so their numbers always agree. */}
       <Segmented label="Time range" options={RANGES} value={days} onChange={setDays} />
       <Status loading={workouts.data === undefined && !workouts.error} error={failure(workouts)} rows={3} onRetry={workouts.reload} />
+      {/* Before the first workout most cards below wait for one: say so once, with the way to start. */}
+      {workouts.data?.length === 0 && (
+        <Card>
+          <p className="font-semibold">Your progress starts here</p>
+          <p className="text-[15px] text-muted">Finish a workout and your strength, muscles, and records show up below.</p>
+          <Link to="/workouts" className={`mt-3 ${primaryButton}`}>
+            Start a Workout
+          </Link>
+        </Card>
+      )}
 
       <WeightCard weighIns={weighIns.data ?? []} from={from} profile={profile.data ?? undefined} today={today} period={period} onSaved={weighIns.reload} />
       <SleepAndStepsCard from={from} today={today} period={period} bucket={range.bucket} />

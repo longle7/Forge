@@ -1,6 +1,8 @@
 import { Capacitor } from '@capacitor/core'
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics'
 import { LocalNotifications } from '@capacitor/local-notifications'
+import type { Habit } from './api'
+import { FIRST_REMINDER_ID, habitReminders, loadReminders } from './habits'
 
 const REST_ID = 1
 
@@ -19,6 +21,30 @@ export async function notifyRestEnd(at: number | undefined) {
   } catch {
     // no notification: the timer on screen still counts down
   }
+}
+
+// One reschedule at a time: two at once (quick taps on Water) could interleave, leaving the older one's reminders up.
+let reminding = Promise.resolve()
+
+/**
+ * In the iPhone app: replaces the scheduled habit reminders with ones for `habits` as they are now, so a reminder you
+ * cleared, a habit deleted or archived, or one already done today no longer goes off. The first reminder set asks for
+ * permission. On the website it does nothing.
+ */
+export function remindHabits(habits: Habit[]) {
+  if (!Capacitor.isNativePlatform()) return
+  reminding = reminding.then(async () => {
+    try {
+      const { notifications } = await LocalNotifications.getPending()
+      const old = notifications.filter((n) => n.id >= FIRST_REMINDER_ID)
+      if (old.length) await LocalNotifications.cancel({ notifications: old.map(({ id }) => ({ id })) })
+      const reminders = habitReminders(habits, loadReminders(), new Date())
+      if (!reminders.length || (await LocalNotifications.requestPermissions()).display !== 'granted') return
+      await LocalNotifications.schedule({ notifications: reminders.map(({ at, ...n }) => ({ ...n, schedule: { at } })) })
+    } catch {
+      // no reminders: the habits on Home still show what's left today
+    }
+  })
 }
 
 /**

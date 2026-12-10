@@ -210,22 +210,27 @@ const base64 = (blob: Blob) =>
     reader.readAsDataURL(blob)
   })
 
+/** The workout card: see shareFiles. */
+export const shareImage = (image: Blob, fileName: string) => shareFiles([new File([image], fileName)], "Couldn't share this workout. Please try again.")
+
 /**
- * In the iPhone app, the share sheet with the image (Messages, Instagram, Save Image, …); on the website, a download.
- * Closing the share sheet without sharing isn't an error.
+ * In the iPhone app, the share sheet with the files (Messages, Instagram, Save to Files, …); on the website, a download
+ * of each. Closing the share sheet without sharing isn't an error; any other failure throws `failure`.
  */
-export async function shareImage(image: Blob, fileName: string): Promise<void> {
+export async function shareFiles(files: File[], failure: string): Promise<void> {
   if (!Capacitor.isNativePlatform()) {
-    const url = URL.createObjectURL(image)
-    Object.assign(document.createElement('a'), { href: url, download: fileName }).click()
-    setTimeout(() => URL.revokeObjectURL(url), 60_000) // once the download has surely started
+    for (const file of files) {
+      const url = URL.createObjectURL(file)
+      Object.assign(document.createElement('a'), { href: url, download: file.name }).click()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000) // once the download has surely started
+    }
     return
   }
   try {
-    // The share sheet takes files by URL, so the image goes in the app's cache first (iOS empties it as needed).
-    const { uri } = await Filesystem.writeFile({ path: fileName, data: await base64(image), directory: Directory.Cache })
-    await Share.share({ files: [uri] })
+    // The share sheet takes files by URL, so they go in the app's cache first (iOS empties it as needed).
+    const uris = await Promise.all(files.map(async (file) => (await Filesystem.writeFile({ path: file.name, data: await base64(file), directory: Directory.Cache })).uri))
+    await Share.share({ files: uris })
   } catch (error) {
-    if ((error as Error).message !== 'Share canceled') throw new Error("Couldn't share this workout. Please try again.")
+    if ((error as Error).message !== 'Share canceled') throw new Error(failure)
   }
 }

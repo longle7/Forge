@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { getProfile, saveProfile, saveWeighIn, type Activity, type Goal, type Nutrition, type Profile, type Sex } from '../api'
 import { Card, field, Group, Notice, Page, plainButton, primaryButton, Segmented, Status } from '../components'
 import { localDate } from '../dates'
@@ -89,7 +89,16 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
   }
 
   return (
-    <Page title="Your Goals" back={BACK}>
+    <Page
+      title="Your Goals"
+      back={BACK}
+      // First time here (often straight from Welcome): a clear way past it. Home's card brings them back later.
+      action={!existing && (
+        <Link to="/" replace className={plainButton}>
+          Skip for now
+        </Link>
+      )}
+    >
       <p className="-mt-3 text-muted">A minute of details, and Forge works out your daily calories and macros. You can adjust any number.</p>
       {/* Try Again reloads the whole app: this form reads your profile only as it opens. */}
       {loadError && <Status error={loadError} />}

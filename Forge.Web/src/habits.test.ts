@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { Habit } from './api'
-import { completion, countOn, daysLabel, doneOn, habitStreak, scheduledOn, today } from './habits'
+import { completion, countOn, daysLabel, doneOn, FIRST_REMINDER_ID, habitReminders, habitStreak, scheduledOn, today, withCount } from './habits'
 
 // Made Thursday, Oct 1, 2026. Water: 8 a day, every day. Gym-days stretch: Mon/Wed/Fri.
 const water: Habit = {
@@ -57,4 +57,27 @@ it('daysLabel names the schedule', () => {
   expect(daysLabel(127)).toBe('Every day')
   expect(daysLabel(0b0111110)).toBe('Weekdays')
   expect(daysLabel(0b0101010)).toBe('Mon, Wed, Fri')
+})
+
+it('reminds on each due day of the next week, skipping today once done or once past', () => {
+  // Monday, Oct 12, 2026, 9 am. Stretch (Mon/Wed/Fri) at 8 pm: today, Wed, Fri, then next Mon is 7 days out.
+  const now = new Date(2026, 9, 12, 9)
+  const reminders = habitReminders([water, stretch], { s: '20:00' }, now)
+  expect(reminders.map((r) => r.at)).toEqual([new Date(2026, 9, 12, 20), new Date(2026, 9, 14, 20), new Date(2026, 9, 16, 20)])
+  expect(reminders[0]).toMatchObject({ title: '💧 Stretch', body: 'Not done yet today.' })
+
+  expect(habitReminders([withCount(stretch, '2026-10-12', 1)], { s: '20:00' }, now)).toHaveLength(2) // done today
+  expect(habitReminders([stretch], { s: '08:00' }, now)).toHaveLength(2) // today's 8 am is past
+  expect(habitReminders([{ ...stretch, archived: true }], { s: '20:00' }, now)).toEqual([])
+  expect(habitReminders([water], { s: '20:00' }, now)).toEqual([]) // no time set
+})
+
+it('gives each habit a stable reminder id per weekday, clear of the rest timer', () => {
+  const now = new Date(2026, 9, 12, 9)
+  const ids = (n: Date) => habitReminders([water, stretch], { w: '07:30', s: '20:00' }, n).map((r) => r.id)
+  expect(new Set(ids(now)).size).toBe(ids(now).length)
+  expect(Math.min(...ids(now))).toBeGreaterThanOrEqual(FIRST_REMINDER_ID)
+  expect(Math.max(...ids(now))).toBeLessThan(2 ** 31)
+  // A week later the same weekdays get the same ids, so rescheduling replaces rather than doubles them.
+  expect(ids(new Date(2026, 9, 19, 9)).sort()).toEqual(ids(now).sort())
 })
