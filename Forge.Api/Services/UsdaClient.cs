@@ -1,15 +1,18 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Forge.Api.Services
 {
     /// <summary>
     /// Food search over USDA FoodData Central (https://fdc.nal.usda.gov): generic foods ("chicken breast", per 100 g)
-    /// and branded products (per their label serving). Results are normalized to one serving and cached for a day.
+    /// and branded products (per their label serving). Results are normalized to one serving (a generic food's first
+    /// household portion, like "1 piece (29 g)", else 100 g) and cached for a day.
     /// Usda:ApiKey is a free key from https://fdc.nal.usda.gov/api-key-signup; without one, USDA's shared DEMO_KEY is
     /// used, which is rate-limited (fine for development).
     /// </summary>
-    public class UsdaClient
+    public partial class UsdaClient
     {
         private const int MaxResults = 25;
 
@@ -33,7 +36,9 @@ namespace Forge.Api.Services
             var q = query.Trim();
             if (!IsBarcode(q))
             {
-                return FetchAsync(q.ToLowerInvariant(), q, "Foundation,SR%20Legacy,Branded", _ => true, cancellationToken);
+                // Every word must match, or "boneless wings" ranks winged bean leaves first; a search that then finds
+                // nothing (a typo, an odd plural) asks again for any word.
+                return FetchAsync(q.ToLowerInvariant(), q, "Foundation,SR%20Legacy,Branded", _ => true, cancellationToken, allWords: true);
             }
 
             // USDA only matches a barcode written exactly as it stored it, which is 12, 13, or 14 digits with leading
@@ -71,22 +76,24 @@ namespace Forge.Api.Services
             return $"{system}{middle}{check}";
         }
 
-        private async Task<IReadOnlyList<FoodResult>> FetchAsync(string cacheKey, string query, string dataTypes, Func<UsdaFood, bool> keep, CancellationToken cancellationToken)
+        private async Task<IReadOnlyList<FoodResult>> FetchAsync(string cacheKey, string query, string dataTypes, Func<UsdaFood, bool> keep,
+            CancellationToken cancellationToken, bool allWords = false)
         {
             // A failed search throws before anything is cached, so the next try asks USDA again.
             return (await _cache.GetOrCreateAsync<IReadOnlyList<FoodResult>>("usda:" + cacheKey, async entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1);
-                var url = "https://api.nal.usda.gov/fdc/v1/foods/search"
-                    + $"?api_key={Uri.EscapeDataString(_apiKey)}&query={Uri.EscapeDataString(query)}"
-                    + $"&pageSize=40&dataType={dataTypes}";
-                using var response = await _http.GetAsync(url, cancellationToken);
-                response.EnsureSuccessStatusCode();
-                var body = await response.Content.ReadFromJsonAsync<UsdaSearch>(cancellationToken);
+                var foods = (await SearchUsdaAsync(query, dataTypes, allWords, cancellationToken)).Where(keep).ToList();
+                if (foods.Count == 0 && allWords)
+                {
+                    foods = (await SearchUsdaAsync(query, dataTypes, allWords: false, cancellationToken)).Where(keep).ToList();
+                }
+                var portions = await PortionsAsync(foods, cancellationToken);
 
-                return (body?.Foods ?? [])
-                    .Where(keep)
-                    .Select(ToResult)
+                // Generic foods first, so "banana" is the fruit before banana-flavored products; USDA's order otherwise.
+                return foods
+                    .OrderBy(food => food.DataType == "Branded")
+                    .Select(food => ToResult(food, food.FdcId is { } id ? portions.GetValueOrDefault(id) : null))
                     .OfType<FoodResult>()
                     .DistinctBy(f => (f.Name, f.Brand, f.Serving))
                     .Take(MaxResults)
@@ -94,10 +101,63 @@ namespace Forge.Api.Services
             }))!;
         }
 
+        private async Task<List<UsdaFood>> SearchUsdaAsync(string query, string dataTypes, bool allWords, CancellationToken cancellationToken)
+        {
+            var url = "https://api.nal.usda.gov/fdc/v1/foods/search"
+                + $"?api_key={Uri.EscapeDataString(_apiKey)}&query={Uri.EscapeDataString(query)}"
+                + $"&pageSize=40&dataType={dataTypes}&requireAllWords={(allWords ? "true" : "false")}";
+            using var response = await _http.GetAsync(url, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<UsdaSearch>(cancellationToken))?.Foods ?? [];
+        }
+
+        // Search answers don't carry a generic food's household portions, so one more request asks for them all. If it
+        // fails, those foods stay per 100 g: the search still works.
+        private async Task<Dictionary<int, UsdaPortion>> PortionsAsync(List<UsdaFood> foods, CancellationToken cancellationToken)
+        {
+            var ids = foods.Where(f => f.DataType != "Branded" && f.FdcId is not null).Select(f => f.FdcId!.Value).Distinct().Take(MaxResults).ToList();
+            if (ids.Count == 0)
+            {
+                return [];
+            }
+            try
+            {
+                var url = $"https://api.nal.usda.gov/fdc/v1/foods?api_key={Uri.EscapeDataString(_apiKey)}&fdcIds={string.Join(',', ids)}&nutrients=208";
+                using var response = await _http.GetAsync(url, cancellationToken);
+                response.EnsureSuccessStatusCode();
+                var details = await response.Content.ReadFromJsonAsync<List<UsdaDetails>>(cancellationToken) ?? [];
+                return details
+                    .Select(d => (d.FdcId, Portion: d.FoodPortions?.Where(p => p.GramWeight > 0 && p.Amount > 0 && Label(p) is not null).MinBy(p => p.SequenceNumber)))
+                    .Where(d => d.Portion is not null)
+                    .ToDictionary(d => d.FdcId, d => d.Portion!);
+            }
+            catch (Exception e) when (e is HttpRequestException or JsonException || e is TaskCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                return [];
+            }
+        }
+
+        // "1 piece", "3 oz", "0.5 breast, bone removed"; a Foundation food's one portion is its label serving (RACC).
+        private static string? Label(UsdaPortion p)
+        {
+            var unit = p.MeasureUnit?.Name switch
+            {
+                "RACC" => "serving",
+                null or "undetermined" => p.Modifier ?? p.PortionDescription,
+                var name => name,
+            };
+            unit = unit is null ? null : YieldNote().Replace(unit, "").Trim();
+            return string.IsNullOrEmpty(unit) ? null : $"{p.Amount!.Value.ToString("0.##", CultureInfo.InvariantCulture)} {unit}";
+        }
+
+        // "(yield from 1 lb ready-to-cook chicken)": how USDA measured it, not part of the portion's name.
+        [GeneratedRegex(@"\s*\(yield[^)]*\)")]
+        private static partial Regex YieldNote();
+
         // USDA nutrient numbers: 208 energy (kcal), 957/958 energy by Atwater factors (kcal, Foundation foods often only
         // have these), 203 protein, 205 carbohydrate, 204 fat, 291 fiber, 269 total sugars, 307 sodium (mg). Values are
         // per 100 g (or 100 ml). A nutrient the food doesn't list stays null: unknown, not zero.
-        private static FoodResult? ToResult(UsdaFood food)
+        private static FoodResult? ToResult(UsdaFood food, UsdaPortion? portion)
         {
             decimal? Nutrient(params string[] numbers) =>
                 numbers.Select(n => food.FoodNutrients?.FirstOrDefault(x => x.NutrientNumber == n && x.UnitName?.ToUpperInvariant() != "KJ")?.Value)
@@ -109,18 +169,24 @@ namespace Forge.Api.Services
                 return null; // nothing to log without calories
             }
 
-            // Branded products have a label serving (e.g. 170 g, "3/4 cup"); everything else is per 100 g.
-            var unit = food.ServingSizeUnit?.ToUpperInvariant() switch
+            // Branded products have a label serving (e.g. 170 g, "3/4 cup"), generic foods a household portion (e.g.
+            // "1 piece", 29 g); a food with neither is per 100 g.
+            var (size, unit, household) = portion is not null
+                ? (portion.GramWeight, "g", Label(portion))
+                : (food.ServingSize, food.ServingSizeUnit?.ToUpperInvariant() switch
+                {
+                    "G" or "GRM" => "g",
+                    "ML" or "MLT" => "ml",
+                    _ => null,
+                }, food.HouseholdServingFullText);
+            if (size is not > 0 || unit is null)
             {
-                "G" or "GRM" => "g",
-                "ML" or "MLT" => "ml",
-                _ => null,
-            };
-            var size = food.ServingSize is > 0 && unit is not null ? food.ServingSize.Value : (decimal?)null;
+                size = null;
+            }
             var perServing = size / 100m ?? 1m;
             var amount = size is null ? "100 g" : $"{size.Value.ToString("0.#", CultureInfo.InvariantCulture)} {unit}";
-            var serving = size is not null && !string.IsNullOrWhiteSpace(food.HouseholdServingFullText)
-                ? $"{food.HouseholdServingFullText.Trim()} ({amount})"
+            var serving = size is not null && !string.IsNullOrWhiteSpace(household)
+                ? $"{Household(household)} ({amount})"
                 : amount;
 
             return new FoodResult(
@@ -136,6 +202,17 @@ namespace Forge.Api.Services
                 Nutrient("307") is { } sodium ? Math.Round(sodium * perServing) : null);
         }
 
+        // A label's serving as typed into USDA ("3 ONZ", "4 PIECES | ABOUT"): "3 oz", "4 pieces".
+        private static string Household(string text)
+        {
+            var serving = text.Split('|')[0].Trim();
+            serving = serving == serving.ToUpperInvariant() ? serving.ToLowerInvariant() : serving;
+            return OunceCode().Replace(serving, "oz");
+        }
+
+        [GeneratedRegex(@"\bonz\b", RegexOptions.IgnoreCase)]
+        private static partial Regex OunceCode();
+
         // Branded names come in capitals ("GREEK YOGURT"); show them like the rest ("Greek Yogurt").
         private static string? Tidy(string? text) =>
             string.IsNullOrWhiteSpace(text) ? null
@@ -145,6 +222,8 @@ namespace Forge.Api.Services
         private record UsdaSearch(List<UsdaFood>? Foods);
 
         private record UsdaFood(
+            int? FdcId,
+            string? DataType,
             string? Description,
             string? BrandOwner,
             string? BrandName,
@@ -155,6 +234,12 @@ namespace Forge.Api.Services
             List<UsdaNutrient>? FoodNutrients);
 
         private record UsdaNutrient(string? NutrientNumber, string? UnitName, decimal? Value);
+
+        private record UsdaDetails(int FdcId, List<UsdaPortion>? FoodPortions);
+
+        private record UsdaPortion(decimal? Amount, decimal? GramWeight, string? Modifier, string? PortionDescription, UsdaUnit? MeasureUnit, int? SequenceNumber);
+
+        private record UsdaUnit(string? Name);
     }
 
     /// <summary>A food from search, per one serving: kcal, grams of protein, carbs, fat, fiber, and sugar, and mg of sodium.</summary>

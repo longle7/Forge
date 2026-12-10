@@ -169,7 +169,6 @@ function FoodSearch({ onChoose }: { onChoose: (food: FoodResult) => void }) {
           ))}
         </Group>
       )}
-      {q.length < 2 && <p className="px-1 text-[15px] text-muted">Foods come from the USDA's database: generic foods per 100 g, and packaged foods per label serving. {isNative ? 'Scan a barcode' : 'Type the digits under a barcode'} to find that product.</p>}
     </>
   )
 }
