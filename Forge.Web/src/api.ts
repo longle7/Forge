@@ -270,8 +270,8 @@ async function saveOrQueue(change: PendingWrite): Promise<void> {
   }
 }
 
-// Worth sending again later: no answer, the server failing, or signed out (it goes once you sign in again).
-const isTransient = (error: unknown) => !(error instanceof ApiError) || error.status === 0 || error.status === 401 || error.status >= 500
+// Worth sending again later: no answer, or the server failing. (A 401 signs you out, which empties the outbox.)
+const isTransient = (error: unknown) => !(error instanceof ApiError) || error.status === 0 || error.status >= 500
 
 let sending: Promise<boolean> | undefined
 
@@ -445,6 +445,7 @@ export async function signIn() {
 /** Settings → Sign Out, or a token that stopped working. Your data stays on the server for when you sign in again. */
 export function signOut() {
   forgetRemembered()
+  setOutbox([]) // waiting saves are this account's: never send them as whoever signs in next
   setToken(null)
 }
 
