@@ -7,10 +7,9 @@ import { Card, Group, NotFound, Page, plainButton, Row, Status } from '../compon
 import { localDate } from '../dates'
 import { loadEquipment, swapsFor } from '../equipment'
 import { Icon } from '../icons'
-import { LiftFigure, LiftIcon } from '../LiftFigure'
+import { LiftIcon } from '../LiftFigure'
 import { liftInfo, musclesWorked } from '../lifts'
 import { estimatedMax, percentTable, repMaxes } from '../maxes'
-import { LiftMuscles } from '../MuscleFigure'
 import { shortDate, strengthSeries } from '../progress'
 import { TestedMaxSheet } from '../TestedMaxSheet'
 import { failure, useNow, usePolling, useSettled } from '../usePolling'
@@ -72,9 +71,8 @@ export default function ExercisePage() {
         {exercise.isCustom && ' · added by you'}
       </p>
       <Card>
-        <div className="flex items-center justify-center gap-6">
-          <LiftFigure pose={lift.pose} equipment={lift.equipment} className="size-30" />
-          <LiftMuscles lift={lift} className="h-30" />
+        <div className="flex justify-center">
+          <LiftIcon exercise={exercise} large />
         </div>
         {works && <p className="mt-2 text-center text-[15px]">{works}</p>}
       </Card>

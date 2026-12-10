@@ -330,6 +330,11 @@ export function SupportPage() {
           ))}
         </dl>
       </Section>
+      <Section title="Credits">
+        <p>
+          Exercise animations from <External href="https://exercisedb.dev">ExerciseDB (exercisedb.dev)</External>.
+        </p>
+      </Section>
     </LegalPage>
   )
 }

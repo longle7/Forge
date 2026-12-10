@@ -4,7 +4,7 @@ import { Card, field, Stepper, SupersetGroup, Switch, tintedButton } from './com
 import { isNormalSet, planExerciseToBuilder, separateFromNext, supersetWithNext, withSetCount, withNormalSets, type DraftExercise, type DraftSet } from './draft'
 import { ExercisePicker } from './ExercisePicker'
 import { Icon } from './icons'
-import { LiftFigure } from './LiftFigure'
+import { LiftAnimation, LiftFigure } from './LiftFigure'
 import { liftInfo } from './lifts'
 import { usePolling } from './usePolling'
 import { groupSupersets, move, recentExercises, setKindsSummary } from './workouts'
@@ -49,8 +49,8 @@ export function WorkoutBuilder({ exercises, onChange, weights = false, supersets
     return (
       <Card key={`${exercise.exerciseId}-${i}`}>
         <div className="flex items-start gap-2">
-          {/* Just the figure: with three buttons beside it, the muscle map would squeeze the name. */}
-          {lift && <LiftFigure pose={lift.pose} equipment={lift.equipment} className="size-10 shrink-0 text-ink" />}
+          {/* Just the animation or figure: with three buttons beside it, the muscle map would squeeze the name. */}
+          {lift?.animation ? <LiftAnimation animation={lift.animation} /> : lift && <LiftFigure pose={lift.pose} equipment={lift.equipment} className="size-10 shrink-0 text-ink" />}
           <p className="min-w-0 flex-1 pt-2.5 font-semibold">{name}</p>
           <div className="flex text-muted">
             <button onClick={() => onChange(move(exercises, i, -1))} disabled={i === 0} aria-label={`Move ${name} up`} className={iconButton}>
