@@ -97,6 +97,26 @@ body {
     animation: sheet-enter 250ms ease-out;
   }
 }
+/* A lift without an animation (LiftFigure.tsx): its figure rises and lowers, like a rep. */
+@media (prefers-reduced-motion: no-preference) {
+  .lift-rep {
+    animation: lift-rep 1.8s ease-in-out infinite;
+  }
+}
+@keyframes lift-rep {
+  50% {
+    transform: translateY(-8%);
+  }
+}
+
+/* Like an iPhone app: no scroll bars, though everything still scrolls (MainViewController hides the iPhone's own). */
+* {
+  scrollbar-width: none;
+}
+*::-webkit-scrollbar {
+  display: none;
+}
+
 @keyframes page-enter {
   from {
     opacity: 0;
