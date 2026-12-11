@@ -72,13 +72,15 @@ public class FoodsEndpointTests
         Assert.Equal(
             [
                 // The best match first (see FoodRanking). A label serving, tidied. No fiber listed: unknown, not zero.
-                new("Greek Yogurt, Plain", "Fage Usa Dairy Industry", "6 oz (170 g)", 100m, 17.5m, 6.1m, 0.7m, null, 5.4m, 61m),
-                // Generic foods, each per its first household portion, with USDA's measuring note left out.
-                new("Chicken, breast, roasted", null, "0.5 breast, bone removed (87 g)", 87m, 0m, 0m, 0m),
-                new("Chicken, breast, boneless, skinless, raw", null, "1 serving (114 g)", 137m, 25.6m, 0m, 2.2m),
-                new("Chicken breast tenders, breaded, uncooked", null, "3 oz (85 g)", 170m, 0m, 0m, 0m),
+                // Branded: not verified.
+                new("Greek Yogurt, Plain", "Fage Usa Dairy Industry", "6 oz (170 g)", 100m, 17.5m, 6.1m, 0.7m, null, 5.4m, 61m, Grams: 170m),
+                // Generic foods, each per its first household portion, with USDA's measuring note left out. USDA measured
+                // them: verified.
+                new("Chicken, breast, roasted", null, "0.5 breast, bone removed (87 g)", 87m, 0m, 0m, 0m, Verified: true, Grams: 87m),
+                new("Chicken, breast, boneless, skinless, raw", null, "1 serving (114 g)", 137m, 25.6m, 0m, 2.2m, Verified: true, Grams: 114m),
+                new("Chicken breast tenders, breaded, uncooked", null, "3 oz (85 g)", 170m, 0m, 0m, 0m, Verified: true, Grams: 85m),
             ],
-            foods);
+            foods!.Select(f => f with { Portions = null })); // a list compares by reference; Search_KeepsEveryPortion checks them
         var search = requests.First().Query;
         Assert.Contains("query=greek%20yogurt", search);
         Assert.Contains("requireAllWords=true", search);
@@ -88,6 +90,20 @@ public class FoodsEndpointTests
 
         await client.GetAsync("/foods?q=Greek%20Yogurt%20"); // same search, other case and spacing
         Assert.Equal(2, requests.Count);
+    }
+
+    [Fact]
+    public async Task Search_KeepsEveryPortion_ItsServingFirst()
+    {
+        using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaAnswer);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=chicken");
+
+        var tenders = foods!.Single(f => f.Name == "Chicken breast tenders, breaded, uncooked");
+        Assert.Equal(85m, tenders.Grams);
+        Assert.Equal([new FoodPortion("3 oz", 85m), new FoodPortion("1 piece", 15m)], tenders.Portions!);
+        Assert.Null(foods!.Single(f => f.Name == "Greek Yogurt, Plain").Portions); // a label has only its serving
     }
 
     [Fact]
@@ -111,7 +127,8 @@ public class FoodsEndpointTests
 
         var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=chicken");
 
-        Assert.Equal("100 g", foods!.Single(f => f.Name == "Chicken, breast, boneless, skinless, raw").Serving);
+        var chicken = foods!.Single(f => f.Name == "Chicken, breast, boneless, skinless, raw");
+        Assert.Equal(("100 g", 100m), (chicken.Serving, chicken.Grams));
     }
 
     // Trimmed from a real search.openfoodfacts.org answer: nutriments per 100 g, a serving in grams, and brands as tags.
@@ -147,7 +164,7 @@ public class FoodsEndpointTests
             ],
             foods!.Select(f => f.Name));
         Assert.Equal("0.5 breast, bone removed (87 g)", foods[0].Serving);
-        Assert.Equal(new FoodResult("Chicken breast", "Kirkland", "4 ounces (112 grams)", 110m, 24m, 0m, 1m, 0m, 0m, 75m), foods[3]);
+        Assert.Equal(new FoodResult("Chicken breast", "Kirkland", "4 ounces (112 grams)", 110m, 24m, 0m, 1m, 0m, 0m, 75m, Grams: 112m), foods[3]); // OFF: not verified
         var off = Assert.Single(offRequests);
         Assert.Equal("search.openfoodfacts.org", off.RequestUri!.Host);
         Assert.Contains("q=chicken%20breast", off.RequestUri.Query);
@@ -173,7 +190,7 @@ public class FoodsEndpointTests
         var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=oat%20bran");
 
         // No serving on the label: per 100 g. Fiber, sugar, and sodium not listed: unknown.
-        Assert.Equal(new FoodResult("Oat Bran", null, "100 g", 246m, 17.3m, 0m, 0m), Assert.Single(foods!));
+        Assert.Equal(new FoodResult("Oat Bran", null, "100 g", 246m, 17.3m, 0m, 0m, Grams: 100m), Assert.Single(foods!));
     }
 
     [Fact]
@@ -250,7 +267,7 @@ public class FoodsEndpointTests
 
         var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=0689544083016");
 
-        Assert.Equal(new FoodResult("Total 0% Milkfat", "Fage", "170 g", 90m, 18m, 0m, 0m, null, 4m, 61m), Assert.Single(foods!));
+        Assert.Equal(new FoodResult("Total 0% Milkfat", "Fage", "170 g", 90m, 18m, 0m, 0m, null, 4m, 61m, Grams: 170m), Assert.Single(foods!));
         Assert.Equal("/api/v2/product/0689544083016.json", offRequests.Single().RequestUri!.AbsolutePath);
     }
 

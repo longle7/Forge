@@ -171,11 +171,23 @@ export interface FoodEntry extends Nutrition, Micros {
 
 export type FoodEntryInput = Omit<FoodEntry, 'id'>
 
-/** A food from search, per one serving. */
+/**
+ * A food from search, per one serving. `grams`: grams (or ml) in that serving, when known, so it can be logged by
+ * weight; `portions`: the household measures a generic food comes in, its serving first.
+ */
 export interface FoodResult extends Nutrition, Micros {
   name: string
   brand: string | null
   serving: string
+  verified: boolean // one of USDA's own measured foods
+  grams?: number | null
+  portions?: FoodPortion[] | null
+}
+
+/** A household measure of a food: "1 cup", and how many grams that is. */
+export interface FoodPortion {
+  label: string
+  grams: number
 }
 
 /** A day's calories and protein (what Progress charts). */

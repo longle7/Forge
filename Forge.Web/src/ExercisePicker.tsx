@@ -41,6 +41,8 @@ export function ExercisePicker({ title = 'Add Exercise', exercises, suggested, r
   const recentShown = listed(recent)
   const isNew = !!q && !exercises.some((e) => e.name.toLowerCase() === q.toLowerCase())
   const newName = nameWithEquipment(q, equipment)
+  // Enter picks the lift named exactly what you typed: "squat (barbell)" is Squat (Barbell), not Box Squat (Barbell).
+  const best = matches.find((e) => e.name.toLowerCase() === q.toLowerCase()) ?? matches[0]
 
   const add = async (muscleGroup: string) => {
     await run(async () => {
@@ -52,7 +54,7 @@ export function ExercisePicker({ title = 'Add Exercise', exercises, suggested, r
 
   return (
     <Sheet title={title} full onClose={onClose}>
-      <SearchInput value={query} onChange={setQuery} placeholder="Search exercises" onSubmit={() => matches[0] && onPick(matches[0])} />
+      <SearchInput value={query} onChange={setQuery} placeholder="Search exercises" onSubmit={() => best && onPick(best)} />
       <MuscleChips
         filter={filter}
         onChange={setFilter}

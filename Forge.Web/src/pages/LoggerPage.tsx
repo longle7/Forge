@@ -316,7 +316,10 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   const totalSets = draft.exercises.reduce((n, ex) => n + ex.sets.length, 0)
   const doneSets = draft.exercises.reduce((n, ex) => n + ex.sets.filter((s) => s.done).length, 0)
 
-  const restLeft = draft.restEndsAt ? Math.ceil((draft.restEndsAt - now.getTime()) / 1000) : 0
+  // The clock now, not `now`: that's up to a second old, so a 90 s rest would start at 1:31. `now` still re-renders it.
+  // Clamping to restTotal instead would freeze the timer after +30 s, which can take it past restTotal.
+  // oxlint-disable-next-line react/purity
+  const restLeft = draft.restEndsAt ? Math.ceil((draft.restEndsAt - Date.now()) / 1000) : 0
   // When the rest is up: a chime, and in the iPhone app a buzz. Then the timer goes away.
   // Coming back long after (the page was closed or in the background) only clears it.
   const restOver = !!draft.restEndsAt && restLeft <= 0

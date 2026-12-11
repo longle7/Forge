@@ -15,7 +15,7 @@ import { liftText, shareText } from '../shareCard'
 import { TestedMaxSheet } from '../TestedMaxSheet'
 import { toDisplay, unitLabel } from '../units'
 import { failure, useAction, useNow, usePolling, useSettled } from '../usePolling'
-import { bestSet, formatCardio, formatClock, formatDay, formatSet, formatWeight, oneRepMax, pace, showWeight } from '../workouts'
+import { bestSet, formatCardio, formatClock, formatDay, formatSet, formatWeight, oneRepMax, pace, SET_KINDS, showWeight } from '../workouts'
 
 const MAX_HISTORY = 20
 const MAX_SWAPS = 4
@@ -164,7 +164,8 @@ export default function ExercisePage() {
               <span className="block text-[15px] text-muted">
                 {workout.sets
                   .filter((s) => s.exerciseId === id)
-                  .map(formatSet)
+                  // Marked W, D, or F as on the workout's page, so a warm-up doesn't pass for a working set.
+                  .map((set) => `${set.kind ? `${SET_KINDS[set.kind].letter} ` : ''}${formatSet(set)}`)
                   .join(', ')}
               </span>
             </Row>
