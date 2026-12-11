@@ -6,6 +6,7 @@ import {
   getRecentFoods,
   getSavedMeals,
   isNative,
+  markFoodUsed,
   MEALS,
   randomId,
   saveFoodEntry,
@@ -34,7 +35,8 @@ const TABS: { value: Tab; label: string }[] = [
 const TAB_KEY = 'forge.foodTab'
 const lastTab = () => TABS.find((t) => t.value === read(TAB_KEY))?.value
 const VERIFIED_KEY = 'forge.foodVerifiedOnly'
-type Choice = FoodChoice & { servings: number; source: FoodEntry['source'] }
+// found: the search result it came from, if it did.
+type Choice = FoodChoice & { servings: number; source: FoodEntry['source']; found?: FoodResult }
 
 /** Add food to a day's meal (/calories/add?date=…&meal=…): search, a recent food, a saved meal, or your own numbers. */
 export default function AddFoodPage() {
@@ -57,6 +59,11 @@ export default function AddFoodPage() {
     await saveFoodEntry(randomId(), { date, meal: mealId, name: food.name, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
     navigate(back, { replace: true })
   }
+  const logChosen = async (choice: Choice, food: FoodChoice & { servings: number }, mealId: Meal) => {
+    await log(food, food.servings, mealId, choice.source)
+    // Not waited on, and a failure doesn't matter: it only orders search results.
+    if (choice.found) markFoodUsed(choice.found).catch(() => {})
+  }
   // A saved meal logs each of its foods, in order.
   const logMeal = async (saved: SavedMeal) => {
     for (const item of saved.items) await saveFoodEntry(randomId(), { ...item, date, meal, source: 'manual' })
@@ -69,7 +76,7 @@ export default function AddFoodPage() {
       <ScanFlow date={date} meal={meal} onLogged={() => navigate(back, { replace: true })} />
       <Segmented label="How to add" options={TABS} value={tab} onChange={chooseTab} />
 
-      {tab === 'search' && <FoodSearch meal={meal} onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search' })} onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })} />}
+      {tab === 'search' && <FoodSearch meal={meal} onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search', found: food })} onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })} />}
       {tab === 'recent' && <RecentFoods onChoose={(entry) => setChosen({ ...entry, source: entry.source })} />}
       {tab === 'meals' && <SavedMeals onLog={logMeal} />}
       {tab === 'quick' && <QuickAdd onAdd={(food) => log(food, 1, meal, 'manual')} />}
@@ -81,7 +88,7 @@ export default function AddFoodPage() {
           initialServings={chosen.servings}
           initialMeal={meal}
           submitLabel="Add"
-          onSubmit={(food, mealId) => log(food, food.servings, mealId, chosen.source)}
+          onSubmit={(food, mealId) => logChosen(chosen, food, mealId)}
           onClose={() => setChosen(undefined)}
         />
       )}

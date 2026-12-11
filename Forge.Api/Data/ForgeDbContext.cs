@@ -32,6 +32,7 @@ namespace Forge.Api.Data
         public DbSet<AppleAccount> AppleAccounts { get; set; } = null!;
         public DbSet<TestedMax> TestedMaxes { get; set; } = null!;
         public DbSet<ActiveEnergy> ActiveEnergy { get; set; } = null!;
+        public DbSet<CatalogFood> Foods { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -212,6 +213,15 @@ namespace Forge.Api.Data
             {
                 entity.HasKey(a => new { a.UserId, a.Date }); // one per day, like WeighIn
                 entity.Property(a => a.UserId).HasMaxLength(100);
+            });
+
+            modelBuilder.Entity<CatalogFood>(entity =>
+            {
+                entity.HasIndex(f => f.Key).IsUnique();
+                entity.Property(f => f.Key).IsRequired().HasMaxLength(CatalogFood.MaxKeyLength);
+                entity.Property(f => f.Json).IsRequired();
+                entity.HasIndex(f => f.Barcode);
+                entity.Property(f => f.Barcode).HasMaxLength(14);
             });
         }
     }

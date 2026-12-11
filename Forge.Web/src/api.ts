@@ -390,6 +390,9 @@ export const saveRoutine = (id: string, routine: Omit<Routine, 'id'>) => api<Rou
 export const deleteRoutine = (id: string) => api<void>(`/routines/${id}`, { method: 'DELETE' })
 
 export const searchFoods = (query: string, signal?: AbortSignal) => api<FoodResult[]>(`/foods?q=${encodeURIComponent(query)}`, { signal })
+/** A food from search was logged: Forge's food catalog keeps it, so search finds it sooner, for everyone. */
+export const markFoodUsed = (food: FoodResult) =>
+  api<void>('/foods/used', { method: 'POST', body: JSON.stringify({ name: food.name, brand: food.brand }) })
 
 /** A food read from a photo, per one serving, for you to check before logging. */
 export interface ScannedFood extends Nutrition, Micros {
