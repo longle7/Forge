@@ -2,6 +2,7 @@ import { Link, useSearchParams } from 'react-router'
 import { getWorkouts, type Workout } from '../api'
 import { Group, Page, Segmented, Status, tintedButton, WorkoutRow } from '../components'
 import { parseDate } from '../dates'
+import { healthConnected } from '../health'
 import { Icon } from '../icons'
 import { failure, usePolling } from '../usePolling'
 import { filterWorkouts, personalRecords, type WorkoutFilter } from '../workouts'
@@ -27,7 +28,7 @@ export default function HistoryPage() {
   const workouts = usePolling(getWorkouts, '/workouts')
   const [params, setParams] = useSearchParams()
   const show = SHOW.find((o) => o.value === params.get('show'))?.value ?? 'all'
-  const day = params.get('day') ?? undefined
+  const day = params.get('day')?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0] // a bad link shows all days
   const setShow = (next: WorkoutFilter) =>
     setParams((p) => {
       if (next === 'all') p.delete('show')
@@ -58,7 +59,7 @@ export default function HistoryPage() {
       <Status loading={workouts.data === undefined && !workouts.error} error={failure(workouts)} onRetry={workouts.reload} />
       {workouts.data?.length === 0 && <p className="text-muted">No workouts yet. Finish one and it shows up here.</p>}
       {!!workouts.data?.length && shown.length === 0 && (
-        <p className="text-muted">{show === 'watch' ? 'No Apple Watch workouts here. Connect Apple Health in Settings to bring them in.' : 'No workouts here.'}</p>
+        <p className="text-muted">{show === 'watch' && !healthConnected() ? 'No Apple Watch workouts yet. Connect Apple Health in Settings to bring them in.' : 'No workouts here.'}</p>
       )}
       {[...months].map(([title, list]) => (
         <Group key={title} title={title}>
