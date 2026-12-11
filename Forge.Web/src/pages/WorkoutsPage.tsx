@@ -280,7 +280,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
       {last && (
         <button onClick={() => start(repeatDraft(last))} className={`mt-2 w-full ${tintedButton}`}>
           <Icon name="repeat" className="size-5" />
-          Repeat {last.name}
+          <span className="truncate">Repeat {last.name}</span>
         </button>
       )}
       {routineButtons}
