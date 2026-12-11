@@ -32,7 +32,8 @@ builder.Services.AddDbContext<ForgeDbContext>(options =>
 // Food search: USDA FoodData Central and Open Food Facts, cached in memory for a day (see UsdaClient and
 // OpenFoodFactsClient). Each gives up after 10 seconds. OFF asks apps to name themselves in the User-Agent.
 builder.Services.AddMemoryCache();
-builder.Services.AddHttpClient<UsdaClient>(client => client.Timeout = TimeSpan.FromSeconds(10));
+// 30 s for portions, which carry on behind a search; a search itself gives up after 10 (see UsdaClient).
+builder.Services.AddHttpClient<UsdaClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddHttpClient<OpenFoodFactsClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(10);

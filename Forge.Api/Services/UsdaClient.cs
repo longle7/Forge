@@ -110,9 +110,12 @@ namespace Forge.Api.Services
             var url = "https://api.nal.usda.gov/fdc/v1/foods/search"
                 + $"?api_key={Uri.EscapeDataString(_apiKey)}&query={Uri.EscapeDataString(query)}"
                 + $"&pageSize=80&dataType={dataTypes}&requireAllWords={(allWords ? "true" : "false")}";
-            using var response = await _http.GetAsync(url, cancellationToken);
+            // Someone is waiting on a search: 10 s, then the controller goes on without USDA.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            using var response = await _http.GetAsync(url, timeout.Token);
             response.EnsureSuccessStatusCode();
-            return (await response.Content.ReadFromJsonAsync<UsdaSearch>(cancellationToken))?.Foods ?? [];
+            return (await response.Content.ReadFromJsonAsync<UsdaSearch>(timeout.Token))?.Foods ?? [];
         }
 
         private List<UsdaPortion>? CachedPortions(int fdcId) => _cache.Get<List<UsdaPortion>>("usda-portions:" + fdcId);

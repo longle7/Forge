@@ -110,7 +110,7 @@ body {
 }
 
 /* While typing, the tab bar (App.tsx) hides rather than ride on top of the keyboard. */
-body:has(:is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button']), textarea, select):focus) .tab-bar {
+body:has(:is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='file'], [type='date'], [type='time']), textarea, select):focus) .tab-bar {
   display: none;
 }
 
