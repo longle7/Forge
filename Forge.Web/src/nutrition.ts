@@ -1,4 +1,4 @@
-import type { Activity, DayTotals, Goal, Micros, Nutrition, PlanDay, Profile, Sex, WeighIn, Workout } from './api'
+import type { Activity, DayTotals, FoodPortion, Goal, Micros, Nutrition, PlanDay, Profile, Sex, WeighIn, Workout } from './api'
 import { addDays, parseDate } from './dates'
 import { isRestDay } from './plan'
 import { isCardioSet } from './workouts'
@@ -163,6 +163,47 @@ export function nameMatches(name: string, query: string): boolean {
   const nameWords = words(name)
   const typed = words(query)
   return typed.length > 0 && typed.every((t) => nameWords.some((w) => w.startsWith(t)))
+}
+
+/** A gram (or ml) at a time, rather than a portion. */
+export const isWeight = (unit: FoodPortion) => unit.label === 'g' || unit.label === 'ml'
+
+/**
+ * What a food can be logged in, when its grams are known (else nothing: it's logged by servings): its serving, its
+ * other portions, then g (ml when its serving is in ml).
+ */
+export function foodUnits(food: { serving: string; grams?: number | null; portions?: FoodPortion[] | null }): FoodPortion[] {
+  if (!food.grams) return []
+  // The serving is usually the first portion too; a label listed twice is kept once.
+  const others = (food.portions ?? []).filter((p, i, all) => !(p.grams === food.grams && food.serving.startsWith(p.label)) && all.findIndex((q) => q.label === p.label) === i)
+  return [{ label: food.serving, grams: food.grams }, ...others, { label: /\bml\b/.test(food.serving) ? 'ml' : 'g', grams: 1 }]
+}
+
+const tenths = (n: number) => Math.round(n * 10) / 10
+
+/**
+ * `amount` of `unit` as a food entry logs it: a serving, its nutrition, and how many. Nutrition scales by weight (per
+ * gram: the serving's nutrition ÷ its grams). A weight logs as one serving of it ("150 g"), a portion as that many of
+ * it (2 × "1 cup (240 g)"), and the food's own serving (or no unit) as that many servings.
+ */
+export function measuredFood<T extends Nutrition & Micros & { serving: string; grams?: number | null }>(food: T, unit: FoodPortion | undefined, amount: number): T & { servings: number } {
+  if (!unit || !food.grams || unit.label === food.serving) return { ...food, servings: amount }
+  const weight = isWeight(unit)
+  const scale = (weight ? amount : unit.grams) / food.grams
+  const per = (value: number) => tenths(value * scale)
+  const perMicro = (value?: number | null) => (value == null ? value : per(value))
+  return {
+    ...food,
+    serving: weight ? `${tenths(amount)} ${unit.label}` : `${unit.label} (${tenths(unit.grams)} g)`,
+    servings: weight ? 1 : amount,
+    calories: per(food.calories),
+    protein: per(food.protein),
+    carbs: per(food.carbs),
+    fat: per(food.fat),
+    fiber: perMicro(food.fiber),
+    sugar: perMicro(food.sugar),
+    sodium: perMicro(food.sodium),
+  }
 }
 
 /** "1 cup", or "2 × 1 cup" */

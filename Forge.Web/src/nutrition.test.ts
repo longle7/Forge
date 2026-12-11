@@ -8,7 +8,9 @@ import {
   dayBudget,
   dayGoals,
   exerciseCalories,
+  foodUnits,
   goalEta,
+  measuredFood,
   microTotals,
   nameMatches,
   optionalNumber,
@@ -23,6 +25,31 @@ import {
 } from './nutrition'
 
 const him: GoalInputs = { sex: 'male', birthYear: 1994, heightIn: 70, weight: 185.4, activity: 'light', goal: 'lose', pace: 1 }
+
+describe('measuredFood', () => {
+  // 1 cup (240 g) of milk, as search gives it.
+  const milk = { name: 'Milk', serving: '1 cup (240 g)', grams: 240, calories: 120, protein: 8, carbs: 12, fat: 4.8, fiber: null, sugar: 12, portions: [{ label: '1 cup', grams: 240 }, { label: '1 tbsp', grams: 15 }] }
+
+  it('offers its serving, its other portions, then grams', () => {
+    expect(foodUnits(milk).map((u) => u.label)).toEqual(['1 cup (240 g)', '1 tbsp', 'g'])
+    expect(foodUnits({ serving: '1 can (355 ml)', grams: 355 }).at(-1)).toEqual({ label: 'ml', grams: 1 })
+    expect(foodUnits({ serving: '1 cup' })).toEqual([]) // grams unknown: servings only
+  })
+
+  it('logs its own serving as that many servings, unchanged', () => {
+    expect(measuredFood(milk, foodUnits(milk)[0], 2)).toEqual({ ...milk, servings: 2 })
+    expect(measuredFood(milk, undefined, 1.5)).toEqual({ ...milk, servings: 1.5 })
+  })
+
+  it('logs grams as one serving of that weight, scaled by weight', () => {
+    const logged = measuredFood(milk, { label: 'g', grams: 1 }, 60)
+    expect(logged).toMatchObject({ serving: '60 g', servings: 1, calories: 30, protein: 2, carbs: 3, fat: 1.2, fiber: null, sugar: 3 })
+  })
+
+  it('logs another portion as that many of it, with its weight', () => {
+    expect(measuredFood(milk, { label: '1 tbsp', grams: 15 }, 2)).toMatchObject({ serving: '1 tbsp (15 g)', servings: 2, calories: 7.5, protein: 0.5, fat: 0.3 })
+  })
+})
 
 describe('nameMatches', () => {
   it('needs every typed word to start a word of the name', () => {

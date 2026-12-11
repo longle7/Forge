@@ -81,7 +81,7 @@ export default function AddFoodPage() {
           initialServings={chosen.servings}
           initialMeal={meal}
           submitLabel="Add"
-          onSubmit={(servings, mealId) => log(chosen, servings, mealId, chosen.source)}
+          onSubmit={(food, mealId) => log(food, food.servings, mealId, chosen.source)}
           onClose={() => setChosen(undefined)}
         />
       )}

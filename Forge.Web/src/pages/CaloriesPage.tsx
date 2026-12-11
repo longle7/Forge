@@ -181,7 +181,7 @@ export default function CaloriesPage() {
           initialServings={editing.servings}
           initialMeal={editing.meal}
           submitLabel="Save"
-          onSubmit={async (servings, meal) => {
+          onSubmit={async ({ servings }, meal) => {
             await saveFoodEntry(editing.id, { ...editing, servings, meal })
             setEditing(undefined)
             log.reload()
