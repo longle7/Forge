@@ -48,6 +48,8 @@ const Health = registerPlugin<{
 const CONNECTED_KEY = 'forge.healthConnected'
 const SYNCED_KEY = 'forge.healthSyncedAt'
 const SEEN_KEY = 'forge.healthSeen' // Apple Health workout IDs already brought in, so one you delete in Forge stays deleted
+/** Home's Connect card was dismissed with Not Now (HealthSettings.tsx). */
+export const HEALTH_PROMPT_KEY = 'forge.healthPromptDismissed'
 const FIRST_SYNC_DAYS = 30
 const EVERY_MS = 5 * 60_000
 
@@ -80,6 +82,7 @@ export function disconnectHealth() {
 export function forgetHealth() {
   disconnectHealth()
   write(SEEN_KEY, null)
+  write(HEALTH_PROMPT_KEY, null)
 }
 
 // Apple Health activities that are one of Forge's built-in cardio exercises.

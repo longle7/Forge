@@ -5,6 +5,7 @@ import { activityPath, foodLogPath, getActivity, getExercises, getFoodLog, getHa
 import { Card, Page, primaryButton, Rings, Status } from '../components'
 import { dayLabel, localDate, workoutDay } from '../dates'
 import { RING } from '../colors'
+import { ConnectHealthCard } from '../HealthSettings'
 import { Icon } from '../icons'
 import { dayBudget, exerciseCalories, formatKcal, remaining, totals, weekChange, weightOn } from '../nutrition'
 import { remindHabits } from '../notify'
@@ -94,6 +95,8 @@ export default function HomePage() {
           </Link>
         </Card>
       )}
+      {/* After setup, so it doesn't crowd the Welcome card. */}
+      {goals && <ConnectHealthCard />}
 
       <Card>
         <div className="flex items-center gap-5">
