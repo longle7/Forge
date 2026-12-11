@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { DayTotals, PlanDay, Profile, Workout, WorkoutSet } from './api'
+import type { DayTotals, FoodEntry, PlanDay, Profile, Workout, WorkoutSet } from './api'
 import { addDays } from './dates'
 import {
   adaptiveCalories,
@@ -10,6 +10,7 @@ import {
   exerciseCalories,
   goalEta,
   microTotals,
+  mostLogged,
   nameMatches,
   optionalNumber,
   remaining,
@@ -23,6 +24,21 @@ import {
 } from './nutrition'
 
 const him: GoalInputs = { sex: 'male', birthYear: 1994, heightIn: 70, weight: 185.4, activity: 'light', goal: 'lose', pace: 1 }
+
+describe('mostLogged', () => {
+  const food = (name: string, timesLogged: FoodEntry['timesLogged']) => ({ name, timesLogged }) as FoodEntry
+  const names = (foods: FoodEntry[]) => foods.map((f) => f.name)
+  // Newest first, as /food-log/recent sends them.
+  const recent = [food('Banana', { snack: 1 }), food('Oats', { breakfast: 3 }), food('Eggs', { breakfast: 2, lunch: 2 }), food('Toast', { breakfast: 2 })]
+
+  it('puts the foods you log most at the meal first, ties newest first', () => {
+    expect(names(mostLogged(recent, 'breakfast'))).toEqual(['Oats', 'Eggs', 'Toast', 'Banana'])
+  })
+
+  it('counts every meal when none is given', () => {
+    expect(names(mostLogged(recent))).toEqual(['Eggs', 'Oats', 'Toast', 'Banana'])
+  })
+})
 
 describe('nameMatches', () => {
   it('needs every typed word to start a word of the name', () => {

@@ -15,14 +15,14 @@ import {
   type Meal,
   type SavedMeal,
 } from '../api'
-import { read, remembered, write } from '../cache'
+import { read, write } from '../cache'
 import { Card, field, FoodRow, Group, Notice, Page, primaryButton, SearchInput, Segmented, Status } from '../components'
 import { localDate } from '../dates'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { ScanFlow } from '../ScanFlow'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
-import { MICROS, nameMatches, optionalNumber, servingLabel, totals } from '../nutrition'
+import { MICROS, mostLogged, nameMatches, optionalNumber, servingLabel, timesLogged, totals } from '../nutrition'
 
 type Tab = 'search' | 'recent' | 'meals' | 'quick'
 const TABS: { value: Tab; label: string }[] = [
@@ -43,8 +43,8 @@ export default function AddFoodPage() {
   const today = localDate(now)
   const date = params.get('date') ?? today
   const [meal, setMeal] = useState<Meal>(() => (MEALS.some((m) => m.id === params.get('meal')) ? (params.get('meal') as Meal) : mealAt(now)))
-  // Opens on the tab you used last; else on Recent once you've logged food (most meals repeat), else Search.
-  const [tab, setTab] = useState<Tab>(() => lastTab() ?? (remembered<FoodEntry[]>('/food-log/recent')?.data.length ? 'recent' : 'search'))
+  // Opens on the tab you used last, else Search: before you type, it shows the foods you log most at this meal.
+  const [tab, setTab] = useState<Tab>(() => lastTab() ?? 'search')
   const chooseTab = (next: Tab) => {
     setTab(next)
     write(TAB_KEY, next)
@@ -68,7 +68,7 @@ export default function AddFoodPage() {
       <ScanFlow date={date} meal={meal} onLogged={() => navigate(back, { replace: true })} />
       <Segmented label="How to add" options={TABS} value={tab} onChange={chooseTab} />
 
-      {tab === 'search' && <FoodSearch onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search' })} onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })} />}
+      {tab === 'search' && <FoodSearch meal={meal} onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search' })} onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })} />}
       {tab === 'recent' && <RecentFoods onChoose={(entry) => setChosen({ ...entry, source: entry.source })} />}
       {tab === 'meals' && <SavedMeals onLog={logMeal} />}
       {tab === 'quick' && <QuickAdd onAdd={(food) => log(food, 1, meal, 'manual')} />}
@@ -100,9 +100,10 @@ const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
 
 /**
  * Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. Your recent foods
- * that match show first, at once: they're what you actually eat.
+ * that match show first, at once, the ones you log most on top: they're what you actually eat. Before you type, the
+ * foods you log most at this meal.
  */
-function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult) => void; onChooseRecent: (entry: FoodEntry) => void }) {
+function FoodSearch({ meal, onChoose, onChooseRecent }: { meal: Meal; onChoose: (food: FoodResult) => void; onChooseRecent: (entry: FoodEntry) => void }) {
   const recent = usePolling(getRecentFoods, '/food-log/recent')
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
@@ -140,8 +141,9 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
   }, [q])
 
   const current = found?.query === q ? found : undefined
-  // The 5 you logged last, so the search results stay in sight.
-  const yours = q.length >= 2 ? (recent.data ?? []).filter((entry) => nameMatches(entry.name, q)).slice(0, 8) : []
+  // 8 at most, so the search results stay in sight.
+  const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, q))).slice(0, 8) : []
+  const often = q.length < 2 ? mostLogged(recent.data ?? [], meal).filter((entry) => timesLogged(entry, meal) > 0).slice(0, 8) : []
   // A scanned barcode's food opens by itself, once.
   useEffect(() => {
     if (!scanned.current || current?.query !== scanned.current || current.foods?.length !== 1) return
@@ -161,6 +163,13 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
         )}
       </div>
       {scanError && <Notice tone="error">{scanError}</Notice>}
+      {often.length > 0 && (
+        <Group title={`Often at ${MEALS.find((m) => m.id === meal)?.label}`}>
+          {often.map((entry) => (
+            <FoodRow key={entry.id} name={entry.name} detail={servingLabel(entry)} calories={entry.calories * entry.servings} onClick={() => onChooseRecent(entry)} />
+          ))}
+        </Group>
+      )}
       {yours.length > 0 && (
         <Group title="Your foods">
           {yours.map((entry) => (
