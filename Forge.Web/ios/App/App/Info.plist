@@ -51,6 +51,10 @@
 	<string>Forge reads your workouts, heart rate, and active calories from Apple Health to show them with your training and count them in your calorie budget. It reads your resting heart rate and HRV to show how recovered you are, your sleep and steps to show them with your progress, and your weight to log your weigh-ins.</string>
 	<key>NSHealthUpdateUsageDescription</key>
 	<string>Forge only reads from Apple Health. It never saves or changes anything there.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Forge listens when you tap the mic in Say a Meal, so you can tell it what you ate instead of typing.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Forge turns what you say in Say a Meal into text, so it can work out the calories of what you ate.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Forge saves your workout's share image to your photos when you choose Save Image.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

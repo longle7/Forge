@@ -142,7 +142,7 @@ namespace Forge.Api.Controllers
         [Range(0, 1000)] decimal Protein,
         [Range(0, 1000)] decimal Carbs,
         [Range(0, 1000)] decimal Fat,
-        [AllowedValues("manual", "search", "label", "photo", null, ErrorMessage = "Source must be manual, search, label, or photo.")] string? Source = null,
+        [AllowedValues("manual", "search", "label", "photo", "voice", null, ErrorMessage = "Source must be manual, search, label, photo, or voice.")] string? Source = null,
         [Range(0, 1000)] decimal? Fiber = null,
         [Range(0, 1000)] decimal? Sugar = null,
         [Range(0, 50_000)] decimal? Sodium = null); // milligrams

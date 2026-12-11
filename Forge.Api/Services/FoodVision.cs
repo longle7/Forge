@@ -4,18 +4,22 @@ using Anthropic.Models.Beta.Messages;
 
 namespace Forge.Api.Services
 {
-    /// <summary>Reads food from a photo: a nutrition label, or a plate of food (ClaudeFoodVision; faked in tests).</summary>
+    /// <summary>
+    /// Reads food from a photo (a nutrition label, or a plate of food) or from what you said you ate (ClaudeFoodVision;
+    /// faked in tests).
+    /// </summary>
     public interface IFoodVision
     {
         Task<LabelReading> ReadLabelAsync(byte[] jpeg, CancellationToken cancellationToken);
         Task<MealReading> ReadMealAsync(byte[] jpeg, CancellationToken cancellationToken);
+        Task<MealReading> ReadDescriptionAsync(string description, CancellationToken cancellationToken);
     }
 
     /// <summary>What a nutrition label says, per serving as printed. Found is false when there's no readable label.</summary>
     public record LabelReading(bool Found, string Name, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
         decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null);
 
-    /// <summary>The foods on a plate, each with an estimated portion and its nutrition. Empty when there's no food.</summary>
+    /// <summary>The foods on a plate (or in a description), each with an estimated portion and its nutrition. Empty when there's no food.</summary>
     public record MealReading(List<MealItem> Items);
 
     public record MealItem(string Name, decimal Grams, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
@@ -28,7 +32,7 @@ namespace Forge.Api.Services
     public class ScanUnreadableException(string message) : Exception(message);
 
     /// <summary>
-    /// Reads food photos with Claude: the photo and an instruction go in, and structured output (a JSON schema)
+    /// Reads food photos and descriptions with Claude: the photo (or the words) and an instruction go in, and structured output (a JSON schema)
     /// guarantees the answer's shape. Anthropic:ApiKey is required (user-secrets locally, a Container App secret in
     /// production); Anthropic:Model picks the model (default claude-opus-5-5; claude-haiku-5-5 costs far less per
     /// scan). Server-side refusal fallback is on, so a rare safety decline is answered by another model in the same call.
@@ -36,9 +40,9 @@ namespace Forge.Api.Services
     public class ClaudeFoodVision : IFoodVision
     {
         private const string SystemPrompt =
-            "You read nutrition information from photos for a food-logging app. People take these photos in kitchens, "
-            + "stores, and restaurants, so expect glare, angles, and partial views. Report what you can read or reasonably "
-            + "estimate; never invent a label you can't see.";
+            "You read nutrition information for a food-logging app, from photos or from what people say they ate. People "
+            + "take these photos in kitchens, stores, and restaurants, so expect glare, angles, and partial views. Report "
+            + "what you can read or reasonably estimate; never invent a label you can't see.";
 
         private const string LabelInstructions =
             "Read the Nutrition Facts label in this photo. Report the values for one serving exactly as printed: the "
@@ -52,6 +56,14 @@ namespace Forge.Api.Services
             + "estimate its portion in grams and its nutrition for that portion: calories, grams of protein, "
             + "carbohydrate, fat, fiber, and sugar, and milligrams of sodium. Use realistic portion sizes based on the plate and utensils, and include cooking "
             + "fats and sauces you can see as their own items. If there's no food in the photo, return no items.";
+
+        private const string DescriptionInstructions =
+            "Above is what someone said they ate, in their own words (often spoken and transcribed, so expect filler words "
+            + "and small transcription slips). List each distinct food or drink and estimate its portion in grams and its "
+            + "nutrition for that portion: calories, grams of protein, carbohydrate, fat, fiber, and sugar, and milligrams of "
+            + "sodium. Use the amounts they gave (\"two eggs\", \"a large latte\"); otherwise assume a typical portion. Name "
+            + "each item plainly, with how it was prepared when they said so (for example: scrambled eggs, buttered toast). "
+            + "If they didn't describe any food or drink, return no items.";
 
         private static readonly Dictionary<string, JsonElement> LabelSchema = Schema("""
             {"type": "object", "additionalProperties": false,
@@ -87,12 +99,19 @@ namespace Forge.Api.Services
         }
 
         public Task<LabelReading> ReadLabelAsync(byte[] jpeg, CancellationToken cancellationToken) =>
-            AskAsync<LabelReading>(jpeg, LabelInstructions, LabelSchema, cancellationToken);
+            AskAsync<LabelReading>(Image(jpeg), LabelInstructions, LabelSchema, "that photo", cancellationToken);
 
         public Task<MealReading> ReadMealAsync(byte[] jpeg, CancellationToken cancellationToken) =>
-            AskAsync<MealReading>(jpeg, MealInstructions, MealSchema, cancellationToken);
+            AskAsync<MealReading>(Image(jpeg), MealInstructions, MealSchema, "that photo", cancellationToken);
 
-        private async Task<T> AskAsync<T>(byte[] jpeg, string instructions, Dictionary<string, JsonElement> schema, CancellationToken cancellationToken)
+        public Task<MealReading> ReadDescriptionAsync(string description, CancellationToken cancellationToken) =>
+            AskAsync<MealReading>(new BetaTextBlockParam { Text = description }, DescriptionInstructions, MealSchema, "that", cancellationToken);
+
+        private static BetaImageBlockParam Image(byte[] jpeg) =>
+            new() { Source = new BetaBase64ImageSource { Data = Convert.ToBase64String(jpeg), MediaType = MediaType.ImageJpeg } };
+
+        // `food` (a photo, or the words) comes first, then the instructions for it. `what` names it in error messages.
+        private async Task<T> AskAsync<T>(BetaContentBlockParam food, string instructions, Dictionary<string, JsonElement> schema, string what, CancellationToken cancellationToken)
         {
             if (_client is null)
             {
@@ -120,7 +139,7 @@ namespace Forge.Api.Services
                         Role = Role.User,
                         Content = new List<BetaContentBlockParam>
                         {
-                            new BetaImageBlockParam { Source = new BetaBase64ImageSource { Data = Convert.ToBase64String(jpeg), MediaType = MediaType.ImageJpeg } },
+                            food,
                             new BetaTextBlockParam { Text = instructions },
                         },
                     },
@@ -129,17 +148,17 @@ namespace Forge.Api.Services
 
             if (response.StopReason == BetaStopReason.Refusal)
             {
-                throw new ScanUnreadableException("Couldn't read that photo. Try another one, or add it another way.");
+                throw new ScanUnreadableException($"Couldn't read {what}. Try again, or add it another way.");
             }
 
             var text = string.Concat(response.Content.Select(b => b.Value).OfType<BetaTextBlock>().Select(t => t.Text));
             try
             {
-                return JsonSerializer.Deserialize<T>(text, Json) ?? throw new ScanUnreadableException("Couldn't read that photo. Try again.");
+                return JsonSerializer.Deserialize<T>(text, Json) ?? throw new ScanUnreadableException($"Couldn't read {what}. Try again.");
             }
             catch (JsonException)
             {
-                throw new ScanUnreadableException("Couldn't read that photo. Try again."); // e.g. cut off at max_tokens
+                throw new ScanUnreadableException($"Couldn't read {what}. Try again."); // e.g. cut off at max_tokens
             }
         }
 
