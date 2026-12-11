@@ -17,7 +17,7 @@ import {
   saveSavedMeal,
   type FoodEntry,
 } from '../api'
-import { Card, field, FoodRow, Group, MacroBar, Notice, Page, plainButton, primaryButton, Rings, Sheet, Status, tintedButton } from '../components'
+import { Card, field, FoodRow, Group, MacroBar, Notice, Page, plainButton, Rings, Sheet, Status, tintedButton } from '../components'
 import { addDays, dayLabel, localDate, workoutDay } from '../dates'
 import { AdaptiveGoalCard } from '../AdaptiveGoalCard'
 import { FoodSheet } from '../FoodSheet'
@@ -115,13 +115,9 @@ export default function CaloriesPage() {
         </Summary>
       ) : (
         goals === null && (
-          <Card>
-            <p className="font-semibold">See what's left each day</p>
-            <p className="text-[15px] text-muted">Set your calorie and macro goals, and Forge keeps count as you log.</p>
-            <Link to="/setup" className={`mt-3 ${primaryButton}`}>
-              Set Your Goals
-            </Link>
-          </Card>
+          <Link to="/setup" className={`w-full ${tintedButton}`}>
+            Set Your Goals
+          </Link>
         )
       )}
       {goals && date === today && profile.data && <AdaptiveGoalCard profile={profile.data} weighIns={weighIns.data} today={today} onUpdated={profile.reload} />}
@@ -228,7 +224,6 @@ function Summary({ goal, food, exercise, label, children }: { goal: number; food
         <span className="text-muted">+</span>
         <Part label={label} value={exercise} />
       </div>
-      {label === 'Active' && <p className="mt-3 text-[13px] text-muted">Active calories from Apple Watch; your goal leaves out daily activity so it isn't counted twice.</p>}
       {children}
     </Card>
   )

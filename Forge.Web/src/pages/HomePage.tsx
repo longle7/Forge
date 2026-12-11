@@ -1,22 +1,21 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { weeklyStreak } from '../achievements'
 import { activityPath, foodLogPath, getActivity, getExercises, getFoodLog, getHabits, getPlan, getProfile, getWeighIns, getWorkouts } from '../api'
-import { Card, Group, Page, primaryButton, Rings, SectionTitle, Status, WorkoutRow } from '../components'
+import { Card, Page, primaryButton, Rings, Status } from '../components'
 import { dayLabel, localDate, workoutDay } from '../dates'
 import { RING } from '../colors'
 import { Icon } from '../icons'
-import { HabitsCard } from '../HabitsCard'
 import { dayBudget, exerciseCalories, formatKcal, remaining, totals, weekChange, weightOn } from '../nutrition'
-import { RecoveryCard } from '../RecoveryCard'
+import { remindHabits } from '../notify'
 import { isUnlocked, todaySoFar, unlockGoals } from '../timeout'
 import { failure, useNow, usePolling } from '../usePolling'
 import { WeighInSheet } from '../WeighInSheet'
 import { toDisplay, unitLabel } from '../units'
-import { formatWeight, personalRecords, showWeight } from '../workouts'
+import { formatWeight, showWeight } from '../workouts'
 import { TodayWorkoutCard } from './WorkoutsPage'
 
-/** Home: today at a glance: your rings, today's workout, calories left, your weight, and your latest workout. */
+/** Home: today at a glance: your rings, today's workout, calories left, and your weight. */
 export default function HomePage() {
   const now = useNow(60_000)
   const today = localDate(now)
@@ -29,6 +28,10 @@ export default function HomePage() {
   const exercises = usePolling(getExercises, '/exercises')
   const activity = usePolling(() => getActivity(today, today), activityPath(today, today))
   const [weighing, setWeighing] = useState(false)
+  // Home is where the app opens, so it brings the week of habit reminders up to date (checking one off is on Time Out).
+  useEffect(() => {
+    if (habits.data) remindHabits(habits.data)
+  }, [habits.data])
   const names = new Map(exercises.data?.map((e) => [e.id, e.name]))
   const retry = () => {
     profile.reload()
@@ -46,8 +49,13 @@ export default function HomePage() {
   const left = dayGoal && remaining(dayGoal.goal, eaten, dayGoal.exercise)
   const latestWeighIn = weighIns.data?.at(-1)
   const change = weekChange(weighIns.data)
-  const last = workouts.data?.[0]
-  const prs = last ? (personalRecords(workouts.data!).get(last.id)?.size ?? 0) : 0
+  // The Weight tile's one line (the goal is on Progress): the week's change once there's a weigh-in a week back, else the
+  // unit; then the day unless it's today, so an old weigh-in can't pass for today's.
+  const weightLine =
+    latestWeighIn &&
+    [change === undefined ? unitLabel() : `${change > 0 ? '+' : change < 0 ? '−' : '±'}${showWeight(Math.abs(change))} in a week`, latestWeighIn.date !== today && dayLabel(latestWeighIn.date, today)]
+      .filter(Boolean)
+      .join(' · ')
 
   const moveDetail = planName ? `${planName}${done ? ' done' : ' to do'}` : restDay ? 'Rest day' : done ? 'Workout done' : 'No workout yet'
   // The plan sets each week's goal, so the streak waits for it.
@@ -56,14 +64,11 @@ export default function HomePage() {
   const met = unlock.filter((g) => g.met).length
   const rings = [
     { label: 'Move', value: done || restDay ? 1 : 0, color: RING.move, detail: moveDetail, to: '/workouts', streak: streakWeeks >= 2 ? `${streakWeeks}-week streak` : undefined },
-    { label: 'Eat', value: budget ? eaten / budget : 0, color: RING.eat, detail: goals ? `${formatKcal(eaten)} of ${formatKcal(budget)} kcal` : 'Set your goals', to: '/calories' },
-    {
-      label: 'Unlock',
-      value: unlock.length ? met / unlock.length : 0,
-      color: RING.unlock,
-      to: '/timeout',
-      detail: unlock.length === 0 ? 'Set goals in Time Out' : isUnlocked(unlock) ? 'Apps unlocked' : `Locked · ${met} of ${unlock.length} goals`,
-    },
+    { label: 'Eat', value: budget ? eaten / budget : 0, color: RING.eat, detail: goals ? `${formatKcal(eaten)} of ${formatKcal(budget)} kcal` : 'Set goal', to: goals ? '/calories' : '/setup' },
+    // Unlock joins once Time Out has goals to meet.
+    ...(unlock.length
+      ? [{ label: 'Unlock', value: met / unlock.length, color: RING.unlock, to: '/timeout', detail: isUnlocked(unlock) ? 'Apps unlocked' : `Locked · ${met} of ${unlock.length} goals` }]
+      : []),
   ]
 
   return (
@@ -112,8 +117,6 @@ export default function HomePage() {
       </Card>
 
       <TodayWorkoutCard quiet={goals === null} />
-      <HabitsCard />
-      <RecoveryCard />
 
       <div className="grid grid-cols-2 gap-3">
         <Card to="/calories">
@@ -137,25 +140,9 @@ export default function HomePage() {
             <Icon name="plus" className="size-5 text-coral-ink" />
           </div>
           <p className="mt-3 text-[28px] leading-tight font-bold">{latestWeighIn ? formatWeight(toDisplay(latestWeighIn.weight)) : '–'}</p>
-          <p className="text-[15px] text-muted">{latestWeighIn ? `${unitLabel()} · ${dayLabel(latestWeighIn.date, today)}` : 'Tap to log'}</p>
-          {change !== undefined && (
-            <p className="text-[13px] text-muted">
-              {change > 0 ? '+' : change < 0 ? '−' : '±'}
-              {showWeight(Math.abs(change))} in a week
-            </p>
-          )}
-          {latestWeighIn && goals?.goalWeight && <p className="text-[13px] text-muted">{toGo(latestWeighIn.weight, goals.goalWeight)}</p>}
+          <p className="text-[15px] text-muted">{weightLine || 'Tap to log'}</p>
         </Card>
       </div>
-
-      {last && (
-        <>
-          <SectionTitle title="Recent" />
-          <Group>
-            <WorkoutRow workout={last} prs={prs} />
-          </Group>
-        </>
-      )}
 
       {weighing && (
         <WeighInSheet
@@ -177,6 +164,3 @@ function greeting(now: Date): string {
   const hour = now.getHours()
   return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
 }
-
-/** "8 lb to go", or "At your goal" within half a pound. */
-const toGo = (weight: number, goal: number) => (Math.abs(goal - weight) < 0.5 ? 'At your goal' : `${showWeight(Math.round(Math.abs(goal - weight) * 10) / 10)} to go`)

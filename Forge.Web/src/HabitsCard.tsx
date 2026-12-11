@@ -8,7 +8,7 @@ import { haptic, remindHabits } from './notify'
 import { useNow, usePolling } from './usePolling'
 
 /**
- * Home's habits: today's, each a tap to check off (or count up, like 3 of 8 glasses; at the target a tap starts
+ * Time Out's habits: today's, each a tap to check off (or count up, like 3 of 8 glasses; at the target a tap starts
  * over; − takes one back). Taps show at once and save in the background.
  */
 export function HabitsCard() {
@@ -19,8 +19,7 @@ export function HabitsCard() {
   const { due } = todayOf(habits.data, day)
   const count = (h: Habit) => taps[h.id] ?? countOn(h, day)
 
-  // Reminders follow the check-offs: one checked off today won't remind you, one taken back will. Home is where the
-  // app opens, so this also brings the week of reminders up to date then.
+  // Reminders follow the check-offs: one checked off today won't remind you, one taken back will.
   useEffect(() => {
     if (habits.data) remindHabits(habits.data.map((h) => (h.id in taps ? withCount(h, day, taps[h.id]) : h)))
   }, [habits.data, taps, day])
@@ -54,8 +53,7 @@ export function HabitsCard() {
       <SectionTitle title="Habits" link={{ to: '/habits', label: habits.data.length ? 'Edit' : 'Add' }} />
       {habits.data.filter((h) => !h.archived).length === 0 ? (
         <Card>
-          <p className="font-semibold">Build a daily habit</p>
-          <p className="text-[15px] text-muted">Small things, checked off each day. Pick one to start:</p>
+          <p className="text-[15px] text-muted">Pick one to start:</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {SUGGESTIONS.slice(0, 4).map((s) => (
               <button key={s.name} onClick={() => start(s)} className={`${tapArea} min-h-9 rounded-full bg-coral/12 px-3 text-[15px] text-coral-ink active:opacity-70`}>

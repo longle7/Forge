@@ -42,7 +42,7 @@ export function remindHabits(habits: Habit[]) {
       if (!reminders.length || (await LocalNotifications.requestPermissions()).display !== 'granted') return
       await LocalNotifications.schedule({ notifications: reminders.map(({ at, ...n }) => ({ ...n, schedule: { at } })) })
     } catch {
-      // no reminders: the habits on Home still show what's left today
+      // no reminders: the habits on Time Out still show what's left today
     }
   })
 }

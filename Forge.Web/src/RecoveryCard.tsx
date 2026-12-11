@@ -6,9 +6,9 @@ import { useNow, usePolling } from './usePolling'
 import { formatDuration } from './workouts'
 
 /**
- * Home's recovery card (iPhone app, with Apple Health connected): how ready you look today, from heart rate variability
- * and resting heart rate against your usual, with last night's sleep and today's steps. Read from Health on this phone;
- * none of it goes to Forge's server.
+ * Progress's recovery card (iPhone app, with Apple Health connected): how ready you look today, from heart rate
+ * variability and resting heart rate against your usual, with last night's sleep and today's steps. Read from Health on
+ * this phone; none of it goes to Forge's server.
  */
 export function RecoveryCard() {
   return healthConnected() ? <RecoveryToday /> : null
