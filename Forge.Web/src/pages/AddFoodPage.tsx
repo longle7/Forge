@@ -17,7 +17,7 @@ import {
 } from '../api'
 import { read, remembered, write } from '../cache'
 import { Card, field, FoodRow, Group, Notice, Page, primaryButton, SearchInput, Segmented, Status } from '../components'
-import { localDate } from '../dates'
+import { localDate, realDay } from '../dates'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { ScanFlow } from '../ScanFlow'
@@ -41,7 +41,7 @@ export default function AddFoodPage() {
   const [params] = useSearchParams()
   const now = useNow(60_000)
   const today = localDate(now)
-  const date = params.get('date') ?? today
+  const date = realDay(params.get('date')) ?? today
   const [meal, setMeal] = useState<Meal>(() => (MEALS.some((m) => m.id === params.get('meal')) ? (params.get('meal') as Meal) : mealAt(now)))
   // Opens on the tab you used last; else on Recent once you've logged food (most meals repeat), else Search.
   const [tab, setTab] = useState<Tab>(() => lastTab() ?? (remembered<FoodEntry[]>('/food-log/recent')?.data.length ? 'recent' : 'search'))
