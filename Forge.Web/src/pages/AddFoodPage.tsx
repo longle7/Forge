@@ -17,7 +17,7 @@ import {
 } from '../api'
 import { read, remembered, write } from '../cache'
 import { Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
-import { localDate } from '../dates'
+import { localDate, realDay } from '../dates'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { ScanFlow } from '../ScanFlow'
@@ -42,7 +42,7 @@ export default function AddFoodPage() {
   const [params] = useSearchParams()
   const now = useNow(60_000)
   const today = localDate(now)
-  const date = params.get('date') ?? today
+  const date = realDay(params.get('date')) ?? today
   const [meal, setMeal] = useState<Meal>(() => (MEALS.some((m) => m.id === params.get('meal')) ? (params.get('meal') as Meal) : mealAt(now)))
   // Opens on the tab you used last; else on Recent once you've logged food (most meals repeat), else Search.
   const [tab, setTab] = useState<Tab>(() => lastTab() ?? (remembered<FoodEntry[]>('/food-log/recent')?.data.length ? 'recent' : 'search'))
@@ -154,7 +154,9 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
     scanned.current = undefined
     onChoose(current.foods[0])
   }, [current, onChoose])
-  const shown = verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
+  // A barcode finds a packaged food, never a verified one, so Verified only doesn't apply to it.
+  const canFilter = !isBarcode(q) && !!current?.foods?.length
+  const shown = canFilter && verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
   return (
     <>
       <div className="flex gap-2">
@@ -182,13 +184,13 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
           {isBarcode(q) ? `No food with barcode ${q} in USDA or Open Food Facts. Search by its name, or Scan a Label.` : `Nothing found for “${q}”. Try other words, or use Quick Add.`}
         </p>
       )}
-      {current?.foods && current.foods.length > 0 && (
+      {canFilter && (
         <div className="flex min-h-11 items-center justify-between px-1">
           <span>Verified only</span>
           <Switch checked={verifiedOnly} onChange={chooseVerifiedOnly} label="Verified only" />
         </div>
       )}
-      {current?.foods && current.foods.length > 0 && shown?.length === 0 && (
+      {canFilter && shown?.length === 0 && (
         <p className="px-1 text-muted">
           No USDA-verified foods for “{q}”.{' '}
           <button onClick={() => chooseVerifiedOnly(false)} className={plainButton}>
