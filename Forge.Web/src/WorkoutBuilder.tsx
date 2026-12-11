@@ -4,8 +4,7 @@ import { Card, field, Stepper, SupersetGroup, Switch, tintedButton } from './com
 import { isNormalSet, planExerciseToBuilder, separateFromNext, supersetWithNext, withSet, withSetCount, withNormalSets, type DraftExercise, type DraftSet } from './draft'
 import { ExercisePicker } from './ExercisePicker'
 import { Icon } from './icons'
-import { LiftAnimation, LiftFigure } from './LiftFigure'
-import { liftInfo } from './lifts'
+import { LiftIcon } from './LiftFigure'
 import { unitLabel, unitName } from './units'
 import { usePolling } from './usePolling'
 import { WeightInput } from './WeightInput'
@@ -48,14 +47,12 @@ export function WorkoutBuilder({ exercises, onChange, weights, supersets = false
     const exercise = exercises[i]
     const name = names.get(exercise.exerciseId) ?? 'Exercise'
     const listed = byId.get(exercise.exerciseId)
-    const lift = listed && liftInfo(listed)
     const next = exercises[i + 1]
     const linked = exercise.superset !== undefined && exercise.superset === next?.superset
     return (
       <Card key={`${exercise.exerciseId}-${i}`}>
         <div className="flex items-start gap-2">
-          {/* Just the animation or figure: with three buttons beside it, the muscle map would squeeze the name. */}
-          {lift?.animation ? <LiftAnimation animation={lift.animation} /> : lift && <LiftFigure pose={lift.pose} equipment={lift.equipment} className="size-10 shrink-0 text-ink" />}
+          {listed && <LiftIcon exercise={listed} />}
           <p className="min-w-0 flex-1 pt-2.5 font-semibold">{name}</p>
           <div className="flex text-muted">
             <button onClick={() => onChange(move(exercises, i, -1))} disabled={i === 0} aria-label={`Move ${name} up`} className={iconButton}>

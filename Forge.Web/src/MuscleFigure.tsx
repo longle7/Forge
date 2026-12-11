@@ -1,9 +1,9 @@
-import { coral, UNWORKED } from './colors'
-import type { LiftInfo, Muscle } from './lifts'
+import { UNWORKED } from './colors'
+import type { Muscle } from './lifts'
 
 // Two figures, front and back, each drawn around x = 50 from half a body (the viewer's left) and its mirror image, with
 // the back one 62 to the right: together they fill the box 20 0 122 192. Every muscle is its own region, so each can
-// be shaded: by a lift's muscles (LiftMuscles), or by its group's working sets a week (BodyMap).
+// be shaded: by its group's working sets a week (BodyMap).
 
 type Shade = (muscle: Muscle) => string
 
@@ -16,16 +16,6 @@ export function MuscleFigure({ shade }: { shade: Shade }) {
         <Figure side="back" shade={shade} />
       </g>
     </>
-  )
-}
-
-/** A lift's muscles on both figures: the ones it's for in full coral, the ones that help faintly. Decorative. */
-export function LiftMuscles({ lift, className }: { lift: Pick<LiftInfo, 'primary' | 'secondary'>; className: string }) {
-  const shade: Shade = (muscle) => (lift.primary.includes(muscle) ? coral(100) : lift.secondary.includes(muscle) ? coral(35) : UNWORKED)
-  return (
-    <svg viewBox="20 0 122 192" className={`shrink-0 ${className}`} aria-hidden>
-      <MuscleFigure shade={shade} />
-    </svg>
   )
 }
 

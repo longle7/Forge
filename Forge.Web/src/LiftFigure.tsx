@@ -1,6 +1,5 @@
 import type { Exercise } from './api'
 import { liftInfo, type Equipment, type Pose } from './lifts'
-import { LiftMuscles } from './MuscleFigure'
 import { POSES, type Figure, type Pair, type Point } from './poses'
 
 // A lift as a line drawing in the style of icons.tsx: a stick figure in its pose (poses.ts), holding the lift's
@@ -26,21 +25,24 @@ export function LiftFigure({ pose, equipment, className }: { pose: Pose; equipme
  * the muscles worked, so it sits on a white tile, in dark mode too. Decorative: the lift's name is always next to it.
  */
 export function LiftAnimation({ animation, large = false }: { animation: string; large?: boolean }) {
-  const size = large ? 'size-48 rounded-2xl' : 'size-12 rounded-lg'
-  return <img src={`/lifts/${animation}.gif`} alt="" loading="lazy" decoding="async" className={`shrink-0 border border-line bg-white ${size}`} />
+  return <img src={`/lifts/${animation}.gif`} alt="" loading="lazy" decoding="async" className={tile(large)} />
 }
 
+// The white tile an animation sits on, also used for a figure, so every lift's picture is the same size and the names
+// beside them line up.
+const tile = (large: boolean) => `shrink-0 border border-line bg-white ${large ? 'size-48 rounded-2xl' : 'size-12 rounded-lg'}`
+
 /**
- * A lift's animation, or else its figure and, beside it, the muscles it works: for lists and headers, next to the lift's
- * name, or large atop its page. In ink, even in a coral heading.
+ * A lift's animation, or else its figure on the same white tile, moving through a rep (still when the iPhone asks for
+ * less motion): for lists and headers, next to the lift's name, or large atop its page. The figure is drawn in dark
+ * ink, since the tile stays white in dark mode too.
  */
 export function LiftIcon({ exercise, large = false }: { exercise: Pick<Exercise, 'name' | 'muscleGroup'>; large?: boolean }) {
   const lift = liftInfo(exercise)
   if (lift.animation) return <LiftAnimation animation={lift.animation} large={large} />
   return (
-    <span className={`flex shrink-0 items-center text-ink ${large ? 'gap-6' : 'gap-1'}`}>
-      <LiftFigure pose={lift.pose} equipment={lift.equipment} className={large ? 'size-30' : 'size-10'} />
-      <LiftMuscles lift={lift} className={large ? 'h-30' : 'h-10'} />
+    <span className={`grid place-items-center text-[#2a1f1a] ${tile(large)}`}>
+      <LiftFigure pose={lift.pose} equipment={lift.equipment} className="lift-rep size-4/5" />
     </span>
   )
 }
