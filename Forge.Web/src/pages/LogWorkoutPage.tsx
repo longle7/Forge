@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router'
 import { randomId, saveWorkout } from '../api'
 import { field, Notice, Page, plainButton } from '../components'
 import { localDate, localTime, parseDateTime } from '../dates'
-import { builderToSets, hasEmptySet, workoutName, type DraftExercise } from '../draft'
+import { builderToSets, hasEmptySet, hasSetWithoutReps, workoutName, type DraftExercise } from '../draft'
 import { haptic } from '../notify'
 import { useAction, useNow } from '../usePolling'
 import { WorkoutBuilder } from '../WorkoutBuilder'
@@ -36,6 +36,7 @@ export default function LogWorkoutPage() {
     const length = Math.round(Number(minutes))
     const finishedAt = new Date(startedAt.getTime() + length * 60_000)
     if (exercises.length === 0) return setError('Add at least one exercise.')
+    if (hasSetWithoutReps(exercises)) return setError('Enter the reps for each set.')
     if (hasEmptySet(exercises)) return setError('Enter a distance or time for each cardio exercise.')
     if (!hasStart) return setError('Pick the day and the time it started.')
     if (!(length >= 1 && length <= MAX_MINUTES)) return setError('Enter how many minutes it took, up to 24 hours.')
@@ -73,7 +74,7 @@ export default function LogWorkoutPage() {
         </label>
       </div>
       {error && <Notice tone="error">{error}</Notice>}
-      <WorkoutBuilder exercises={exercises} onChange={setExercises} weights />
+      <WorkoutBuilder exercises={exercises} onChange={setExercises} weights="past" />
     </Page>
   )
 }
