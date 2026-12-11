@@ -17,6 +17,9 @@ export function parseDate(day: string): Date {
   return new Date(y, m - 1, d)
 }
 
+/** `day` when it's a real "YYYY-MM-DD" day, so a link with "garbage" or Feb 31 in it can fall back to today. */
+export const realDay = (day: string | null) => (day && localDate(parseDate(day)) === day ? day : undefined)
+
 /** The day `days` after (or, negative, before) `day`. Safe across daylight saving: it moves by calendar days. */
 export function addDays(day: string, days: number): string {
   const date = parseDate(day)

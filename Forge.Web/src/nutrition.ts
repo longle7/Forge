@@ -146,8 +146,11 @@ export function totals(entries: (Nutrition & { servings: number })[]): Nutrition
   )
 }
 
-/** Calories left today: Goal − Food + Exercise (negative when over). */
-export const remaining = (goal: number, food: number, exercise: number) => Math.round(goal - food + exercise)
+/**
+ * Calories left today: Goal − Food + Exercise (negative when over). Each part is rounded first, as it's shown, so the
+ * sum on screen adds up ("1,940 − 386 + 0 = 1,554", not 1,555 from 385.5 eaten).
+ */
+export const remaining = (goal: number, food: number, exercise: number) => Math.round(goal) - Math.round(food) + Math.round(exercise)
 
 const kcal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
 
