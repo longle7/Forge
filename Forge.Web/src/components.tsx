@@ -383,7 +383,7 @@ export function BadgeIcon({ icon }: { icon: IconName }) {
 
 /** A finished workout in a list (Home, Workouts, History): its name, "day · length · totals", and PR when it set any. */
 export function WorkoutRow({ workout, prs }: { workout: Workout; prs: number }) {
-  const summary = [formatDay(workout.startedAt), formatDuration(workoutLength(workout)), workoutTotals(workout)].filter(Boolean).join(' · ')
+  const summary = [formatDay(workout.startedAt), workout.source === 'health' && 'Apple Watch', formatDuration(workoutLength(workout)), workoutTotals(workout)].filter(Boolean).join(' · ')
   return (
     <Row to={`/workouts/history/${workout.id}`} detail={prs > 0 ? <PrBadge /> : undefined}>
       <span className="block font-medium">{workout.name}</span>

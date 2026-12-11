@@ -1,9 +1,16 @@
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { getWorkouts, type Workout } from '../api'
-import { Group, Page, Status, tintedButton, WorkoutRow } from '../components'
+import { Group, Page, Segmented, Status, tintedButton, WorkoutRow } from '../components'
+import { parseDate } from '../dates'
 import { Icon } from '../icons'
 import { failure, usePolling } from '../usePolling'
-import { personalRecords } from '../workouts'
+import { filterWorkouts, personalRecords, type WorkoutFilter } from '../workouts'
+
+const SHOW: { value: WorkoutFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'logged', label: 'Logged' },
+  { value: 'watch', label: 'Apple Watch' },
+]
 
 /** "October", or "October 2025" for another year: the title over each month's workouts. */
 const month = (iso: string) => {
@@ -11,25 +18,48 @@ const month = (iso: string) => {
   return date.toLocaleDateString(undefined, { month: 'long', year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })
 }
 
-/** Every finished workout, newest first, in a group for each month (Workouts → See All), and Log Past Workout. */
+/**
+ * Every finished workout, newest first, in a group for each month (Workouts → See All), and Log Past Workout. Shows
+ * all of them, the ones you logged, or the ones from Apple Watch (`?show=`), and `?day=` keeps one day's, for a day
+ * with several workouts on This Week or Progress's calendar.
+ */
 export default function HistoryPage() {
   const workouts = usePolling(getWorkouts, '/workouts')
-  const records = personalRecords(workouts.data ?? [])
+  const [params, setParams] = useSearchParams()
+  const show = SHOW.find((o) => o.value === params.get('show'))?.value ?? 'all'
+  const day = params.get('day') ?? undefined
+  const setShow = (next: WorkoutFilter) =>
+    setParams((p) => {
+      if (next === 'all') p.delete('show')
+      else p.set('show', next)
+      return p
+    }, { replace: true })
+  const records = personalRecords(workouts.data ?? []) // PRs against every workout, not just the ones shown
+  const shown = filterWorkouts(workouts.data ?? [], show, day)
   // Newest first, so each month's workouts come one after another and the months stay in order.
   const months = new Map<string, Workout[]>()
-  for (const workout of workouts.data ?? []) {
+  for (const workout of shown) {
     const title = month(workout.startedAt)
     months.set(title, [...(months.get(title) ?? []), workout])
   }
 
   return (
-    <Page title="History" back={{ to: '/workouts', label: 'Workouts' }}>
-      <Link to="/workouts/log" className={`w-full ${tintedButton}`}>
-        <Icon name="plus" className="size-5" />
-        Log Past Workout
-      </Link>
+    <Page
+      title={day ? parseDate(day).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : 'History'}
+      back={{ to: '/workouts', label: 'Workouts' }}
+    >
+      {!day && (
+        <Link to="/workouts/log" className={`w-full ${tintedButton}`}>
+          <Icon name="plus" className="size-5" />
+          Log Past Workout
+        </Link>
+      )}
+      <Segmented label="Show workouts" options={SHOW} value={show} onChange={setShow} />
       <Status loading={workouts.data === undefined && !workouts.error} error={failure(workouts)} onRetry={workouts.reload} />
       {workouts.data?.length === 0 && <p className="text-muted">No workouts yet. Finish one and it shows up here.</p>}
+      {!!workouts.data?.length && shown.length === 0 && (
+        <p className="text-muted">{show === 'watch' ? 'No Apple Watch workouts here. Connect Apple Health in Settings to bring them in.' : 'No workouts here.'}</p>
+      )}
       {[...months].map(([title, list]) => (
         <Group key={title} title={title}>
           {list.map((workout) => (
