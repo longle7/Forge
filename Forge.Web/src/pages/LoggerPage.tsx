@@ -25,7 +25,6 @@ import {
   groupSupersets,
   isCardioSet,
   isLift,
-  isWarmup,
   livePr,
   move,
   oneRepMax,
@@ -34,11 +33,12 @@ import {
   plural,
   previousFor,
   previousSets,
-  progressionStep,
   recentExercises,
+  recentSessions,
   SET_KINDS,
   setLabels,
   showWeight,
+  suggestWeight,
 } from '../workouts'
 import { estimatedMax } from '../maxes'
 
@@ -140,15 +140,21 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   const withSet = (e: number, s: number, change: Partial<DraftSet>) =>
     draft.exercises.map((ex, i) => (i !== e ? ex : { ...ex, sets: ex.sets.map((set, j) => (j !== s ? set : { ...set, ...change })) }))
 
-  const previous = (exerciseId: number) => previousSets(workouts, exerciseId, draft.editing ? draft.id : undefined)
-  // Weight to add this time: 5 lb or 2.5 kg (twice that for legs) when you hit every target rep last time. Warm-ups
-  // have no targets.
-  const stepFor = (ex: DraftExercise) =>
-    cardio.has(ex.exerciseId) ? 0 : progressionStep(previous(ex.exerciseId), ex.sets.filter((s) => !isWarmup(s)).map((s) => Number(s.reps)), legs.has(ex.exerciseId))
-  // What last time says for set `s`: its set then, and the weight to try now, raised by the step unless it's a warm-up.
+  const excludeId = draft.editing ? draft.id : undefined
+  const previous = (exerciseId: number) => previousSets(workouts, exerciseId, excludeId)
+  // The weight to try for set `s`, from the last 3 workouts with this exercise and the sets checked off so far.
+  const suggestionFor = (ex: DraftExercise, s: number) =>
+    suggestWeight({
+      history: recentSessions(workouts, ex.exerciseId, excludeId, 3),
+      today: ex.sets.map((set) => toSet(ex.exerciseId, set)),
+      index: s,
+      sets: ex.sets,
+      legs: legs.has(ex.exerciseId),
+    })
+  // What last time says for set `s`: its set then, and the weight to try now.
   const hintFor = (ex: DraftExercise, s: number) => {
     const last = previousFor(previous(ex.exerciseId), ex.sets, s)
-    return last && { last, weight: last.weight + (isWarmup(ex.sets[s]) ? 0 : stepFor(ex)) }
+    return last && { last, weight: suggestionFor(ex, s)?.weight ?? last.weight }
   }
   const restFor = (exerciseId: number) => rests[exerciseId] ?? REST_SECONDS
   const changeRest = (exerciseId: number, seconds: number) => {
@@ -166,9 +172,9 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     setExercises(list, rest)
   }
 
-  // Checking off a set fills empty fields from last time (like Strong), with the weight raised when you hit every rep
-  // last time, and starts the rest timer (in a superset, after each round). Cardio has no rest timer, and fills in last
-  // time's only when both are empty.
+  // Checking off a set fills empty fields from last time (like Strong), with the suggested weight (suggestWeight), and
+  // starts the rest timer (in a superset, after each round). Cardio has no rest timer, and fills in last time's only
+  // when both are empty.
   const toggleDone = (e: number, s: number) => {
     const ex = draft.exercises[e]
     const set = ex.sets[s]
@@ -324,7 +330,9 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     const ex = draft.exercises[e]
     const name = names.get(ex.exerciseId) ?? 'Exercise'
     const isCardioExercise = cardio.has(ex.exerciseId)
-    const step = stepFor(ex)
+    // The weight to try next, for the first set not checked off yet (none for cardio, bodyweight, or a new exercise).
+    const upNext = ex.sets.findIndex((s) => !s.done)
+    const next = upNext >= 0 ? suggestionFor(ex, upNext) : undefined
     const rest = restFor(ex.exerciseId)
     const done = ex.sets.map((s) => toSet(ex.exerciseId, s))
     const pr = livePr(workouts, ex.exerciseId, done, draft.editing ? draft.id : undefined)
@@ -373,7 +381,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
               )}
             </div>
           )}
-          {step > 0 && <p className="mt-2 text-[15px] text-green-ink">↑ You hit every rep last time. Try {showWeight(step)} more.</p>}
+          {next && <p className="mt-2 text-[15px] text-green-ink">Next: {showWeight(next.weight)} × {next.reps} · {next.reason}</p>}
           <div className="mt-2 grid grid-cols-[2rem_1fr_4.5rem_4rem_2.75rem] items-center gap-x-2 gap-y-1.5 text-center text-[15px]">
             <span className="text-[13px] font-semibold text-muted">SET</span>
             <span className="text-[13px] font-semibold text-muted">PREVIOUS</span>
