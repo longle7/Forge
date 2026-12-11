@@ -140,7 +140,8 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
   }, [q])
 
   const current = found?.query === q ? found : undefined
-  const yours = q.length >= 2 ? (recent.data ?? []).filter((entry) => nameMatches(entry.name, q)) : []
+  // The 5 you logged last, so the search results stay in sight.
+  const yours = q.length >= 2 ? (recent.data ?? []).filter((entry) => nameMatches(entry.name, q)).slice(0, 5) : []
   // A scanned barcode's food opens by itself, once.
   useEffect(() => {
     if (!scanned.current || current?.query !== scanned.current || current.foods?.length !== 1) return

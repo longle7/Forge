@@ -121,6 +121,7 @@ public class FoodsEndpointTests
           { "product_name": "Chicken breast", "brands": ["xx:kirkland"], "serving_size": "4 ounces (112 grams)", "serving_quantity": 112,
             "nutriments": { "energy-kcal_100g": 98.2, "proteins_100g": 21.4, "carbohydrates_100g": 0, "fat_100g": 0.893,
                             "fiber_100g": 0, "sugars_100g": 0, "sodium_100g": 0.067 } },
+          { "product_name": "Chicken breast tenders, breaded", "brands": ["xx:tyson"], "nutriments": { "energy-kcal_100g": 250 } },
           { "product_name": "CHICKEN, BREAST, ROASTED", "nutriments": { "energy-kcal_100g": 150 } },
           { "product_name": "", "nutriments": { "energy-kcal_100g": 100 } },
           { "product_name": "Chicken Breast Kiev", "brands": ["xx:Steggles"], "nutriments": {} }
@@ -136,18 +137,31 @@ public class FoodsEndpointTests
 
         var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=chicken%20breast");
 
-        // The whole name first; then names starting with it, fewest extra words first; USDA's generic roasted chicken
-        // in place of OFF's copy of it.
+        // Names with every word first: USDA's generic foods, then branded ones, the whole name before one starting with
+        // it. USDA's generic roasted chicken stands in for OFF's copy of it.
         Assert.Equal(
-            ["Chicken breast", "Chicken, breast, roasted", "Chicken, breast, boneless, skinless, raw", "Chicken breast tenders, breaded, uncooked", "Greek Yogurt, Plain"],
+            [
+                "Chicken, breast, roasted", "Chicken, breast, boneless, skinless, raw", "Chicken breast tenders, breaded, uncooked",
+                "Chicken breast", "Chicken breast tenders, breaded",
+                "Greek Yogurt, Plain",
+            ],
             foods!.Select(f => f.Name));
-        Assert.Equal(new FoodResult("Chicken breast", "Kirkland", "4 ounces (112 grams)", 110m, 24m, 0m, 1m, 0m, 0m, 75m), foods[0]);
-        Assert.Equal("0.5 breast, bone removed (87 g)", foods[1].Serving);
+        Assert.Equal("0.5 breast, bone removed (87 g)", foods[0].Serving);
+        Assert.Equal(new FoodResult("Chicken breast", "Kirkland", "4 ounces (112 grams)", 110m, 24m, 0m, 1m, 0m, 0m, 75m), foods[3]);
         var off = Assert.Single(offRequests);
         Assert.Equal("search.openfoodfacts.org", off.RequestUri!.Host);
         Assert.Contains("q=chicken%20breast", off.RequestUri.Query);
         Assert.Equal("Forge/1.0", off.Headers.UserAgent.ToString()); // OFF asks apps to name themselves
     }
+
+    [Theory]
+    [InlineData("chicken breast", "Chicken, breast, roasted", true)]
+    [InlineData("breast chicken", "Chicken, breast, roasted", true)]
+    [InlineData("chick", "Chicken, breast, roasted", true)] // still typing
+    [InlineData("chic breast", "Chicken, breast, roasted", false)] // only the last word can be half typed
+    [InlineData("chicken breast", "Chicken thigh", false)]
+    public void Ranking_NeedsEveryWordInAnyOrder_TheLastMaybeHalfTyped(string query, string name, bool everyWord) =>
+        Assert.Equal(everyWord, FoodRanking.Score(query, new FoodResult(name, null, "100 g", 0m, 0m, 0m, 0m)).EveryWord);
 
     [Fact]
     public async Task Search_WhenUsdaIsDown_StillFindsOpenFoodFactsFoods()
