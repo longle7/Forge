@@ -89,13 +89,14 @@ namespace Forge.Api.Services
             var size = product.ServingQuantity is > 0 ? product.ServingQuantity : null;
             var perServing = size / 100m ?? 1m;
             var unit = product.ServingQuantityUnit == "ml" ? "ml" : "g";
-            // "1 cup (240 ml)" as the label says it; a bare "56.00000000000001g" tidied to "56 g".
+            // "1 cup (240 ml)" as the label says it; a bare "56.00000000000001g" tidied to "56 g". Open Food Facts sends some
+            // text HTML-escaped ("7&quot; long"), so it's decoded here and in the name.
             var serving = size is null ? "100 g"
-                : product.ServingSize?.Contains('(') == true ? product.ServingSize.Trim()
+                : product.ServingSize?.Contains('(') == true ? WebUtility.HtmlDecode(product.ServingSize.Trim())
                 : $"{size.Value.ToString("0.#", CultureInfo.InvariantCulture)} {unit}";
 
             return new FoodResult(
-                UsdaClient.Tidy(product.ProductName)!,
+                UsdaClient.Tidy(WebUtility.HtmlDecode(product.ProductName))!,
                 Brand(product.Brands ?? product.BrandsTags),
                 serving,
                 Math.Round(calories.Value * perServing),
