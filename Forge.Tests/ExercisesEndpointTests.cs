@@ -31,8 +31,8 @@ public class ExercisesEndpointTests : IDisposable
 
         var exercises = await ListAsync(alice);
 
-        // + the cardio ones from the AddCardio migration and the lifts from AddLiftLibrary
-        Assert.Equal(BuiltInExercises.All.Length + 5 + 33, exercises.Count);
+        // + the cardio ones from the AddCardio migration and the lifts from AddLiftLibrary and AddMoreLifts
+        Assert.Equal(BuiltInExercises.All.Length + 5 + 33 + 106, exercises.Count);
         Assert.Equal(exercises.Count, exercises.Select(e => e.Name).Distinct().Count()); // each once
         Assert.Contains(exercises, e => e.Name == "Bench Press (Barbell)" && e.MuscleGroup == "Chest" && !e.IsCustom);
         Assert.Contains(exercises, e => e.Name == "Running" && e.MuscleGroup == "Cardio" && !e.IsCustom);
@@ -44,6 +44,8 @@ public class ExercisesEndpointTests : IDisposable
     [InlineData("Inverted Row", "Back")]
     [InlineData("Kettlebell Swing (Kettlebell)", "Legs")]
     [InlineData("Farmer's Carry (Dumbbell)", "Core")] // the apostrophe survives the SQL
+    [InlineData("Incline Curl (Dumbbell)", "Arms")] // from AddMoreLifts
+    [InlineData("Hip Adduction (Machine)", "Legs")]
     public async Task LiftLibrary_IsListedOnce_InItsGroup(string name, string muscleGroup)
     {
         using var alice = _factory.ClientFor("alice");

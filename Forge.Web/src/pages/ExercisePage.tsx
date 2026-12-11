@@ -8,7 +8,7 @@ import { localDate } from '../dates'
 import { loadEquipment, swapsFor } from '../equipment'
 import { Icon } from '../icons'
 import { LiftIcon } from '../LiftFigure'
-import { liftInfo, musclesWorked } from '../lifts'
+import { liftInfo, muscleDetail, musclesWorked } from '../lifts'
 import { estimatedMax, percentTable, repMaxes } from '../maxes'
 import { shortDate, strengthSeries } from '../progress'
 import { liftText, shareText } from '../shareCard'
@@ -22,9 +22,9 @@ const MAX_SWAPS = 4
 const BACK = { to: '/workouts/exercises', label: 'Exercises' }
 
 /**
- * One exercise: its drawing and the muscles it works, how to do it, lifts to swap for it with your equipment, your best
- * set, estimated one-rep max and its trend, rep maxes, a percentage chart, the maxes you tested, and recent sets; for
- * cardio, your longest and best pace.
+ * One exercise: its drawing, the muscles it works and the part of them it favors, how to do it, lifts to swap for it
+ * with your equipment, your best set, estimated one-rep max and its trend, rep maxes, a percentage chart, the maxes you
+ * tested, and recent sets; for cardio, your longest and best pace.
  */
 export default function ExercisePage() {
   const id = Number(useParams().id)
@@ -78,6 +78,7 @@ export default function ExercisePage() {
           <LiftIcon exercise={exercise} large />
         </div>
         {works && <p className="mt-2 text-center text-[15px]">{works}</p>}
+        {lift.regions && <p className="text-center text-[15px] text-muted">Favors {muscleDetail(exercise)}</p>}
       </Card>
       {lift.cues.length > 0 && (
         <Group title="How to do it">

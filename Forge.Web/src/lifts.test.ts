@@ -3,7 +3,22 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { MUSCLE_GROUPS } from './api'
-import { equipmentOf, liftInfo, LIFTS, MUSCLE_GROUP, musclesWorked, nameWithEquipment } from './lifts'
+import {
+  equipmentOf,
+  filterChips,
+  GROUP_MUSCLES,
+  inFilter,
+  liftInfo,
+  LIFTS,
+  MUSCLE_GROUP,
+  muscleDetail,
+  musclesWorked,
+  nameWithEquipment,
+  REGIONS,
+  tapChip,
+  type Muscle,
+  type MuscleFilter,
+} from './lifts'
 import { POSES } from './poses'
 
 // Every built-in's name, from the API: BuiltInExercises.cs, and the migrations that INSERT more as SQL rows like
@@ -17,7 +32,7 @@ const builtIns = [
 ]
 
 it('has a catalog entry for every built-in, and none for anything else', () => {
-  expect(builtIns).toHaveLength(73) // 35 seeded, 5 cardio, 33 from AddLiftLibrary
+  expect(builtIns).toHaveLength(179) // 35 seeded, 5 cardio, 33 from AddLiftLibrary, 106 from AddMoreLifts
   expect(Object.keys(LIFTS).sort()).toEqual([...builtIns].sort())
 })
 
@@ -28,10 +43,18 @@ it.each(Object.entries(LIFTS))('%s: pose, muscles, equipment, and cues', (name, 
   expect(lift.equipment).toBe(equipmentOf(name))
   expect(lift.cues.length).toBeGreaterThanOrEqual(2)
   expect(lift.cues.length).toBeLessThanOrEqual(4)
+  for (const region of lift.regions ?? []) expect(lift.primary).toContain(REGIONS[region].muscle)
 })
 
 it('puts every muscle in one of the six groups on the body', () => {
   expect(new Set(Object.values(MUSCLE_GROUP))).toEqual(new Set(MUSCLE_GROUPS.filter((group) => group !== 'Cardio' && group !== 'Other')))
+})
+
+it('narrows each group by its own muscles, every muscle under one group (lower back under Core too)', () => {
+  for (const [group, muscles] of Object.entries(GROUP_MUSCLES)) {
+    for (const muscle of muscles) expect(MUSCLE_GROUP[muscle] === group || (muscle === 'lowerBack' && group === 'Core')).toBe(true)
+  }
+  expect(new Set(Object.values(GROUP_MUSCLES).flat())).toEqual(new Set(Object.keys(MUSCLE_GROUP)))
 })
 
 it.each([
@@ -40,6 +63,7 @@ it.each([
   ['Lat Pulldown (Cable)', 'cable'],
   ['Leg Press (Machine)', 'machine'],
   ['Kettlebell Swing (Kettlebell)', 'kettlebell'],
+  ['Pull Apart (Band)', 'band'],
   ['zercher squat (barbell)', 'barbell'],
   ['Pull Up', 'bodyweight'],
   ['Barbell Shrug', 'bodyweight'], // only equipment in parentheses counts
@@ -95,4 +119,58 @@ it.each([
 
 it('musclesWorked says nothing when nothing is known', () => {
   expect(musclesWorked({ primary: [], secondary: [] })).toBe('')
+})
+
+it.each([
+  [{}, [], []],
+  [{ group: 'Cardio' }, [], []],
+  [{ group: 'Back' }, ['lats', 'upperBack', 'lowerBack'], []],
+  [{ group: 'Arms' }, ['biceps', 'triceps', 'forearms'], []],
+  [{ group: 'Arms', muscle: 'triceps' }, ['biceps', 'triceps', 'forearms'], ['tricepsLongHead', 'tricepsLateralHead', 'tricepsMedialHead']],
+  [{ group: 'Arms', muscle: 'forearms' }, ['biceps', 'triceps', 'forearms'], []],
+  [{ group: 'Chest' }, [], ['upperChest', 'middleChest', 'lowerChest']], // one muscle, so straight to its regions
+] as [MuscleFilter, Muscle[], string[]][])('the chips under %j', (filter, muscles, regions) => {
+  expect(filterChips(filter)).toEqual({ muscles, regions })
+})
+
+it.each([
+  [{}, { group: 'Arms' }, { group: 'Arms' }],
+  [{ group: 'Arms', muscle: 'triceps', region: 'tricepsLongHead' }, { group: 'Legs' }, { group: 'Legs' }], // starts over
+  [{ group: 'Arms', muscle: 'biceps', region: 'brachialis' }, { muscle: 'triceps' }, { group: 'Arms', muscle: 'triceps' }],
+  [{ group: 'Arms', muscle: 'triceps' }, { muscle: 'triceps' }, { group: 'Arms' }], // tapped again: off
+  [{ group: 'Arms', muscle: 'triceps' }, { region: 'tricepsLongHead' }, { group: 'Arms', muscle: 'triceps', region: 'tricepsLongHead' }],
+  [{ group: 'Chest', region: 'upperChest' }, { region: 'upperChest' }, { group: 'Chest' }],
+] as [MuscleFilter, Parameters<typeof tapChip>[1], MuscleFilter][])('tapping %j then %j', (filter, chip, expected) => {
+  expect(tapChip(filter, chip)).toEqual(expected)
+})
+
+it('lists a lift under its group, its main muscles, and the regions it favors', () => {
+  const lift = (name: string) => ({ name, muscleGroup: name.includes('Fly') ? 'Chest' : 'Arms' })
+  const under = (filter: MuscleFilter) => ['Overhead Triceps Extension (Cable)', 'Triceps Pushdown (Cable)', 'Hammer Curl (Dumbbell)', 'Incline Fly (Dumbbell)'].filter((name) => inFilter(lift(name), filter))
+  expect(under({ group: 'Arms' })).toEqual(['Overhead Triceps Extension (Cable)', 'Triceps Pushdown (Cable)', 'Hammer Curl (Dumbbell)'])
+  expect(under({ group: 'Arms', muscle: 'triceps' })).toEqual(['Overhead Triceps Extension (Cable)', 'Triceps Pushdown (Cable)'])
+  expect(under({ group: 'Arms', muscle: 'triceps', region: 'tricepsLongHead' })).toEqual(['Overhead Triceps Extension (Cable)'])
+  expect(under({ group: 'Arms', muscle: 'biceps', region: 'brachialis' })).toEqual(['Hammer Curl (Dumbbell)'])
+  expect(under({ group: 'Chest', region: 'upperChest' })).toEqual(['Incline Fly (Dumbbell)'])
+  expect(under({ group: 'Legs' })).toEqual([])
+})
+
+it('lists a lift you added only under its muscle group', () => {
+  const yours = { name: 'Tate Press (Dumbbell)', muscleGroup: 'Arms' }
+  expect(inFilter(yours, {})).toBe(true)
+  expect(inFilter(yours, { group: 'Arms' })).toBe(true)
+  expect(inFilter(yours, { group: 'Arms', muscle: 'triceps' })).toBe(false)
+})
+
+it.each([
+  ['Overhead Triceps Extension (Cable)', 'Arms', 'Triceps · Long head'],
+  ['Hammer Curl (Dumbbell)', 'Arms', 'Biceps · Brachialis'],
+  ['Incline Bench Press (Barbell)', 'Chest', 'Chest · Upper'],
+  ['Dip', 'Arms', 'Chest · Lower'], // its region's muscle, though triceps comes first
+  ['Lat Pulldown (Cable)', 'Back', 'Lats'],
+  ['Shrug (Barbell)', 'Back', 'Traps / Upper back'],
+  ['Running', 'Cardio', 'Cardio'],
+  ['Tate Press (Dumbbell)', 'Arms', 'Arms'], // yours
+])('muscleDetail(%s) is %s', (name, muscleGroup, detail) => {
+  expect(muscleDetail({ name, muscleGroup })).toBe(detail)
 })
