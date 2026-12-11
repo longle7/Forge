@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { localTime, monthStart, parseDateTime } from './dates'
+import { localTime, monthStart, parseDateTime, realDay } from './dates'
 
 it.each([
   { day: '2026-10-24', months: 0, start: '2026-10-01' },
@@ -15,4 +15,11 @@ it('localTime and parseDateTime write and read a time field in local time', () =
   expect(localTime(morning)).toBe('07:05')
   expect(parseDateTime('2026-10-24', '07:05')).toEqual(morning)
   expect(parseDateTime('2026-10-24', '').getTime()).toBeNaN()
+})
+
+it('realDay keeps a real YYYY-MM-DD day and drops anything else', () => {
+  expect(realDay('2026-02-28')).toBe('2026-02-28')
+  expect(realDay('2026-02-31')).toBeUndefined()
+  expect(realDay('garbage')).toBeUndefined()
+  expect(realDay(null)).toBeUndefined()
 })

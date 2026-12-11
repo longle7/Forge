@@ -18,7 +18,7 @@ import {
   type FoodEntry,
 } from '../api'
 import { Card, field, FoodRow, Group, MacroBar, Notice, Page, plainButton, Rings, Sheet, Status, tintedButton } from '../components'
-import { addDays, dayLabel, localDate, workoutDay } from '../dates'
+import { addDays, dayLabel, localDate, realDay, workoutDay } from '../dates'
 import { AdaptiveGoalCard } from '../AdaptiveGoalCard'
 import { FoodSheet } from '../FoodSheet'
 import { FAT, RING } from '../colors'
@@ -36,8 +36,11 @@ import { plural } from '../workouts'
 export default function CaloriesPage() {
   const [params, setParams] = useSearchParams()
   const today = localDate(useNow(60_000))
-  const date = params.get('date') ?? today
-  const setDate = (day: string) => setParams(day === today ? {} : { date: day }, { replace: true })
+  const date = realDay(params.get('date')) ?? today
+  const setDate = (day: string) => {
+    setMessage(undefined) // "Saved Usual breakfast." was about the day you left
+    setParams(day === today ? {} : { date: day }, { replace: true })
+  }
   const dayBefore = addDays(date, -1)
 
   const profile = usePolling(getProfile, '/profile')
@@ -178,7 +181,7 @@ export default function CaloriesPage() {
           initialServings={editing.servings}
           initialMeal={editing.meal}
           submitLabel="Save"
-          onSubmit={async (servings, meal) => {
+          onSubmit={async ({ servings }, meal) => {
             await saveFoodEntry(editing.id, { ...editing, servings, meal })
             setEditing(undefined)
             log.reload()

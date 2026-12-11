@@ -104,7 +104,7 @@ function GoalStat({ weighIns, profile, goal, today }: { weighIns: WeighIn[]; pro
   const trend = weightTrend(weighIns, today)
   const eta = goalEta(current, goal, trend ?? plannedTrend(profile), today)
   const when = (day: string) => parseDate(day).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: day.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric' })
-  const detail = eta === today ? 'You made it!' : eta ? `about ${when(eta)} ${trend === undefined ? 'at your planned pace' : 'at this pace'}` : 'Not heading there yet'
+  const detail = eta === today ? 'You made it!' : eta ? `about ${when(eta)} ${trend === undefined ? 'at your planned pace' : 'at this pace'}` : 'not heading there yet'
   return (
     <p className="mt-3 text-[15px]">
       <span className="font-semibold">Goal {showWeight(goal)}</span>

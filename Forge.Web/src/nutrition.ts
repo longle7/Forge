@@ -1,4 +1,4 @@
-import type { Activity, DayTotals, Goal, Micros, Nutrition, PlanDay, Profile, Sex, WeighIn, Workout } from './api'
+import type { Activity, DayTotals, FoodEntry, FoodPortion, Goal, Meal, Micros, Nutrition, PlanDay, Profile, Sex, WeighIn, Workout } from './api'
 import { addDays, parseDate } from './dates'
 import { isRestDay } from './plan'
 import { isCardioSet } from './workouts'
@@ -146,8 +146,11 @@ export function totals(entries: (Nutrition & { servings: number })[]): Nutrition
   )
 }
 
-/** Calories left today: Goal − Food + Exercise (negative when over). */
-export const remaining = (goal: number, food: number, exercise: number) => Math.round(goal - food + exercise)
+/**
+ * Calories left today: Goal − Food + Exercise (negative when over). Each part is rounded first, as it's shown, so the
+ * sum on screen adds up ("1,940 − 386 + 0 = 1,554", not 1,555 from 385.5 eaten).
+ */
+export const remaining = (goal: number, food: number, exercise: number) => Math.round(goal) - Math.round(food) + Math.round(exercise)
 
 const kcal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
 
@@ -160,6 +163,54 @@ export function nameMatches(name: string, query: string): boolean {
   const nameWords = words(name)
   const typed = words(query)
   return typed.length > 0 && typed.every((t) => nameWords.some((w) => w.startsWith(t)))
+}
+
+/** How many times you've logged a recent food at a meal, or at any meal. */
+export const timesLogged = (food: FoodEntry, meal?: Meal) =>
+  meal ? (food.timesLogged?.[meal] ?? 0) : Object.values(food.timesLogged ?? {}).reduce((sum, n) => sum + n, 0)
+
+/** Recent foods, the ones you log most (at a meal, or at all) first; ties stay newest first. */
+export const mostLogged = (foods: FoodEntry[], meal?: Meal) => [...foods].sort((a, b) => timesLogged(b, meal) - timesLogged(a, meal))
+
+/** A gram (or ml) at a time, rather than a portion. */
+export const isWeight = (unit: FoodPortion) => unit.label === 'g' || unit.label === 'ml'
+
+/**
+ * What a food can be logged in, when its grams are known (else nothing: it's logged by servings): its serving, its
+ * other portions, then g (ml when its serving is in ml).
+ */
+export function foodUnits(food: { serving: string; grams?: number | null; portions?: FoodPortion[] | null }): FoodPortion[] {
+  if (!food.grams) return []
+  // The serving is usually the first portion too; a label listed twice is kept once.
+  const others = (food.portions ?? []).filter((p, i, all) => !(p.grams === food.grams && food.serving.startsWith(p.label)) && all.findIndex((q) => q.label === p.label) === i)
+  return [{ label: food.serving, grams: food.grams }, ...others, { label: /\bml\b/.test(food.serving) ? 'ml' : 'g', grams: 1 }]
+}
+
+const tenths = (n: number) => Math.round(n * 10) / 10
+
+/**
+ * `amount` of `unit` as a food entry logs it: a serving, its nutrition, and how many. Nutrition scales by weight (per
+ * gram: the serving's nutrition ÷ its grams). A weight logs as one serving of it ("150 g"), a portion as that many of
+ * it (2 × "1 cup (240 g)"), and the food's own serving (or no unit) as that many servings.
+ */
+export function measuredFood<T extends Nutrition & Micros & { serving: string; grams?: number | null }>(food: T, unit: FoodPortion | undefined, amount: number): T & { servings: number } {
+  if (!unit || !food.grams || unit.label === food.serving) return { ...food, servings: amount }
+  const weight = isWeight(unit)
+  const scale = (weight ? amount : unit.grams) / food.grams
+  const per = (value: number) => tenths(value * scale)
+  const perMicro = (value?: number | null) => (value == null ? value : per(value))
+  return {
+    ...food,
+    serving: weight ? `${tenths(amount)} ${unit.label}` : `${unit.label} (${tenths(unit.grams)} g)`,
+    servings: weight ? 1 : amount,
+    calories: per(food.calories),
+    protein: per(food.protein),
+    carbs: per(food.carbs),
+    fat: per(food.fat),
+    fiber: perMicro(food.fiber),
+    sugar: perMicro(food.sugar),
+    sodium: perMicro(food.sodium),
+  }
 }
 
 /** "1 cup", or "2 × 1 cup" */

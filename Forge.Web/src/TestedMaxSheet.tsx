@@ -55,7 +55,16 @@ export function TestedMaxSheet({ exerciseId, max, today, onSaved, onClose }: {
       <form id="tested-max" onSubmit={save} className="space-y-3">
         <label className="block">
           <span className="text-[15px] text-muted">Weight ({unitLabel()})</span>
-          <input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" placeholder={String(Math.round(toDisplay(225)))} className={`${field} min-h-14 text-center text-[28px] font-bold`} />
+          <input
+            value={weight}
+            onChange={(e) => {
+              setWeight(e.target.value)
+              setError(undefined)
+            }}
+            inputMode="decimal"
+            placeholder={String(Math.round(toDisplay(225)))}
+            className={`${field} min-h-14 text-center text-[28px] font-bold`}
+          />
         </label>
         <div className="flex items-center justify-between">
           <span className="text-[15px] text-muted">Reps</span>

@@ -16,14 +16,14 @@ import {
   type Meal,
   type SavedMeal,
 } from '../api'
-import { read, remembered, write } from '../cache'
-import { Card, field, FoodRow, Group, Notice, Page, primaryButton, SearchInput, Segmented, Status } from '../components'
-import { localDate } from '../dates'
+import { read, write } from '../cache'
+import { Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
+import { localDate, realDay } from '../dates'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { ScanFlow } from '../ScanFlow'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
-import { MICROS, nameMatches, optionalNumber, servingLabel, totals } from '../nutrition'
+import { MICROS, mostLogged, nameMatches, optionalNumber, servingLabel, timesLogged, totals } from '../nutrition'
 
 type Tab = 'search' | 'recent' | 'meals' | 'quick'
 const TABS: { value: Tab; label: string }[] = [
@@ -34,6 +34,7 @@ const TABS: { value: Tab; label: string }[] = [
 ]
 const TAB_KEY = 'forge.foodTab'
 const lastTab = () => TABS.find((t) => t.value === read(TAB_KEY))?.value
+const VERIFIED_KEY = 'forge.foodVerifiedOnly'
 // found: the search result it came from, if it did.
 type Choice = FoodChoice & { servings: number; source: FoodEntry['source']; found?: FoodResult }
 
@@ -43,10 +44,10 @@ export default function AddFoodPage() {
   const [params] = useSearchParams()
   const now = useNow(60_000)
   const today = localDate(now)
-  const date = params.get('date') ?? today
+  const date = realDay(params.get('date')) ?? today
   const [meal, setMeal] = useState<Meal>(() => (MEALS.some((m) => m.id === params.get('meal')) ? (params.get('meal') as Meal) : mealAt(now)))
-  // Opens on the tab you used last; else on Recent once you've logged food (most meals repeat), else Search.
-  const [tab, setTab] = useState<Tab>(() => lastTab() ?? (remembered<FoodEntry[]>('/food-log/recent')?.data.length ? 'recent' : 'search'))
+  // Opens on the tab you used last, else Search: before you type, it shows the foods you log most at this meal.
+  const [tab, setTab] = useState<Tab>(() => lastTab() ?? 'search')
   const chooseTab = (next: Tab) => {
     setTab(next)
     write(TAB_KEY, next)
@@ -58,8 +59,8 @@ export default function AddFoodPage() {
     await saveFoodEntry(randomId(), { date, meal: mealId, name: food.name, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
     navigate(back, { replace: true })
   }
-  const logChosen = async (choice: Choice, servings: number, mealId: Meal) => {
-    await log(choice, servings, mealId, choice.source)
+  const logChosen = async (choice: Choice, food: FoodChoice & { servings: number }, mealId: Meal) => {
+    await log(food, food.servings, mealId, choice.source)
     // Not waited on, and a failure doesn't matter: it only orders search results.
     if (choice.found) markFoodUsed(choice.found).catch(() => {})
   }
@@ -75,7 +76,7 @@ export default function AddFoodPage() {
       <ScanFlow date={date} meal={meal} onLogged={() => navigate(back, { replace: true })} />
       <Segmented label="How to add" options={TABS} value={tab} onChange={chooseTab} />
 
-      {tab === 'search' && <FoodSearch onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search', found: food })} onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })} />}
+      {tab === 'search' && <FoodSearch meal={meal} onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search', found: food })} onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })} />}
       {tab === 'recent' && <RecentFoods onChoose={(entry) => setChosen({ ...entry, source: entry.source })} />}
       {tab === 'meals' && <SavedMeals onLog={logMeal} />}
       {tab === 'quick' && <QuickAdd onAdd={(food) => log(food, 1, meal, 'manual')} />}
@@ -87,7 +88,7 @@ export default function AddFoodPage() {
           initialServings={chosen.servings}
           initialMeal={meal}
           submitLabel="Add"
-          onSubmit={(servings, mealId) => logChosen(chosen, servings, mealId)}
+          onSubmit={(food, mealId) => logChosen(chosen, food, mealId)}
           onClose={() => setChosen(undefined)}
         />
       )}
@@ -107,13 +108,19 @@ const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
 
 /**
  * Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. Your recent foods
- * that match show first, at once: they're what you actually eat.
+ * that match show first, at once, the ones you log most on top: they're what you actually eat. Before you type, the
+ * foods you log most at this meal.
  */
-function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult) => void; onChooseRecent: (entry: FoodEntry) => void }) {
+function FoodSearch({ meal, onChoose, onChooseRecent }: { meal: Meal; onChoose: (food: FoodResult) => void; onChooseRecent: (entry: FoodEntry) => void }) {
   const recent = usePolling(getRecentFoods, '/food-log/recent')
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
   const [scanError, setScanError] = useState<string>()
+  const [verifiedOnly, setVerifiedOnly] = useState(() => read(VERIFIED_KEY) === 'true')
+  const chooseVerifiedOnly = (on: boolean) => {
+    setVerifiedOnly(on)
+    write(VERIFIED_KEY, on ? 'true' : null)
+  }
   const scanned = useRef<string>(undefined)
   const q = query.trim()
 
@@ -147,14 +154,18 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
   }, [q])
 
   const current = found?.query === q ? found : undefined
-  // The 5 you logged last, so the search results stay in sight.
-  const yours = q.length >= 2 ? (recent.data ?? []).filter((entry) => nameMatches(entry.name, q)).slice(0, 8) : []
+  // 8 at most, so the search results stay in sight.
+  const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, q))).slice(0, 8) : []
+  const often = q.length < 2 ? mostLogged(recent.data ?? [], meal).filter((entry) => timesLogged(entry, meal) > 0).slice(0, 8) : []
   // A scanned barcode's food opens by itself, once.
   useEffect(() => {
     if (!scanned.current || current?.query !== scanned.current || current.foods?.length !== 1) return
     scanned.current = undefined
     onChoose(current.foods[0])
   }, [current, onChoose])
+  // A barcode finds a packaged food, never a verified one, so Verified only doesn't apply to it.
+  const canFilter = !isBarcode(q) && !!current?.foods?.length
+  const shown = canFilter && verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
   return (
     <>
       <div className="flex gap-2">
@@ -168,6 +179,13 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
         )}
       </div>
       {scanError && <Notice tone="error">{scanError}</Notice>}
+      {often.length > 0 && (
+        <Group title={`Often at ${MEALS.find((m) => m.id === meal)?.label}`}>
+          {often.map((entry) => (
+            <FoodRow key={entry.id} name={entry.name} detail={servingLabel(entry)} calories={entry.calories * entry.servings} onClick={() => onChooseRecent(entry)} />
+          ))}
+        </Group>
+      )}
       {yours.length > 0 && (
         <Group title="Your foods">
           {yours.map((entry) => (
@@ -182,10 +200,24 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
           {isBarcode(q) ? `No food with barcode ${q} in USDA or Open Food Facts. Search by its name, or Scan a Label.` : `Nothing found for “${q}”. Try other words, or use Quick Add.`}
         </p>
       )}
-      {current?.foods && current.foods.length > 0 && (
+      {canFilter && (
+        <div className="flex min-h-11 items-center justify-between px-1">
+          <span>Verified only</span>
+          <Switch checked={verifiedOnly} onChange={chooseVerifiedOnly} label="Verified only" />
+        </div>
+      )}
+      {canFilter && shown?.length === 0 && (
+        <p className="px-1 text-muted">
+          No USDA-verified foods for “{q}”.{' '}
+          <button onClick={() => chooseVerifiedOnly(false)} className={plainButton}>
+            Show all
+          </button>
+        </p>
+      )}
+      {shown && shown.length > 0 && (
         <Group>
-          {current.foods.map((food, i) => (
-            <FoodRow key={i} name={food.name} detail={`${food.brand ? `${food.brand} · ` : ''}${food.serving}`} calories={food.calories} onClick={() => onChoose(food)} />
+          {shown.map((food, i) => (
+            <FoodRow key={i} name={food.name} verified={food.verified} detail={`${food.brand ? `${food.brand} · ` : ''}${food.serving}`} calories={food.calories} onClick={() => onChoose(food)} />
           ))}
         </Group>
       )}

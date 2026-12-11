@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Forge.Api.Data;
 using Forge.Api.Domain;
 using Microsoft.AspNetCore.Mvc;
@@ -67,11 +68,12 @@ namespace Forge.Api.Controllers
                 .ToListAsync())
             .Select(FoodEntryDto.From);
 
-        // GET /food-log/recent: the foods you logged lately, each once, newest first: one tap to log again.
+        // GET /food-log/recent: the foods you logged lately, each once, newest first: one tap to log again. Each says how
+        // many times you logged it at each meal, so the app can put the ones you eat most at a meal first.
         [HttpGet("recent")]
         public async Task<IEnumerable<FoodEntryDto>> GetRecent([FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId)
         {
-            // ponytail: de-duplicated in memory from the last 300 entries; enough for "recent".
+            // ponytail: de-duplicated and counted in memory from the last 300 entries; enough for "recent" and "often".
             var latest = await _db.FoodEntries
                 .Where(f => f.UserId == userId)
                 .OrderByDescending(f => f.CreatedAtUtc)
@@ -79,9 +81,9 @@ namespace Forge.Api.Controllers
                 .ToListAsync();
 
             return latest
-                .DistinctBy(f => (f.Name.ToLowerInvariant(), f.Serving.ToLowerInvariant()))
+                .GroupBy(f => (f.Name.ToLowerInvariant(), f.Serving.ToLowerInvariant())) // in order of each food's newest entry
                 .Take(RecentFoods)
-                .Select(FoodEntryDto.From);
+                .Select(g => FoodEntryDto.From(g.First()) with { TimesLogged = g.CountBy(f => f.Meal).ToDictionary() });
         }
 
         // PUT /food-log/{id}: logs an entry (201), or replaces it (200).
@@ -161,7 +163,8 @@ namespace Forge.Api.Controllers
         string Source,
         decimal? Fiber,
         decimal? Sugar,
-        decimal? Sodium)
+        decimal? Sodium,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, int>? TimesLogged = null) // by meal; only from /food-log/recent
     {
         public static FoodEntryDto From(FoodEntry f) =>
             new(f.Id, f.Date, f.Meal, f.Name, f.Serving, f.Servings, f.Calories, f.Protein, f.Carbs, f.Fat, f.Source, f.Fiber, f.Sugar, f.Sodium);
