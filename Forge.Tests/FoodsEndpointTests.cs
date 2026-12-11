@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
+using System.Text.Json;
+using Forge.Api.Domain;
 using Forge.Api.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -9,11 +11,13 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Forge.Tests;
 
 /// <summary>
-/// /foods with USDA and Open Food Facts faked: how their answers become per-serving foods in one ranked list, and what
-/// happens when one or both are down.
+/// /foods with USDA and Open Food Facts faked: how their answers become per-serving foods in one ranked list, what
+/// happens when one or both are down, and Forge's own catalog of the foods people logged.
 /// </summary>
 public class FoodsEndpointTests
 {
+    public FoodsEndpointTests() => TestDb.CreateClean().Dispose(); // an empty catalog
+
     // Trimmed from a real FoodData Central search: a branded food (values per 100 g, with a label serving) and a
     // Foundation food (per 100 g, energy only by Atwater factors), plus one with no calories to skip.
     private const string UsdaAnswer = """
@@ -252,6 +256,80 @@ public class FoodsEndpointTests
 
         Assert.Equal(new FoodResult("Total 0% Milkfat", "Fage", "170 g", 90m, 18m, 0m, 0m, null, 4m, 61m), Assert.Single(foods!));
         Assert.Equal("/api/v2/product/0689544083016.json", offRequests.Single().RequestUri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task Used_SavesTheFoodAsSearchShowedIt_AndCountsEachLog()
+    {
+        using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaAnswer);
+        using var client = factory.CreateClient();
+        await client.GetAsync("/foods?q=greek%20yogurt");
+
+        var used = new { name = "Greek Yogurt, Plain", brand = "Fage Usa Dairy Industry" };
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsJsonAsync("/foods/used", used)).StatusCode);
+        await client.PostAsJsonAsync("/foods/used", used);
+        await client.PostAsJsonAsync("/foods/used", new { name = "Greek Yogurt, Plain", brand = "Made Up" }); // search never showed it
+
+        using var db = TestDb.Open();
+        var food = Assert.Single(db.Foods);
+        Assert.Equal(2, food.Uses);
+        Assert.Equal(new FoodResult("Greek Yogurt, Plain", "Fage Usa Dairy Industry", "6 oz (170 g)", 100m, 17.5m, 6.1m, 0.7m, null, 5.4m, 61m),
+            JsonSerializer.Deserialize<FoodResult>(food.Json, JsonSerializerOptions.Web));
+        Assert.Null(food.Barcode);
+    }
+
+    [Fact]
+    public async Task Search_WhenBothAreDown_StillFindsCatalogFoods_MostLoggedFirst()
+    {
+        AddToCatalog(Yogurt("Fage"), uses: 1);
+        AddToCatalog(Yogurt("Chobani"), uses: 5);
+        AddToCatalog(new FoodResult("Oat Bran", null, "100 g", 246m, 17.3m, 0m, 0m), uses: 9);
+        using var factory = FactoryAnswering(HttpStatusCode.TooManyRequests, "{}", offStatus: HttpStatusCode.ServiceUnavailable);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=yogurt%20gree");
+
+        Assert.Equal([Yogurt("Chobani"), Yogurt("Fage")], foods);
+    }
+
+    [Fact]
+    public async Task Search_ByBarcode_FindsALoggedFoodWithoutAskingUsdaOrOpenFoodFacts()
+    {
+        // Found by its barcode at USDA, and logged.
+        using (var factory = FactoryAnswering(HttpStatusCode.OK, UsdaBarcodeAnswer))
+        using (var client = factory.CreateClient())
+        {
+            await client.GetAsync("/foods?q=0689544083016");
+            await client.PostAsJsonAsync("/foods/used", new { name = "Fage Total 0%", brand = (string?)null });
+        }
+
+        // Scanned again, written as 12 digits this time.
+        var requests = new List<Uri>();
+        var offRequests = new List<HttpRequestMessage>();
+        using (var factory = FactoryAnswering(HttpStatusCode.OK, UsdaBarcodeAnswer, requests, offRequests: offRequests))
+        using (var client = factory.CreateClient())
+        {
+            var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=689544083016");
+
+            Assert.Equal("Fage Total 0%", Assert.Single(foods!).Name);
+            Assert.Empty(requests);
+            Assert.Empty(offRequests);
+        }
+    }
+
+    private static FoodResult Yogurt(string brand) => new("Greek Yogurt, Plain", brand, "1 cup (227 g)", 150m, 20m, 8m, 4m);
+
+    private static void AddToCatalog(FoodResult food, int uses)
+    {
+        using var db = TestDb.Open();
+        db.Foods.Add(new CatalogFood
+        {
+            Key = $"{food.Name}|{food.Brand}".ToLowerInvariant(),
+            Json = JsonSerializer.Serialize(food, JsonSerializerOptions.Web),
+            Uses = uses,
+            LastUsedUtc = DateTime.UtcNow,
+        });
+        db.SaveChanges();
     }
 
     // Answers a search with `body` (or `anyWordBody` when not every word is required), and the portions request with `portions`.
