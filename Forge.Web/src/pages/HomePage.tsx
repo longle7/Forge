@@ -11,6 +11,7 @@ import { remindHabits } from '../notify'
 import { isUnlocked, todaySoFar, unlockGoals } from '../timeout'
 import { failure, useNow, usePolling } from '../usePolling'
 import { WeighInSheet } from '../WeighInSheet'
+import { ConnectHealthCard } from '../HealthSettings'
 import { toDisplay, unitLabel } from '../units'
 import { formatWeight, showWeight } from '../workouts'
 import { TodayWorkoutCard } from './WorkoutsPage'
@@ -94,6 +95,8 @@ export default function HomePage() {
           </Link>
         </Card>
       )}
+      {/* After setup, so it doesn't crowd the Welcome card. */}
+      {goals && <ConnectHealthCard />}
 
       <Card>
         <div className="flex items-center gap-5">

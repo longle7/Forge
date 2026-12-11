@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Group, Notice, plainButton, tintedButton } from './components'
-import { connectHealth, disconnectHealth, healthConnected, healthNeedsAccess, lastHealthSync, requestHealthAccess, syncHealth } from './health'
+import { read, write } from './cache'
+import { Card, Group, Notice, plainButton, tintedButton } from './components'
+import { connectHealth, disconnectHealth, HEALTH_PROMPT_KEY, healthConnected, healthNeedsAccess, healthSupported, lastHealthSync, requestHealthAccess, syncHealth } from './health'
 import { useAction } from './usePolling'
 import { plural } from './workouts'
 
@@ -20,6 +21,7 @@ export function HealthSettings() {
   const syncNow = () => run(async () => said(await syncHealth(true)))
   const disconnect = () => {
     disconnectHealth()
+    write(HEALTH_PROMPT_KEY, '1') // you chose to stop: Home doesn't ask again
     setConnected(false)
     setResult(undefined)
   }
@@ -83,5 +85,45 @@ export function AllowHealthButton({ onAllowed }: { onAllowed?: () => void }) {
       </button>
       {error && <Notice>{error}</Notice>}
     </>
+  )
+}
+
+/**
+ * Home's "Connect your Apple Watch" card: on the iPhone, until Health is connected. Connect shows Apple Health's
+ * permission sheet and brings in your workouts; Not Now hides the card on this phone (Settings → Apple Health still
+ * connects).
+ */
+export function ConnectHealthCard() {
+  const [hidden, setHidden] = useState(() => !healthSupported() || healthConnected() || read(HEALTH_PROMPT_KEY) === '1')
+  const [result, setResult] = useState<string>()
+  const { busy, error, run } = useAction()
+  if (hidden && !result) return null
+
+  const connect = () =>
+    run(async () => {
+      const count = await connectHealth()
+      setResult(count ? `Connected. Brought in ${plural(count, 'workout')}.` : 'Connected. New Watch workouts come in when you open Forge.')
+      setHidden(true)
+    })
+  const notNow = () => {
+    write(HEALTH_PROMPT_KEY, '1')
+    setHidden(true)
+  }
+
+  if (result) return <Notice>{result}</Notice>
+  return (
+    <Card>
+      <p className="font-semibold">Connect your Apple Watch</p>
+      <p className="mt-1 text-[15px] text-muted">Bring in your Watch workouts with their calories and heart rate. Forge reads from Apple Health and never writes to it.</p>
+      {error && <Notice tone="error">{error}</Notice>}
+      <div className="mt-3 flex items-center gap-2">
+        <button onClick={connect} disabled={busy} className={`flex-1 ${tintedButton}`}>
+          {busy ? 'Connecting…' : 'Connect Apple Health'}
+        </button>
+        <button onClick={notNow} disabled={busy} className={plainButton}>
+          Not Now
+        </button>
+      </div>
+    </Card>
   )
 }
