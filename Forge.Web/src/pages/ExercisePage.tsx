@@ -3,7 +3,7 @@ import { useParams } from 'react-router'
 import { getExercises, getMaxes, getWorkouts, isCardio, type TestedMax } from '../api'
 import { ChartTable, LineChart } from '../charts'
 import { RING } from '../colors'
-import { Card, Group, NotFound, Page, plainButton, Row, Status } from '../components'
+import { Card, Group, Notice, NotFound, Page, plainButton, Row, Status, tintedButton } from '../components'
 import { localDate } from '../dates'
 import { loadEquipment, swapsFor } from '../equipment'
 import { Icon } from '../icons'
@@ -11,9 +11,10 @@ import { LiftIcon } from '../LiftFigure'
 import { liftInfo, musclesWorked } from '../lifts'
 import { estimatedMax, percentTable, repMaxes } from '../maxes'
 import { shortDate, strengthSeries } from '../progress'
+import { liftText, shareText } from '../shareCard'
 import { TestedMaxSheet } from '../TestedMaxSheet'
 import { toDisplay, unitLabel } from '../units'
-import { failure, useNow, usePolling, useSettled } from '../usePolling'
+import { failure, useAction, useNow, usePolling, useSettled } from '../usePolling'
 import { bestSet, formatCardio, formatClock, formatDay, formatSet, formatWeight, oneRepMax, pace, showWeight } from '../workouts'
 
 const MAX_HISTORY = 20
@@ -32,6 +33,8 @@ export default function ExercisePage() {
   const workouts = usePolling(getWorkouts, '/workouts')
   const maxes = usePolling(getMaxes, '/maxes')
   const [editing, setEditing] = useState<TestedMax | 'new'>()
+  const sharing = useAction()
+  const [copied, setCopied] = useState(false) // the website had no share sheet, so the text was copied
   const exercise = exercises.data?.find((e) => e.id === id)
   const settled = useSettled(exercises)
 
@@ -107,6 +110,13 @@ export default function ExercisePage() {
           {max && <StatCard label="Est. 1-rep max" value={showWeight(max.value, true)} detail={max.tested ? `tested ${shortDate(max.date)}` : 'from your best set'} />}
         </div>
       )}
+      {(best || max) && (
+        <button onClick={() => sharing.run(async () => setCopied(await shareText(liftText(all, id, exercise.name, tested))))} disabled={sharing.busy} className={`w-full ${tintedButton}`}>
+          <Icon name="share" className="size-5" />
+          Share
+        </button>
+      )}
+      {(sharing.error || copied) && <Notice>{sharing.error ?? 'Copied. Paste it anywhere.'}</Notice>}
 
       {max && <RepMaxes reps={repMaxes(all, tested, id)} />}
       {max && <Percentages max={max.value} />}

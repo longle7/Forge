@@ -12,6 +12,7 @@ import { ExerciseMenu, SetMenu, type ExerciseAction } from '../LoggerMenus'
 import { haptic, notifyRestEnd } from '../notify'
 import { activityState, endWorkout, isLive, showWorkout } from '../liveActivity'
 import { Icon } from '../icons'
+import { setsText, shareText } from '../shareCard'
 import { loadUnit, toDisplay, toInputText, unitLabel, unitName, type Unit } from '../units'
 import { useNow, usePolling, useTitle } from '../usePolling'
 import { WeightInput } from '../WeightInput'
@@ -219,7 +220,19 @@ function Logger({ draft, update, workouts, exercises, tested }: {
 
   // Removing or replacing an exercise loses its checked-off sets, so then it asks first. True when it may go ahead.
   const confirmLosingSets = (e: number, question: string) => !draft.exercises[e].sets.some((s) => s.done) || confirm(question)
+  // An exercise's sets checked off so far, as text (shareCard.ts), to send mid-workout.
+  const shareSets = async (e: number) => {
+    const { exerciseId, sets } = draft.exercises[e]
+    const text = setsText(sets.flatMap((s) => toSet(exerciseId, s) ?? []))
+    if (!text) return setMessage('Check off a set first, then share it.')
+    try {
+      setMessage((await shareText(`${names.get(exerciseId) ?? 'Exercise'}: ${text}`)) ? 'Copied. Paste it anywhere.' : undefined)
+    } catch (error) {
+      setMessage((error as Error).message)
+    }
+  }
   const chooseForExercise = (e: number, action: ExerciseAction) => {
+    if (action === 'share') return void shareSets(e)
     const name = names.get(draft.exercises[e].exerciseId) ?? 'this exercise'
     // The exercises are about to change places or sets, so Undo could put a deleted set back in the wrong one.
     setDeleted(undefined)

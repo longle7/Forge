@@ -10,7 +10,7 @@ import { maxHeartRate, timeInZones, ZONES } from '../heartRate'
 import { Icon } from '../icons'
 import { LiftIcon } from '../LiftFigure'
 import { haptic } from '../notify'
-import { drawShareCard, shareImage } from '../shareCard'
+import { drawShareCard, shareImage, shareText, workoutText } from '../shareCard'
 import { failure, useAction, usePolling, useSettled } from '../usePolling'
 import { exerciseNames, formatClock, formatDay, formatDuration, formatSet, formatTime, groupSets, groupSupersets, personalRecords, plural, SET_KINDS, setLabels, workoutLength, workoutTotals } from '../workouts'
 
@@ -80,16 +80,26 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
     }
   }
 
-  // The workout as an image (shareCard.ts), to the share sheet on the iPhone or downloaded on the website.
+  // The workout as text or an image (shareCard.ts), to the share sheet on the iPhone; on the website, text is shared or
+  // copied and the image downloaded.
+  const share = (as: string) =>
+    sharing.run(async () => {
+      if (as === 'image') return shareImage(await drawShareCard(workout, { prCount: prs.size, names }), `forge-workout-${workoutDay(workout)}.png`)
+      if (await shareText(workoutText(workout, names, prs))) setMessage('Copied. Paste it anywhere.')
+    })
+  // A menu under an invisible <select>, like the logger's (LoggerMenus.tsx).
   const shareButton = (className: string) => (
-    <button
-      onClick={() => sharing.run(async () => shareImage(await drawShareCard(workout, { prCount: prs.size, names }), `forge-workout-${workoutDay(workout)}.png`))}
-      disabled={sharing.busy}
-      className={`${tintedButton} ${className}`}
-    >
+    <label className={`relative ${tintedButton} focus-within:ring-2 focus-within:ring-coral ${sharing.busy ? 'opacity-40' : ''} ${className}`}>
       <Icon name="share" className="size-5" />
       {sharing.busy ? 'Preparing…' : 'Share'}
-    </button>
+      <select value="" onChange={(event) => share(event.target.value)} disabled={sharing.busy} aria-label="Share" className="absolute inset-0 opacity-0">
+        <option value="" disabled>
+          Share
+        </option>
+        <option value="text">Share text</option>
+        <option value="image">Share image</option>
+      </select>
+    </label>
   )
   const notice = message ?? sharing.error ?? updating.error
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Workout, WorkoutSet } from './api'
-import { cardStats, fitList, fitText, heartRateLine } from './shareCard'
+import { cardStats, fitList, fitText, heartRateLine, liftText, setsText, workoutText } from './shareCard'
 
 // Every character is half the font size wide.
 const measure = (text: string, size: number) => text.length * size * 0.5
@@ -89,5 +89,82 @@ describe('cardStats', () => {
       { label: 'Active calories', value: '340 kcal' },
       { label: 'Avg heart rate', value: '152 bpm' },
     ])
+  })
+})
+
+describe('setsText', () => {
+  const set = (weight: number, reps: number, fields: Partial<WorkoutSet> = {}): WorkoutSet => ({ exerciseId: 1, weight, reps, ...fields })
+
+  it('collapses equal sets in a row', () => {
+    expect(setsText([set(185, 5), set(185, 5), set(185, 5)])).toBe('3×5 @ 185 lb')
+  })
+
+  it('lists the reps for one weight', () => {
+    expect(setsText([set(95, 8), set(95, 8), set(95, 7)])).toBe('95 lb × 8, 8, 7')
+  })
+
+  it('lists each weight in turn, leaving warm-ups out', () => {
+    expect(setsText([set(95, 10, { kind: 'warmup' }), set(135, 5), set(135, 5), set(155, 3)])).toBe('2×5 @ 135 lb, 155 lb × 3')
+  })
+
+  it('shows bodyweight sets by their reps', () => {
+    expect(setsText([set(0, 10), set(0, 10)])).toBe('2×10')
+    expect(setsText([set(0, 10), set(0, 8)])).toBe('10, 8 reps')
+  })
+
+  it('shows each cardio set in full', () => {
+    expect(setsText([set(0, 0, { distance: 3.1, durationSeconds: 1620 })])).toBe('3.1 mi · 27:00 · 8:42 /mi')
+  })
+
+  it('marks a PR', () => {
+    const pr = set(205, 1)
+    expect(setsText([set(185, 5), pr], new Set([pr]))).toBe('185 lb × 5, 205 lb × 1 🏆')
+  })
+
+  it('is empty with only warm-ups', () => {
+    expect(setsText([set(95, 10, { kind: 'warmup' })])).toBe('')
+  })
+})
+
+describe('workoutText', () => {
+  const names = new Map([[1, 'Bench Press'], [2, 'Overhead Press'], [36, 'Run']])
+
+  it('sums up a workout, one exercise to a line', () => {
+    const pr: WorkoutSet = { exerciseId: 1, weight: 185, reps: 5 }
+    const sets: WorkoutSet[] = [
+      { exerciseId: 1, weight: 95, reps: 10, kind: 'warmup' },
+      { exerciseId: 1, weight: 185, reps: 5 },
+      { exerciseId: 1, weight: 185, reps: 5 },
+      pr,
+      { exerciseId: 2, weight: 95, reps: 8 },
+      { exerciseId: 2, weight: 95, reps: 7 },
+      { exerciseId: 36, weight: 0, reps: 0, distance: 3.1, durationSeconds: 1620 },
+    ]
+    expect(workoutText(workout({ sets }), names, new Set([pr]))).toBe(
+      ['Push Day · Sat, Oct 17 · 1h 5m', 'Bench Press: 3×5 @ 185 lb 🏆', 'Overhead Press: 95 lb × 8, 7', 'Run: 3.1 mi · 27:00 · 8:42 /mi', '4,200 lb · 3.1 mi · 1 PR', '— Forge'].join('\n'),
+    )
+  })
+
+  it('leaves out an exercise of only warm-ups', () => {
+    const sets: WorkoutSet[] = [{ exerciseId: 1, weight: 95, reps: 10, kind: 'warmup' }]
+    expect(workoutText(workout({ sets }), names, new Set())).toBe('Push Day · Sat, Oct 17 · 1h 5m\n— Forge')
+  })
+})
+
+describe('liftText', () => {
+  const session = (day: number, sets: [number, number][]) =>
+    workout({ id: `w${day}`, startedAt: `2026-12-${String(day).padStart(2, '0')}T17:00:00Z`, sets: sets.map(([weight, reps]) => ({ exerciseId: 1, weight, reps })) })
+
+  it('lists the last 5 sessions oldest first, then the best set and estimated max', () => {
+    const workouts = [11, 9, 7, 5, 3, 1].map((day) => session(day, day === 1 ? [[205, 1]] : [[185, 5], [185, 5], [185, 5]])) // newest first
+    expect(liftText(workouts, 1, 'Bench Press', [])).toBe(
+      ['Bench Press', 'Dec 3: 3×5 @ 185 lb', 'Dec 5: 3×5 @ 185 lb', 'Dec 7: 3×5 @ 185 lb', 'Dec 9: 3×5 @ 185 lb', 'Dec 11: 3×5 @ 185 lb', 'Best 185 lb × 5 · Est. 1RM 216 lb', '— Forge'].join('\n'),
+    )
+  })
+
+  it('counts a tested max toward the estimate', () => {
+    expect(liftText([session(11, [[185, 5]])], 1, 'Bench Press', [{ id: 't', exerciseId: 1, date: '2026-12-01', weight: 235, reps: 1 }])).toBe(
+      ['Bench Press', 'Dec 11: 185 lb × 5', 'Best 185 lb × 5 · Est. 1RM 235 lb', '— Forge'].join('\n'),
+    )
   })
 })
