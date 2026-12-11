@@ -57,10 +57,11 @@ public class FoodsEndpointTests
     // USDA answers with `body`; Open Food Facts with `offBody`, which by default finds nothing.
     private static WebApplicationFactory<Program> FactoryAnswering(HttpStatusCode status, string body, List<Uri>? requests = null,
         string portions = UsdaPortions, string? anyWordBody = null,
-        HttpStatusCode offStatus = HttpStatusCode.OK, string offBody = "{}", List<HttpRequestMessage>? offRequests = null) =>
+        HttpStatusCode offStatus = HttpStatusCode.OK, string offBody = "{}", List<HttpRequestMessage>? offRequests = null,
+        Task? portionsReady = null) =>
         TestDb.Factory().WithWebHostBuilder(b => b.ConfigureTestServices(services =>
         {
-            services.AddHttpClient<UsdaClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeUsda(status, body, requests ?? [], portions, anyWordBody));
+            services.AddHttpClient<UsdaClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeUsda(status, body, requests ?? [], portions, anyWordBody, portionsReady));
             services.AddHttpClient<OpenFoodFactsClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeOff(offStatus, offBody, offRequests ?? []));
         }));
 
@@ -95,6 +96,40 @@ public class FoodsEndpointTests
         await client.GetAsync("/foods?q=Greek%20Yogurt%20"); // same search, other case and spacing
         Assert.Equal(2, requests.Count);
     }
+
+    [Fact]
+    public async Task Search_DoesntWaitForSlowPortions_AndHasThemOnceTheyCome()
+    {
+        var ready = new TaskCompletionSource();
+        var wait = UsdaClient.PortionsWait;
+        UsdaClient.PortionsWait = TimeSpan.FromMilliseconds(50);
+        try
+        {
+            using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaAnswer, portionsReady: ready.Task);
+            using var client = factory.CreateClient();
+            async Task<string> RoastedChickenServing() =>
+                (await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=chicken%20breast"))!.Single(f => f.Name == "Chicken, breast, roasted").Serving;
+
+            Assert.Equal("100 g", await RoastedChickenServing()); // USDA hasn't sent the portions yet
+
+            ready.SetResult();
+            await Task.Delay(200);
+            Assert.Equal("0.5 breast, bone removed (87 g)", await RoastedChickenServing());
+        }
+        finally
+        {
+            UsdaClient.PortionsWait = wait;
+        }
+    }
+
+    [Theory]
+    [InlineData("greek", "Yogurt, Greek, plain, nonfat", "SMART SOUP, Greek Minestrone")] // the searched word sooner
+    [InlineData("egg", "Egg, whole, raw, fresh", "Egg substitute, powder")] // the plain food
+    [InlineData("banana", "Bananas, raw", "Banana peppers, raw")] // a plural is still the plain food
+    public void Ranking_PutsTheLikelierFoodFirst(string query, string better, string worse) =>
+        Assert.True(FoodRanking.Score(query, Generic(better)).CompareTo(FoodRanking.Score(query, Generic(worse))) > 0);
+
+    private static FoodResult Generic(string name) => new(name, null, "100 g", 0m, 0m, 0m, 0m, Generic: true);
 
     [Fact]
     public async Task Search_KeepsEveryPortion_ItsServingFirst()
@@ -380,16 +415,22 @@ public class FoodsEndpointTests
     }
 
     // Answers a search with `body` (or `anyWordBody` when not every word is required), and the portions request with `portions`.
-    private class FakeUsda(HttpStatusCode status, string body, List<Uri> requests, string portions, string? anyWordBody) : HttpMessageHandler
+    // The portions answer waits for `portionsReady`, if given, like USDA on foods it hasn't been asked about lately.
+    private class FakeUsda(HttpStatusCode status, string body, List<Uri> requests, string portions, string? anyWordBody, Task? portionsReady) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
             requests.Add(uri);
-            var answer = !uri.AbsolutePath.EndsWith("/search") ? portions
+            var search = uri.AbsolutePath.EndsWith("/search");
+            if (!search && portionsReady is not null)
+            {
+                await portionsReady;
+            }
+            var answer = !search ? portions
                 : anyWordBody is not null && uri.Query.Contains("requireAllWords=false") ? anyWordBody
                 : body;
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") });
+            return new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
         }
     }
 

@@ -307,7 +307,7 @@ export function Segmented<T extends string | number>({ options, value, onChange,
             role="radio"
             aria-checked={selected}
             onClick={() => choose(option.value)}
-            className={`${tapArea} min-h-9 rounded-lg px-2 text-[15px] font-semibold transition ${selected ?'bg-surface text-ink shadow-[0_1px_3px_rgb(42_31_26/0.12)] dark:bg-[#4a3830]' : 'text-muted'}`}
+            className={`${tapArea} min-h-9 rounded-lg px-1 text-[14px] font-semibold whitespace-nowrap transition ${selected ?'bg-surface text-ink shadow-[0_1px_3px_rgb(42_31_26/0.12)] dark:bg-[#4a3830]' : 'text-muted'}`}
           >
             {option.label}
           </button>

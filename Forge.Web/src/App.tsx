@@ -160,7 +160,7 @@ function TabBar() {
   const { pathname } = useLocation()
   const inProgress = !!loadDraft()
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
+    <nav className="tab-bar fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
       <div className="mx-auto grid max-w-xl grid-cols-5">
         {TABS.map((tab) => (
           <NavLink
