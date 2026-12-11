@@ -21,8 +21,10 @@ export type Muscle =
   | 'quads'
   | 'hamstrings'
   | 'calves'
+  | 'adductors'
+  | 'abductors'
 
-export type Equipment = 'barbell' | 'dumbbell' | 'cable' | 'machine' | 'kettlebell' | 'bodyweight'
+export type Equipment = 'barbell' | 'dumbbell' | 'cable' | 'machine' | 'kettlebell' | 'band' | 'bodyweight'
 
 export type Pattern =
   | 'horizontalPush'
@@ -82,6 +84,7 @@ export interface LiftInfo {
   pose: Pose
   cues: string[] // form cues, a few words each
   animation?: string // public/lifts/<animation>.gif, ExerciseDB's of this exact lift; none if it had no good match
+  regions?: Region[] // the parts of its main muscles it favors, only where that's well established
 }
 
 /** Each muscle's group, one of the six on the body map (api.ts MUSCLE_GROUPS without Cardio and Other). */
@@ -102,7 +105,62 @@ export const MUSCLE_GROUP: Record<Muscle, string> = {
   quads: 'Legs',
   hamstrings: 'Legs',
   calves: 'Legs',
+  adductors: 'Legs',
+  abductors: 'Legs',
 }
+
+/** The muscles to narrow each group by, in the exercise chips. Lower back is part of both Back and Core. */
+export const GROUP_MUSCLES: Record<string, Muscle[]> = {
+  Chest: ['chest'],
+  Back: ['lats', 'upperBack', 'lowerBack'],
+  Legs: ['quads', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors'],
+  Shoulders: ['frontDelts', 'sideDelts', 'rearDelts'],
+  Arms: ['biceps', 'triceps', 'forearms'],
+  Core: ['abs', 'obliques', 'lowerBack'],
+}
+
+/** A muscle's name on its chip. */
+export const MUSCLE_LABELS: Record<Muscle, string> = {
+  chest: 'Chest',
+  frontDelts: 'Front delts',
+  sideDelts: 'Side delts',
+  rearDelts: 'Rear delts',
+  biceps: 'Biceps',
+  triceps: 'Triceps',
+  forearms: 'Forearms',
+  lats: 'Lats',
+  upperBack: 'Traps / Upper back',
+  lowerBack: 'Lower back',
+  abs: 'Abs',
+  obliques: 'Obliques',
+  glutes: 'Glutes',
+  quads: 'Quads',
+  hamstrings: 'Hamstrings',
+  calves: 'Calves',
+  adductors: 'Adductors',
+  abductors: 'Abductors',
+}
+
+/**
+ * The parts of a muscle a lift can favor, each with its muscle and its name on a chip under that muscle. A region is
+ * tagged only where the emphasis is well established: overhead extensions stretch the triceps long head, pushdowns lean
+ * on the lateral head and reverse-grip ones on the medial; incline curls stretch the biceps long head, preacher and
+ * spider curls favor the short head, and a neutral or overhand grip shifts a curl to the brachialis; an incline works
+ * the upper chest, and a decline or a dip the lower.
+ */
+export const REGIONS = {
+  upperChest: { muscle: 'chest', label: 'Upper' },
+  middleChest: { muscle: 'chest', label: 'Middle' },
+  lowerChest: { muscle: 'chest', label: 'Lower' },
+  bicepsLongHead: { muscle: 'biceps', label: 'Long head' },
+  bicepsShortHead: { muscle: 'biceps', label: 'Short head' },
+  brachialis: { muscle: 'biceps', label: 'Brachialis' },
+  tricepsLongHead: { muscle: 'triceps', label: 'Long head' },
+  tricepsLateralHead: { muscle: 'triceps', label: 'Lateral head' },
+  tricepsMedialHead: { muscle: 'triceps', label: 'Medial head' },
+} as const satisfies Record<string, { muscle: Muscle; label: string }>
+
+export type Region = keyof typeof REGIONS
 
 export const EQUIPMENT_LABELS: Record<Equipment, string> = {
   barbell: 'Barbell',
@@ -110,6 +168,7 @@ export const EQUIPMENT_LABELS: Record<Equipment, string> = {
   cable: 'Cable',
   machine: 'Machine',
   kettlebell: 'Kettlebell',
+  band: 'Band',
   bodyweight: 'Bodyweight',
 }
 
@@ -119,31 +178,37 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['chest'], secondary: ['triceps', 'frontDelts'], equipment: 'barbell', pattern: 'horizontalPush', pose: 'bench',
     cues: ['Shoulder blades pinned back', 'Bar to mid-chest', 'Feet planted, drive through the floor'],
     animation: 'bench-press-barbell',
+    regions: ['middleChest'],
   },
   'Incline Bench Press (Barbell)': {
     primary: ['chest', 'frontDelts'], secondary: ['triceps'], equipment: 'barbell', pattern: 'horizontalPush', pose: 'bench',
     cues: ['Bench at 30 to 45 degrees', 'Bar to the upper chest', 'Shoulder blades pinned back'],
     animation: 'incline-bench-press-barbell',
+    regions: ['upperChest'],
   },
   'Decline Bench Press (Barbell)': {
     primary: ['chest'], secondary: ['triceps', 'frontDelts'], equipment: 'barbell', pattern: 'horizontalPush', pose: 'bench',
     cues: ['Legs locked under the pads', 'Bar to the lower chest', 'Shoulder blades pinned back'],
     animation: 'decline-bench-press-barbell',
+    regions: ['lowerChest'],
   },
   'Bench Press (Dumbbell)': {
     primary: ['chest'], secondary: ['triceps', 'frontDelts'], equipment: 'dumbbell', pattern: 'horizontalPush', pose: 'bench',
     cues: ['Shoulder blades pinned back', 'Lower until the dumbbells reach the chest', 'Press up and slightly in'],
     animation: 'bench-press-dumbbell',
+    regions: ['middleChest'],
   },
   'Incline Bench Press (Dumbbell)': {
     primary: ['chest', 'frontDelts'], secondary: ['triceps'], equipment: 'dumbbell', pattern: 'horizontalPush', pose: 'bench',
     cues: ['Bench at 30 to 45 degrees', 'Elbows about 45 degrees from your sides', 'Press up over the upper chest'],
     animation: 'incline-bench-press-dumbbell',
+    regions: ['upperChest'],
   },
   'Chest Press (Machine)': {
     primary: ['chest'], secondary: ['triceps', 'frontDelts'], equipment: 'machine', pattern: 'horizontalPush', pose: 'bench',
     cues: ['Handles level with mid-chest', 'Back flat against the pad', 'Press out, then return slowly'],
     animation: 'chest-press-machine',
+    regions: ['middleChest'],
   },
   'Chest Fly (Cable)': {
     primary: ['chest'], secondary: ['frontDelts'], equipment: 'cable', pattern: 'fly', pose: 'fly',
@@ -154,18 +219,74 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['chest'], secondary: ['frontDelts'], equipment: 'dumbbell', pattern: 'fly', pose: 'fly',
     cues: ['Slight bend in the elbows, kept fixed', 'Lower until the chest stretches', 'Bring the dumbbells together over the chest'],
     animation: 'chest-fly-dumbbell',
+    regions: ['middleChest'],
   },
   'Pec Deck (Machine)': {
     primary: ['chest'], secondary: ['frontDelts'], equipment: 'machine', pattern: 'fly', pose: 'fly',
     cues: ['Seat set so the handles are at chest height', 'Slight bend in the elbows', 'Squeeze, then open slowly'],
     animation: 'pec-deck-machine',
+    regions: ['middleChest'],
   },
   'Push Up': {
     primary: ['chest'], secondary: ['triceps', 'frontDelts', 'abs'], equipment: 'bodyweight', pattern: 'horizontalPush', pose: 'pushUp',
     cues: ['Body in one straight line', 'Hands just wider than the shoulders', 'Chest to an inch off the floor'],
     animation: 'push-up',
+    regions: ['middleChest'],
   },
 
+  'Incline Chest Press (Machine)': {
+    primary: ['chest', 'frontDelts'], secondary: ['triceps'], equipment: 'machine', pattern: 'horizontalPush', pose: 'bench',
+    cues: ['Handles level with the upper chest', 'Back flat against the pad', 'Press up and out, then return slowly'],
+    animation: 'incline-chest-press-machine',
+    regions: ['upperChest'],
+  },
+  'Incline Fly (Dumbbell)': {
+    primary: ['chest'], secondary: ['frontDelts'], equipment: 'dumbbell', pattern: 'fly', pose: 'fly',
+    cues: ['Bench at 30 to 45 degrees', 'Slight bend in the elbows, kept fixed', 'Bring the dumbbells together over the upper chest'],
+    animation: 'incline-fly-dumbbell',
+    regions: ['upperChest'],
+  },
+  'Low to High Fly (Cable)': {
+    primary: ['chest'], secondary: ['frontDelts'], equipment: 'cable', pattern: 'fly', pose: 'fly',
+    cues: ['Pulleys at the lowest setting', 'Sweep the hands up to chin height', 'Slight bend in the elbows, kept fixed'],
+    animation: 'low-to-high-fly-cable',
+    regions: ['upperChest'],
+  },
+  'High to Low Fly (Cable)': {
+    primary: ['chest'], secondary: ['frontDelts'], equipment: 'cable', pattern: 'fly', pose: 'fly',
+    cues: ['Pulleys above the shoulders', 'Sweep the hands down to the hips', 'Slight bend in the elbows, kept fixed'],
+    animation: 'high-to-low-fly-cable',
+    regions: ['lowerChest'],
+  },
+  'Decline Bench Press (Dumbbell)': {
+    primary: ['chest'], secondary: ['triceps', 'frontDelts'], equipment: 'dumbbell', pattern: 'horizontalPush', pose: 'bench',
+    cues: ['Legs locked under the pads', 'Lower the dumbbells to the lower chest', 'Press up and slightly in'],
+    animation: 'decline-bench-press-dumbbell',
+    regions: ['lowerChest'],
+  },
+  'Decline Push Up': {
+    primary: ['chest', 'frontDelts'], secondary: ['triceps', 'abs'], equipment: 'bodyweight', pattern: 'horizontalPush', pose: 'pushUp',
+    cues: ['Feet up on a bench', 'Body in one straight line', 'Chest to an inch off the floor'],
+    animation: 'decline-push-up',
+    regions: ['upperChest'],
+  },
+  'Incline Push Up': {
+    primary: ['chest'], secondary: ['triceps', 'frontDelts'], equipment: 'bodyweight', pattern: 'horizontalPush', pose: 'pushUp',
+    cues: ['Hands on a bench or box', 'Body in one straight line', 'Chest to the edge'],
+    animation: 'incline-push-up',
+    regions: ['lowerChest'],
+  },
+  'Chest Dip': {
+    primary: ['chest'], secondary: ['triceps', 'frontDelts'], equipment: 'bodyweight', pattern: 'verticalPush', pose: 'dip',
+    cues: ['Lean the torso forward', 'Elbows out a little', 'Lower until the chest stretches'],
+    animation: 'chest-dip',
+    regions: ['lowerChest'],
+  },
+  'Pullover (Dumbbell)': {
+    primary: ['chest', 'lats'], secondary: ['triceps'], equipment: 'dumbbell', pattern: 'fly', pose: 'tricepsExtension',
+    cues: ['One dumbbell over the chest, both hands', 'Lower it behind the head, elbows soft', 'Pull it back over the chest'],
+    animation: 'pullover-dumbbell',
+  },
   // Back
   'Deadlift (Barbell)': {
     primary: ['hamstrings', 'glutes', 'lowerBack'], secondary: ['lats', 'upperBack', 'quads', 'forearms'], equipment: 'barbell', pattern: 'hinge', pose: 'hinge',
@@ -223,6 +344,66 @@ export const LIFTS: Record<string, LiftInfo> = {
     animation: 'inverted-row',
   },
 
+  'Lat Pulldown (Machine)': {
+    primary: ['lats'], secondary: ['biceps', 'upperBack'], equipment: 'machine', pattern: 'verticalPull', pose: 'pulldown',
+    cues: ['Thighs locked under the pad', 'Pull the handles to the upper chest', 'Let the arms straighten fully'],
+    animation: 'lat-pulldown-machine',
+  },
+  'Close Grip Lat Pulldown (Cable)': {
+    primary: ['lats'], secondary: ['biceps', 'upperBack'], equipment: 'cable', pattern: 'verticalPull', pose: 'pulldown',
+    cues: ['Close-grip handle, palms facing', 'Pull to the upper chest', 'Elbows down past the ribs'],
+    animation: 'close-grip-lat-pulldown-cable',
+  },
+  'Reverse Grip Lat Pulldown (Cable)': {
+    primary: ['lats', 'biceps'], secondary: ['upperBack'], equipment: 'cable', pattern: 'verticalPull', pose: 'pulldown',
+    cues: ['Palms facing you, shoulder-width', 'Pull the bar to the upper chest', 'Elbows down to your sides'],
+    animation: 'reverse-grip-lat-pulldown-cable',
+  },
+  'Assisted Pull Up (Machine)': {
+    primary: ['lats'], secondary: ['biceps', 'upperBack'], equipment: 'machine', pattern: 'verticalPull', pose: 'pullUp',
+    cues: ['More weight makes it easier', 'Pull the elbows down to your sides', 'Chin over the bar'],
+    animation: 'assisted-pull-up-machine',
+  },
+  'Pull Up (Band)': {
+    primary: ['lats'], secondary: ['biceps', 'upperBack'], equipment: 'band', pattern: 'verticalPull', pose: 'pullUp',
+    cues: ['Band looped on the bar, under a knee or foot', 'Pull the elbows down to your sides', 'Lower all the way down'],
+    animation: 'pull-up-band',
+  },
+  'Pendlay Row (Barbell)': {
+    primary: ['upperBack', 'lats'], secondary: ['biceps', 'rearDelts', 'lowerBack'], equipment: 'barbell', pattern: 'horizontalPull', pose: 'row',
+    cues: ['Torso flat, bar on the floor', 'Pull it fast to the lower chest', 'Set it down each rep'],
+    animation: 'pendlay-row-barbell',
+  },
+  'Chest Supported Row (Dumbbell)': {
+    primary: ['upperBack', 'lats'], secondary: ['biceps', 'rearDelts'], equipment: 'dumbbell', pattern: 'horizontalPull', pose: 'row',
+    cues: ['Chest on an incline bench', 'Pull the elbows back past the body', 'Squeeze the shoulder blades together'],
+    animation: 'chest-supported-row-dumbbell',
+  },
+  'Seated Row (Machine)': {
+    primary: ['upperBack', 'lats'], secondary: ['biceps', 'rearDelts'], equipment: 'machine', pattern: 'horizontalPull', pose: 'seatedRow',
+    cues: ['Chest against the pad', 'Pull the handles to the stomach', 'Squeeze the shoulder blades together'],
+    animation: 'seated-row-machine',
+  },
+  'Shrug (Barbell)': {
+    primary: ['upperBack'], secondary: ['forearms'], equipment: 'barbell', pattern: 'raise', pose: 'highPull',
+    cues: ['Arms straight', 'Shoulders straight up to the ears', 'Pause, then lower slowly'],
+    animation: 'shrug-barbell',
+  },
+  'Shrug (Dumbbell)': {
+    primary: ['upperBack'], secondary: ['forearms'], equipment: 'dumbbell', pattern: 'raise', pose: 'highPull',
+    cues: ['Dumbbells at your sides', 'Shoulders straight up to the ears', 'Pause, then lower slowly'],
+    animation: 'shrug-dumbbell',
+  },
+  'Rack Pull (Barbell)': {
+    primary: ['lowerBack', 'upperBack', 'glutes'], secondary: ['hamstrings', 'lats', 'forearms'], equipment: 'barbell', pattern: 'hinge', pose: 'hinge',
+    cues: ['Bar on the pins at the knees', 'Flat back, chest up', 'Lock out with the hips'],
+    animation: 'rack-pull-barbell',
+  },
+  'Back Extension': {
+    primary: ['lowerBack'], secondary: ['glutes', 'hamstrings'], equipment: 'bodyweight', pattern: 'hinge', pose: 'hinge',
+    cues: ['Pad just below the hips', 'Lower with a flat back', 'Rise until the body is straight, no higher'],
+    animation: 'back-extension',
+  },
   // Legs
   'Squat (Barbell)': {
     primary: ['quads', 'glutes'], secondary: ['hamstrings', 'lowerBack'], equipment: 'barbell', pattern: 'squat', pose: 'squat',
@@ -324,6 +505,112 @@ export const LIFTS: Record<string, LiftInfo> = {
     animation: 'seated-calf-raise-machine',
   },
 
+  'Walking Lunge': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings'], equipment: 'bodyweight', pattern: 'lunge', pose: 'lunge',
+    cues: ['Long steps, torso upright', 'Back knee toward the floor', 'Step straight through to the next one'],
+    animation: 'walking-lunge',
+  },
+  'Reverse Lunge (Dumbbell)': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings'], equipment: 'dumbbell', pattern: 'lunge', pose: 'lunge',
+    cues: ['Step back, torso upright', 'Back knee toward the floor', 'Push up through the front heel'],
+    animation: 'reverse-lunge-dumbbell',
+  },
+  'Lunge (Barbell)': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings'], equipment: 'barbell', pattern: 'lunge', pose: 'lunge',
+    cues: ['Bar on the upper back', 'Long step, torso upright', 'Push up through the front heel'],
+    animation: 'lunge-barbell',
+  },
+  'Split Squat (Dumbbell)': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings'], equipment: 'dumbbell', pattern: 'lunge', pose: 'lunge',
+    cues: ['Feet split, both on the floor', 'Lower straight down', 'Front heel stays down'],
+  },
+  'Pistol Squat': {
+    primary: ['quads', 'glutes'], secondary: ['abs'], equipment: 'bodyweight', pattern: 'squat', pose: 'squat',
+    cues: ['One leg out in front', 'Sit down on the standing leg', 'Arms forward for balance'],
+    animation: 'pistol-squat',
+  },
+  'Goblet Squat (Kettlebell)': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings', 'abs'], equipment: 'kettlebell', pattern: 'squat', pose: 'squat',
+    cues: ['Hold the bell by the horns at the chest', 'Elbows inside the knees at the bottom', 'Chest up'],
+    animation: 'goblet-squat-kettlebell',
+  },
+  'Box Squat (Barbell)': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings', 'lowerBack'], equipment: 'barbell', pattern: 'squat', pose: 'squat',
+    cues: ['Sit back to the box', 'Pause without relaxing', 'Drive up through the whole foot'],
+  },
+  'Jump Squat': {
+    primary: ['quads', 'glutes'], secondary: ['calves'], equipment: 'bodyweight', pattern: 'squat', pose: 'squat',
+    cues: ['Quarter squat, then jump', 'Land softly on the balls of the feet', 'Sink straight into the next one'],
+    animation: 'jump-squat',
+  },
+  'Box Jump': {
+    primary: ['quads', 'glutes'], secondary: ['calves', 'hamstrings'], equipment: 'bodyweight', pattern: 'squat', pose: 'squat',
+    cues: ['Swing the arms and jump', 'Land softly, knees over the toes', 'Step down, don’t jump down'],
+  },
+  'Stiff Leg Deadlift (Barbell)': {
+    primary: ['hamstrings', 'glutes'], secondary: ['lowerBack', 'forearms'], equipment: 'barbell', pattern: 'hinge', pose: 'hinge',
+    cues: ['Knees almost straight', 'Hips back, bar close to the legs', 'Stop when the hamstrings stretch, back flat'],
+    animation: 'stiff-leg-deadlift-barbell',
+  },
+  'Single Leg Romanian Deadlift (Dumbbell)': {
+    primary: ['hamstrings', 'glutes'], secondary: ['lowerBack'], equipment: 'dumbbell', pattern: 'hinge', pose: 'hinge',
+    cues: ['Soft knee on the standing leg', 'Free leg rises as the torso lowers', 'Hips square to the floor'],
+    animation: 'single-leg-romanian-deadlift-dumbbell',
+  },
+  'Good Morning (Barbell)': {
+    primary: ['hamstrings', 'lowerBack'], secondary: ['glutes'], equipment: 'barbell', pattern: 'hinge', pose: 'hinge',
+    cues: ['Bar on the upper back', 'Soft knees, push the hips back', 'Back flat, rise with the hips'],
+    animation: 'good-morning-barbell',
+  },
+  'Nordic Curl': {
+    primary: ['hamstrings'], secondary: ['glutes'], equipment: 'bodyweight', pattern: 'curl', pose: 'legCurl',
+    cues: ['Kneel with the ankles held down', 'Lower slowly, body straight from the knees', 'Catch yourself, then pull back up'],
+    animation: 'nordic-curl',
+  },
+  'Seated Leg Curl (Machine)': {
+    primary: ['hamstrings'], secondary: ['calves'], equipment: 'machine', pattern: 'curl', pose: 'legCurl',
+    cues: ['Knees in line with the pivot', 'Pad snug on the thighs', 'Curl the heels under, then return slowly'],
+    animation: 'seated-leg-curl-machine',
+  },
+  'Glute Kickback (Cable)': {
+    primary: ['glutes'], secondary: ['hamstrings'], equipment: 'cable', pattern: 'hinge', pose: 'hipThrust',
+    cues: ['Cuff on the ankle, low pulley', 'Kick the leg straight back', 'Don’t arch the lower back'],
+    animation: 'glute-kickback-cable',
+  },
+  'Hip Adduction (Machine)': {
+    primary: ['adductors'], secondary: [], equipment: 'machine', pattern: 'raise', pose: 'hipAbduction',
+    cues: ['Sit tall against the back pad', 'Squeeze the knees together', 'Open slowly'],
+    animation: 'hip-adduction-machine',
+  },
+  'Hip Abduction (Band)': {
+    primary: ['abductors'], secondary: ['glutes'], equipment: 'band', pattern: 'raise', pose: 'hipAbduction',
+    cues: ['Band just above the knees', 'Sit tall, push the knees out', 'Return slowly'],
+    animation: 'hip-abduction-band',
+  },
+  'Lateral Walk (Band)': {
+    primary: ['abductors'], secondary: ['glutes'], equipment: 'band', pattern: 'raise', pose: 'squat',
+    cues: ['Band above the knees or at the ankles', 'Half squat, chest up', 'Step out sideways, keep the band tight'],
+  },
+  'Side Lying Hip Abduction': {
+    primary: ['abductors'], secondary: ['glutes'], equipment: 'bodyweight', pattern: 'raise', pose: 'hipAbduction',
+    cues: ['Lie on your side, legs straight', 'Raise the top leg, toes forward', 'Lower slowly'],
+    animation: 'side-lying-hip-abduction',
+  },
+  'Calf Raise': {
+    primary: ['calves'], secondary: [], equipment: 'bodyweight', pattern: 'calf', pose: 'calfRaise',
+    cues: ['Stand tall, feet hip-width', 'Rise as high as you can and pause', 'Lower slowly, on a step for more stretch'],
+    animation: 'calf-raise',
+  },
+  'Calf Raise (Dumbbell)': {
+    primary: ['calves'], secondary: [], equipment: 'dumbbell', pattern: 'calf', pose: 'calfRaise',
+    cues: ['Dumbbells at your sides', 'Full stretch at the bottom', 'Rise as high as you can and pause'],
+    animation: 'calf-raise-dumbbell',
+  },
+  'Calf Raise (Barbell)': {
+    primary: ['calves'], secondary: [], equipment: 'barbell', pattern: 'calf', pose: 'calfRaise',
+    cues: ['Bar on the upper back', 'Full stretch at the bottom', 'Rise as high as you can and pause'],
+    animation: 'calf-raise-barbell',
+  },
   // Shoulders
   'Overhead Press (Barbell)': {
     primary: ['frontDelts'], secondary: ['sideDelts', 'triceps'], equipment: 'barbell', pattern: 'verticalPush', pose: 'overheadPress',
@@ -371,6 +658,76 @@ export const LIFTS: Record<string, LiftInfo> = {
     animation: 'upright-row-barbell',
   },
 
+  'Push Press (Barbell)': {
+    primary: ['frontDelts'], secondary: ['sideDelts', 'triceps', 'quads'], equipment: 'barbell', pattern: 'verticalPush', pose: 'overheadPress',
+    cues: ['Dip a few inches at the knees', 'Drive up with the legs, then press', 'Lock out over mid-foot'],
+  },
+  'Landmine Press (Barbell)': {
+    primary: ['frontDelts', 'chest'], secondary: ['triceps'], equipment: 'barbell', pattern: 'verticalPush', pose: 'overheadPress',
+    cues: ['Bar end at the shoulder', 'Press up and forward', 'Ribs down, no leaning back'],
+  },
+  'Shoulder Press (Kettlebell)': {
+    primary: ['frontDelts'], secondary: ['sideDelts', 'triceps'], equipment: 'kettlebell', pattern: 'verticalPush', pose: 'overheadPress',
+    cues: ['Bell resting on the forearm', 'Press straight up', 'Ribs down, no arching'],
+    animation: 'shoulder-press-kettlebell',
+  },
+  'Pike Push Up': {
+    primary: ['frontDelts'], secondary: ['triceps', 'sideDelts'], equipment: 'bodyweight', pattern: 'verticalPush', pose: 'pushUp',
+    cues: ['Hips high, an upside-down V', 'Lower the head between the hands', 'Press back up'],
+  },
+  'Handstand Push Up': {
+    primary: ['frontDelts', 'triceps'], secondary: ['sideDelts', 'upperBack'], equipment: 'bodyweight', pattern: 'verticalPush', pose: 'overheadPress',
+    cues: ['Kick up against a wall', 'Lower the head to the floor', 'Press back up, body straight'],
+    animation: 'handstand-push-up',
+  },
+  'Front Raise (Dumbbell)': {
+    primary: ['frontDelts'], secondary: ['sideDelts'], equipment: 'dumbbell', pattern: 'raise', pose: 'lateralRaise',
+    cues: ['Slight bend in the elbows', 'Raise in front to shoulder height', 'No swinging'],
+    animation: 'front-raise-dumbbell',
+  },
+  'Front Raise (Cable)': {
+    primary: ['frontDelts'], secondary: ['sideDelts'], equipment: 'cable', pattern: 'raise', pose: 'lateralRaise',
+    cues: ['Face away from a low pulley', 'Raise in front to shoulder height', 'Lower slowly'],
+    animation: 'front-raise-cable',
+  },
+  'Front Raise (Barbell)': {
+    primary: ['frontDelts'], secondary: ['sideDelts'], equipment: 'barbell', pattern: 'raise', pose: 'lateralRaise',
+    cues: ['Hands shoulder-width', 'Raise the bar to shoulder height', 'No swinging'],
+    animation: 'front-raise-barbell',
+  },
+  'Lateral Raise (Machine)': {
+    primary: ['sideDelts'], secondary: ['upperBack'], equipment: 'machine', pattern: 'raise', pose: 'lateralRaise',
+    cues: ['Shoulders in line with the pivots', 'Lead with the elbows', 'Raise to shoulder height'],
+    animation: 'lateral-raise-machine',
+  },
+  'Lateral Raise (Band)': {
+    primary: ['sideDelts'], secondary: ['upperBack'], equipment: 'band', pattern: 'raise', pose: 'lateralRaise',
+    cues: ['Stand on the band', 'Lead with the elbows', 'Raise to shoulder height'],
+  },
+  'Upright Row (Dumbbell)': {
+    primary: ['sideDelts', 'upperBack'], secondary: ['frontDelts', 'biceps'], equipment: 'dumbbell', pattern: 'verticalPull', pose: 'highPull',
+    cues: ['Dumbbells in front of the thighs', 'Lead with the elbows', 'Elbows no higher than the shoulders'],
+    animation: 'upright-row-dumbbell',
+  },
+  'Upright Row (Cable)': {
+    primary: ['sideDelts', 'upperBack'], secondary: ['frontDelts', 'biceps'], equipment: 'cable', pattern: 'verticalPull', pose: 'highPull',
+    cues: ['Bar on a low pulley', 'Lead with the elbows', 'Elbows no higher than the shoulders'],
+    animation: 'upright-row-cable',
+  },
+  'Reverse Pec Deck (Machine)': {
+    primary: ['rearDelts'], secondary: ['upperBack'], equipment: 'machine', pattern: 'fly', pose: 'lateralRaise',
+    cues: ['Chest against the pad', 'Arms out wide, slight bend', 'Squeeze the shoulder blades, then return slowly'],
+    animation: 'reverse-pec-deck-machine',
+  },
+  'Rear Delt Fly (Cable)': {
+    primary: ['rearDelts'], secondary: ['upperBack'], equipment: 'cable', pattern: 'fly', pose: 'lateralRaise',
+    cues: ['Cables crossed at shoulder height', 'Pull the hands out and back', 'Arms nearly straight'],
+    animation: 'rear-delt-fly-cable',
+  },
+  'Pull Apart (Band)': {
+    primary: ['rearDelts'], secondary: ['upperBack'], equipment: 'band', pattern: 'fly', pose: 'lateralRaise',
+    cues: ['Band at chest height, arms straight', 'Pull it apart to the chest', 'Squeeze the shoulder blades together'],
+  },
   // Arms
   'Bicep Curl (Barbell)': {
     primary: ['biceps'], secondary: ['forearms'], equipment: 'barbell', pattern: 'curl', pose: 'curl',
@@ -391,26 +748,31 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['biceps', 'forearms'], secondary: [], equipment: 'dumbbell', pattern: 'curl', pose: 'curl',
     cues: ['Palms facing each other', 'Elbows pinned to your sides', 'No swinging'],
     animation: 'hammer-curl-dumbbell',
+    regions: ['brachialis'],
   },
   'Preacher Curl (Barbell)': {
     primary: ['biceps'], secondary: ['forearms'], equipment: 'barbell', pattern: 'curl', pose: 'curl',
     cues: ['Armpits snug on the pad', 'Lower until the arms are almost straight', 'Curl without lifting the elbows'],
     animation: 'preacher-curl-barbell',
+    regions: ['bicepsShortHead'],
   },
   'Triceps Pushdown (Cable)': {
     primary: ['triceps'], secondary: [], equipment: 'cable', pattern: 'extension', pose: 'pushdown',
     cues: ['Elbows pinned to your sides', 'Push down until the arms are straight', 'Only the forearms move'],
     animation: 'triceps-pushdown-cable',
+    regions: ['tricepsLateralHead'],
   },
   'Overhead Triceps Extension (Cable)': {
     primary: ['triceps'], secondary: [], equipment: 'cable', pattern: 'extension', pose: 'tricepsExtension',
     cues: ['Face away from the pulley', 'Elbows forward, close to the head', 'Straighten the arms fully'],
     animation: 'overhead-triceps-extension-cable',
+    regions: ['tricepsLongHead'],
   },
   'Overhead Triceps Extension (Dumbbell)': {
     primary: ['triceps'], secondary: [], equipment: 'dumbbell', pattern: 'extension', pose: 'tricepsExtension',
     cues: ['One dumbbell, both hands', 'Elbows close to the head', 'Lower behind the head, then straighten'],
     animation: 'overhead-triceps-extension-dumbbell',
+    regions: ['tricepsLongHead'],
   },
   'Skullcrusher (Barbell)': {
     primary: ['triceps'], secondary: [], equipment: 'barbell', pattern: 'extension', pose: 'tricepsExtension',
@@ -426,8 +788,160 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['triceps', 'chest'], secondary: ['frontDelts'], equipment: 'bodyweight', pattern: 'verticalPush', pose: 'dip',
     cues: ['Shoulders down, away from the ears', 'Lower until the upper arms are level', 'Lean forward for chest, stay upright for triceps'],
     animation: 'dip',
+    regions: ['lowerChest'],
   },
 
+  'Incline Curl (Dumbbell)': {
+    primary: ['biceps'], secondary: ['forearms'], equipment: 'dumbbell', pattern: 'curl', pose: 'curl',
+    cues: ['Bench at 45 to 60 degrees', 'Arms hang straight down behind the body', 'Curl without moving the elbows'],
+    animation: 'incline-curl-dumbbell',
+    regions: ['bicepsLongHead'],
+  },
+  'Bayesian Curl (Cable)': {
+    primary: ['biceps'], secondary: ['forearms'], equipment: 'cable', pattern: 'curl', pose: 'curl',
+    cues: ['Face away from a low pulley', 'Arm starts behind the body', 'Curl without moving the elbow'],
+    regions: ['bicepsLongHead'],
+  },
+  'Drag Curl (Barbell)': {
+    primary: ['biceps'], secondary: ['forearms'], equipment: 'barbell', pattern: 'curl', pose: 'curl',
+    cues: ['Elbows travel back', 'Drag the bar up the body', 'Lower the same way'],
+    animation: 'drag-curl-barbell',
+    regions: ['bicepsLongHead'],
+  },
+  'Preacher Curl (Dumbbell)': {
+    primary: ['biceps'], secondary: ['forearms'], equipment: 'dumbbell', pattern: 'curl', pose: 'curl',
+    cues: ['Armpit snug on the pad', 'Lower until the arm is almost straight', 'Curl without lifting the elbow'],
+    animation: 'preacher-curl-dumbbell',
+    regions: ['bicepsShortHead'],
+  },
+  'Preacher Curl (Machine)': {
+    primary: ['biceps'], secondary: ['forearms'], equipment: 'machine', pattern: 'curl', pose: 'curl',
+    cues: ['Elbows in line with the pivot', 'Lower until the arms are almost straight', 'Curl, then return slowly'],
+    animation: 'preacher-curl-machine',
+    regions: ['bicepsShortHead'],
+  },
+  'Spider Curl (Dumbbell)': {
+    primary: ['biceps'], secondary: ['forearms'], equipment: 'dumbbell', pattern: 'curl', pose: 'curl',
+    cues: ['Chest on an incline bench', 'Arms hang straight down', 'Curl without moving the elbows'],
+    animation: 'spider-curl-dumbbell',
+    regions: ['bicepsShortHead'],
+  },
+  'Concentration Curl (Dumbbell)': {
+    primary: ['biceps'], secondary: ['forearms'], equipment: 'dumbbell', pattern: 'curl', pose: 'curl',
+    cues: ['Seated, elbow against the inner thigh', 'Curl to the shoulder', 'Lower all the way'],
+    animation: 'concentration-curl-dumbbell',
+  },
+  'Bicep Curl (Machine)': {
+    primary: ['biceps'], secondary: ['forearms'], equipment: 'machine', pattern: 'curl', pose: 'curl',
+    cues: ['Elbows in line with the pivot', 'Curl all the way up', 'Lower slowly'],
+    animation: 'bicep-curl-machine',
+  },
+  'Bicep Curl (Band)': {
+    primary: ['biceps'], secondary: ['forearms'], equipment: 'band', pattern: 'curl', pose: 'curl',
+    cues: ['Stand on the band', 'Elbows pinned to your sides', 'Lower slowly'],
+    animation: 'bicep-curl-band',
+  },
+  'Hammer Curl (Cable)': {
+    primary: ['biceps', 'forearms'], secondary: [], equipment: 'cable', pattern: 'curl', pose: 'curl',
+    cues: ['Rope on a low pulley, palms facing', 'Elbows pinned to your sides', 'Lower slowly'],
+    animation: 'hammer-curl-cable',
+    regions: ['brachialis'],
+  },
+  'Cross Body Hammer Curl (Dumbbell)': {
+    primary: ['biceps', 'forearms'], secondary: [], equipment: 'dumbbell', pattern: 'curl', pose: 'curl',
+    cues: ['Palms facing in', 'Curl across the body to the other shoulder', 'Elbow stays at your side'],
+    animation: 'cross-body-hammer-curl-dumbbell',
+    regions: ['brachialis'],
+  },
+  'Reverse Curl (Barbell)': {
+    primary: ['forearms', 'biceps'], secondary: [], equipment: 'barbell', pattern: 'curl', pose: 'curl',
+    cues: ['Palms facing down', 'Elbows pinned to your sides', 'Lower slowly'],
+    animation: 'reverse-curl-barbell',
+    regions: ['brachialis'],
+  },
+  'Overhead Triceps Extension (Barbell)': {
+    primary: ['triceps'], secondary: [], equipment: 'barbell', pattern: 'extension', pose: 'tricepsExtension',
+    cues: ['Hands about shoulder-width', 'Elbows forward, close to the head', 'Lower behind the head, then straighten'],
+    animation: 'overhead-triceps-extension-barbell',
+    regions: ['tricepsLongHead'],
+  },
+  'Rope Pushdown (Cable)': {
+    primary: ['triceps'], secondary: [], equipment: 'cable', pattern: 'extension', pose: 'pushdown',
+    cues: ['Elbows pinned to your sides', 'Spread the rope at the bottom', 'Only the forearms move'],
+    animation: 'rope-pushdown-cable',
+    regions: ['tricepsLateralHead'],
+  },
+  'Single Arm Pushdown (Cable)': {
+    primary: ['triceps'], secondary: [], equipment: 'cable', pattern: 'extension', pose: 'pushdown',
+    cues: ['Elbow pinned to your side', 'Push down until the arm is straight', 'Only the forearm moves'],
+    animation: 'single-arm-pushdown-cable',
+    regions: ['tricepsLateralHead'],
+  },
+  'Triceps Pushdown (Band)': {
+    primary: ['triceps'], secondary: [], equipment: 'band', pattern: 'extension', pose: 'pushdown',
+    cues: ['Band anchored up high', 'Elbows pinned to your sides', 'Push down until the arms are straight'],
+    regions: ['tricepsLateralHead'],
+  },
+  'Reverse Grip Pushdown (Cable)': {
+    primary: ['triceps'], secondary: ['forearms'], equipment: 'cable', pattern: 'extension', pose: 'pushdown',
+    cues: ['Palms facing up', 'Elbows pinned to your sides', 'Push down until the arms are straight'],
+    animation: 'reverse-grip-pushdown-cable',
+    regions: ['tricepsMedialHead'],
+  },
+  'Skullcrusher (Dumbbell)': {
+    primary: ['triceps'], secondary: [], equipment: 'dumbbell', pattern: 'extension', pose: 'tricepsExtension',
+    cues: ['Palms facing each other', 'Upper arms still', 'Lower the dumbbells beside the head'],
+    animation: 'skullcrusher-dumbbell',
+  },
+  'Triceps Extension (Machine)': {
+    primary: ['triceps'], secondary: [], equipment: 'machine', pattern: 'extension', pose: 'tricepsExtension',
+    cues: ['Elbows in line with the pivot', 'Straighten the arms fully', 'Return slowly'],
+    animation: 'triceps-extension-machine',
+  },
+  'Triceps Kickback (Dumbbell)': {
+    primary: ['triceps'], secondary: [], equipment: 'dumbbell', pattern: 'extension', pose: 'row',
+    cues: ['Hinge forward, upper arm level with the body', 'Straighten the arm back', 'Only the forearm moves'],
+    animation: 'triceps-kickback-dumbbell',
+  },
+  'Triceps Kickback (Cable)': {
+    primary: ['triceps'], secondary: [], equipment: 'cable', pattern: 'extension', pose: 'row',
+    cues: ['Hinge forward, upper arm level with the body', 'Straighten the arm back', 'Only the forearm moves'],
+    animation: 'triceps-kickback-cable',
+  },
+  'Assisted Dip (Machine)': {
+    primary: ['triceps', 'chest'], secondary: ['frontDelts'], equipment: 'machine', pattern: 'verticalPush', pose: 'dip',
+    cues: ['More weight makes it easier', 'Lower until the upper arms are level', 'Press back up'],
+    animation: 'assisted-dip-machine',
+  },
+  'Bench Dip': {
+    primary: ['triceps'], secondary: ['chest', 'frontDelts'], equipment: 'bodyweight', pattern: 'verticalPush', pose: 'dip',
+    cues: ['Hands on the bench edge behind you', 'Hips close to the bench', 'Lower until the upper arms are level'],
+    animation: 'bench-dip',
+  },
+  'Diamond Push Up': {
+    primary: ['triceps', 'chest'], secondary: ['frontDelts'], equipment: 'bodyweight', pattern: 'horizontalPush', pose: 'pushUp',
+    cues: ['Hands together under the chest', 'Elbows close to the body', 'Body in one straight line'],
+    animation: 'diamond-push-up',
+  },
+  'Wrist Curl (Barbell)': {
+    primary: ['forearms'], secondary: [], equipment: 'barbell', pattern: 'curl', pose: 'curl',
+    cues: ['Forearms on the thighs, palms up', 'Let the bar roll to the fingers', 'Curl the wrists up'],
+    animation: 'wrist-curl-barbell',
+  },
+  'Wrist Curl (Dumbbell)': {
+    primary: ['forearms'], secondary: [], equipment: 'dumbbell', pattern: 'curl', pose: 'curl',
+    cues: ['Forearms on the thighs, palms up', 'Let the dumbbells roll to the fingers', 'Curl the wrists up'],
+    animation: 'wrist-curl-dumbbell',
+  },
+  'Reverse Wrist Curl (Barbell)': {
+    primary: ['forearms'], secondary: [], equipment: 'barbell', pattern: 'curl', pose: 'curl',
+    cues: ['Forearms on the thighs, palms down', 'Lower the bar with the wrists', 'Raise the knuckles up'],
+    animation: 'reverse-wrist-curl-barbell',
+  },
+  'Dead Hang': {
+    primary: ['forearms'], secondary: ['lats'], equipment: 'bodyweight', pattern: 'carry', pose: 'pullUp',
+    cues: ['Hands shoulder-width on the bar', 'Arms straight, shoulders active', 'Hang as long as you can'],
+  },
   // Core
   Crunch: {
     primary: ['abs'], secondary: [], equipment: 'bodyweight', pattern: 'core', pose: 'crunch',
@@ -465,6 +979,86 @@ export const LIFTS: Record<string, LiftInfo> = {
     animation: 'farmers-carry-dumbbell',
   },
 
+  Plank: {
+    primary: ['abs'], secondary: ['obliques', 'frontDelts'], equipment: 'bodyweight', pattern: 'core', pose: 'pushUp',
+    cues: ['Forearms under the shoulders', 'Body in one straight line', 'Squeeze the glutes, ribs down'],
+  },
+  'Side Plank': {
+    primary: ['obliques'], secondary: ['abs'], equipment: 'bodyweight', pattern: 'core', pose: 'pushUp',
+    cues: ['Elbow or hand under the shoulder', 'Hips up, body straight', 'Don’t let the hips sag'],
+    animation: 'side-plank',
+  },
+  'Dead Bug': {
+    primary: ['abs'], secondary: ['obliques'], equipment: 'bodyweight', pattern: 'core', pose: 'crunch',
+    cues: ['Lower back pressed into the floor', 'Reach the opposite arm and leg out', 'Move slowly'],
+    animation: 'dead-bug',
+  },
+  'Sit Up': {
+    primary: ['abs'], secondary: ['obliques'], equipment: 'bodyweight', pattern: 'core', pose: 'crunch',
+    cues: ['Feet flat, knees bent', 'Curl up all the way', 'Lower slowly'],
+    animation: 'sit-up',
+  },
+  'V Up': {
+    primary: ['abs'], secondary: ['obliques'], equipment: 'bodyweight', pattern: 'core', pose: 'crunch',
+    cues: ['Lie flat, arms overhead', 'Raise the legs and torso together', 'Reach for the toes'],
+    animation: 'v-up',
+  },
+  'Reverse Crunch': {
+    primary: ['abs'], secondary: ['obliques'], equipment: 'bodyweight', pattern: 'core', pose: 'legRaise',
+    cues: ['Knees bent, lower back down', 'Curl the hips off the floor', 'Lower slowly'],
+    animation: 'reverse-crunch',
+  },
+  'Bicycle Crunch': {
+    primary: ['obliques', 'abs'], secondary: [], equipment: 'bodyweight', pattern: 'core', pose: 'crunch',
+    cues: ['Shoulders off the floor', 'Elbow toward the opposite knee', 'Straighten the other leg'],
+    animation: 'bicycle-crunch',
+  },
+  'Crunch (Machine)': {
+    primary: ['abs'], secondary: ['obliques'], equipment: 'machine', pattern: 'core', pose: 'crunch',
+    cues: ['Chest against the pad', 'Curl the ribs toward the hips', 'Return slowly'],
+    animation: 'crunch-machine',
+  },
+  'Lying Leg Raise': {
+    primary: ['abs'], secondary: ['obliques'], equipment: 'bodyweight', pattern: 'core', pose: 'legRaise',
+    cues: ['Lower back pressed down', 'Legs straight, raise them to vertical', 'Lower slowly'],
+    animation: 'lying-leg-raise',
+  },
+  'Hanging Knee Raise': {
+    primary: ['abs'], secondary: ['obliques', 'forearms'], equipment: 'bodyweight', pattern: 'core', pose: 'legRaise',
+    cues: ['Hang still, no swinging', 'Knees up to the chest', 'Lower slowly'],
+    animation: 'hanging-knee-raise',
+  },
+  'Toes to Bar': {
+    primary: ['abs'], secondary: ['obliques', 'lats', 'forearms'], equipment: 'bodyweight', pattern: 'core', pose: 'legRaise',
+    cues: ['Hang with straight arms', 'Lift the toes to the bar', 'Lower with control'],
+  },
+  'Mountain Climber': {
+    primary: ['abs'], secondary: ['quads', 'frontDelts'], equipment: 'bodyweight', pattern: 'core', pose: 'pushUp',
+    cues: ['Hands under the shoulders', 'Drive the knees to the chest in turn', 'Hips stay low'],
+    animation: 'mountain-climber',
+  },
+  'Side Bend (Dumbbell)': {
+    primary: ['obliques'], secondary: [], equipment: 'dumbbell', pattern: 'core', pose: 'walk',
+    cues: ['Dumbbell in one hand', 'Bend straight to the side', 'Pull up with the other side'],
+    animation: 'side-bend-dumbbell',
+  },
+  'Pallof Press (Band)': {
+    primary: ['obliques', 'abs'], secondary: [], equipment: 'band', pattern: 'core', pose: 'walk',
+    cues: ['Side-on to the anchor', 'Press the band straight out', 'Don’t let it turn you'],
+    animation: 'pallof-press-band',
+  },
+  Superman: {
+    primary: ['lowerBack'], secondary: ['glutes', 'upperBack'], equipment: 'bodyweight', pattern: 'core', pose: 'crunch',
+    cues: ['Lie face down, arms forward', 'Lift the arms and legs together', 'Hold, then lower'],
+  },
+  'Bird Dog': {
+    primary: ['lowerBack', 'abs'], secondary: ['glutes'], equipment: 'bodyweight', pattern: 'core', pose: 'crunch',
+    cues: ['On hands and knees, back flat', 'Reach the opposite arm and leg out', 'Hips stay level'],
+  },
+  'Turkish Get Up (Kettlebell)': {
+    primary: ['abs', 'frontDelts'], secondary: ['obliques', 'glutes'], equipment: 'kettlebell', pattern: 'core', pose: 'lunge',
+    cues: ['Bell locked out overhead the whole way', 'Eyes on the bell', 'Stand up step by step, then reverse it'],
+  },
   // Cardio
   Running: {
     primary: ['quads', 'hamstrings', 'calves'], secondary: ['glutes'], equipment: 'bodyweight', pattern: 'cardio', pose: 'run',
@@ -489,6 +1083,20 @@ export const LIFTS: Record<string, LiftInfo> = {
     cues: ['Stand tall, don’t lean on the handles', 'Push through the whole foot', 'Push and pull the handles'],
     animation: 'elliptical-machine',
   },
+  'Stair Climber (Machine)': {
+    primary: ['quads', 'glutes'], secondary: ['calves', 'hamstrings'], equipment: 'machine', pattern: 'cardio', pose: 'walk',
+    cues: ['Stand tall, light hands on the rails', 'Whole foot on each step', 'Steady pace'],
+    animation: 'stair-climber-machine',
+  },
+  'Jump Rope': {
+    primary: ['calves'], secondary: ['quads', 'forearms'], equipment: 'bodyweight', pattern: 'cardio', pose: 'run',
+    cues: ['Turn the rope with the wrists', 'Small hops on the balls of the feet', 'Elbows close to your sides'],
+    animation: 'jump-rope',
+  },
+  Swimming: {
+    primary: ['lats', 'upperBack'], secondary: ['frontDelts', 'triceps', 'abs'], equipment: 'bodyweight', pattern: 'cardio', pose: 'walk',
+    cues: ['Long body, face down', 'Breathe every few strokes', 'Steady kicks from the hips'],
+  },
 }
 
 /** A lift you added: its muscle group's muscles, movement and drawing. */
@@ -505,7 +1113,7 @@ const GROUP_DEFAULTS: Record<string, Pick<LiftInfo, 'primary' | 'secondary' | 'p
 
 /** The equipment in a lift's name, like the built-ins: "Squat (Barbell)" → barbell; none named → bodyweight. */
 export const equipmentOf = (name: string): Equipment =>
-  (name.match(/\((barbell|dumbbell|cable|machine|kettlebell)\)/i)?.[1].toLowerCase() as Equipment | undefined) ?? 'bodyweight'
+  (name.match(/\((barbell|dumbbell|cable|machine|kettlebell|band)\)/i)?.[1].toLowerCase() as Equipment | undefined) ?? 'bodyweight'
 
 /** A built-in's catalog entry, or for a lift you added, its group's defaults and the equipment in its name. */
 export function liftInfo(exercise: Pick<Exercise, 'name' | 'muscleGroup'>): LiftInfo {
@@ -527,4 +1135,61 @@ export function musclesWorked({ primary, secondary }: Pick<LiftInfo, 'primary' |
   if (primary.length) parts.push(`Works ${primary.map(muscleName).join(', ')}`)
   if (secondary.length) parts.push(`helps ${secondary.map(muscleName).join(', ')}`)
   return parts.join(' · ')
+}
+
+/** What the exercise chips have chosen: a muscle group, then one of its muscles, then a region of that muscle. */
+export interface MuscleFilter {
+  group?: string
+  muscle?: Muscle
+  region?: Region
+}
+
+/**
+ * The rows of chips under the muscle groups: the chosen group's muscles, and the chosen muscle's regions. A group of
+ * one muscle (Chest) goes straight to that muscle's regions.
+ */
+export function filterChips({ group, muscle }: MuscleFilter): { muscles: Muscle[]; regions: Region[] } {
+  const muscles = (group && GROUP_MUSCLES[group]) || []
+  const only = muscles.length === 1 ? muscles[0] : undefined
+  const regionsOf = muscle ?? only
+  return {
+    muscles: only ? [] : muscles,
+    regions: regionsOf ? (Object.keys(REGIONS) as Region[]).filter((region) => REGIONS[region].muscle === regionsOf) : [],
+  }
+}
+
+/**
+ * The filter after tapping a chip: a group starts over, a muscle clears the region chosen under the last one, and
+ * tapping the chosen muscle or region again clears it.
+ */
+export function tapChip(filter: MuscleFilter, chip: { group?: string } | { muscle: Muscle } | { region: Region }): MuscleFilter {
+  if ('muscle' in chip) return { group: filter.group, muscle: filter.muscle === chip.muscle ? undefined : chip.muscle }
+  if ('region' in chip) return { ...filter, region: filter.region === chip.region ? undefined : chip.region }
+  return { group: chip.group }
+}
+
+/**
+ * Whether an exercise is under what the chips have chosen. A muscle or region narrows its group to the built-ins it's
+ * a main muscle or region of; a lift you added has only its muscle group, so it's listed under that alone.
+ */
+export function inFilter(exercise: Pick<Exercise, 'name' | 'muscleGroup'>, { group, muscle, region }: MuscleFilter): boolean {
+  if (group && exercise.muscleGroup !== group) return false
+  if (!muscle && !region) return true
+  if (!Object.hasOwn(LIFTS, exercise.name)) return false
+  const lift = LIFTS[exercise.name]
+  return (!muscle || lift.primary.includes(muscle)) && (!region || (lift.regions ?? []).includes(region))
+}
+
+/**
+ * A lift's main muscle and the part of it the lift favors, for list rows: "Triceps · Long head", or just "Lats". A lift
+ * you added, and cardio, show their muscle group.
+ */
+export function muscleDetail(exercise: Pick<Exercise, 'name' | 'muscleGroup'>): string {
+  if (!Object.hasOwn(LIFTS, exercise.name)) return exercise.muscleGroup
+  const lift = LIFTS[exercise.name]
+  if (lift.pattern === 'cardio') return exercise.muscleGroup
+  const regions = lift.regions ?? []
+  const muscle = regions.length ? REGIONS[regions[0]].muscle : lift.primary[0]
+  const parts = regions.filter((region) => REGIONS[region].muscle === muscle).map((region) => REGIONS[region].label)
+  return [MUSCLE_LABELS[muscle], ...(parts.length ? [parts.join(', ')] : [])].join(' · ')
 }

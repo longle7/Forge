@@ -2,25 +2,30 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { addExercise, getExercises, getWorkouts, isCardio, MUSCLE_GROUPS } from '../api'
 import { Card, field, Group, Notice, Page, primaryButton, Row, SearchInput, Status } from '../components'
-import { EquipmentChips } from '../ExercisePicker'
+import { EquipmentChips, MuscleChips } from '../ExercisePicker'
 import { LiftIcon } from '../LiftFigure'
-import { nameWithEquipment, type Equipment } from '../lifts'
+import { inFilter, muscleDetail, nameWithEquipment, type Equipment, type MuscleFilter } from '../lifts'
 import { failure, usePolling, useAction } from '../usePolling'
 import { bestSet, formatCardio, formatSet } from '../workouts'
 
-/** Every exercise by muscle group with your best set in each, and adding your own (Workouts → Exercises). */
+/**
+ * Every exercise by muscle group with your best set in each, narrowed by chips to a muscle and a region of it, and adding
+ * your own (Workouts → Exercises).
+ */
 export default function ExercisesPage() {
   const exercises = usePolling(getExercises, '/exercises')
   const workouts = usePolling(getWorkouts, '/workouts')
   const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<MuscleFilter>({})
   const q = query.trim().toLowerCase()
-  const matches = exercises.data?.filter((e) => e.name.toLowerCase().includes(q)) ?? []
+  const matches = exercises.data?.filter((e) => e.name.toLowerCase().includes(q) && inFilter(e, filter)) ?? []
 
   return (
     <Page title="Exercises" back={{ to: '/workouts', label: 'Workouts' }}>
       <SearchInput value={query} onChange={setQuery} placeholder="Search exercises" />
+      <MuscleChips filter={filter} onChange={setFilter} />
       <Status loading={exercises.data === undefined && !exercises.error} error={failure(exercises)} onRetry={exercises.reload} />
-      {exercises.data && matches.length === 0 && <p className="text-muted">No exercise matches “{query.trim()}”. Add it below.</p>}
+      {exercises.data && matches.length === 0 && (q ? <p className="text-muted">No exercise matches “{query.trim()}”. Add it below.</p> : <p className="text-muted">No exercises here yet. Add one below.</p>)}
       {MUSCLE_GROUPS.map((group) => {
         const list = matches.filter((e) => e.muscleGroup === group)
         if (list.length === 0) return null
@@ -28,6 +33,7 @@ export default function ExercisesPage() {
           <Group key={group} title={group}>
             {list.map((exercise) => {
               const best = bestSet(workouts.data ?? [], exercise.id)?.set
+              const muscle = muscleDetail(exercise) // the group's name, already its heading, for a lift you added
               return (
                 <Row
                   key={exercise.id}
@@ -36,7 +42,10 @@ export default function ExercisesPage() {
                 >
                   <span className="flex items-center gap-3">
                     <LiftIcon exercise={exercise} />
-                    {exercise.name}
+                    <span className="min-w-0">
+                      {exercise.name}
+                      {muscle !== group && <span className="block text-[15px] text-muted">{muscle}</span>}
+                    </span>
                   </span>
                 </Row>
               )

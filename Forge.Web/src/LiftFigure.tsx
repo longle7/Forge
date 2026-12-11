@@ -72,6 +72,7 @@ function Gear({ figure, equipment }: { figure: Figure; equipment: Equipment }) {
       return (figure.pulleys ?? [[hands[0][0], 2]]).map((pulley, i) => <Cable key={i} from={hands[i]} to={pulley} />)
     case 'machine':
       return figure.machine ? <path d={figure.machine} strokeWidth={2} /> : null
+    case 'band': // a band runs too many ways (under the feet, from a door, between the hands) for one drawing
     case 'bodyweight':
       return null
   }

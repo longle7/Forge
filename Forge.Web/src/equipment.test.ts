@@ -35,18 +35,28 @@ it.each([
     'Bench Press (Barbell)',
     FULL_GYM,
     // Different equipment first, then the other barbell presses.
-    ['Bench Press (Dumbbell)', 'Incline Bench Press (Dumbbell)', 'Chest Press (Machine)', 'Push Up', 'Incline Bench Press (Barbell)', 'Decline Bench Press (Barbell)', 'Close Grip Bench Press (Barbell)'],
+    [
+      ...['Bench Press (Dumbbell)', 'Incline Bench Press (Dumbbell)', 'Chest Press (Machine)', 'Push Up', 'Incline Chest Press (Machine)', 'Decline Bench Press (Dumbbell)'],
+      ...['Decline Push Up', 'Incline Push Up', 'Diamond Push Up', 'Incline Bench Press (Barbell)', 'Decline Bench Press (Barbell)', 'Close Grip Bench Press (Barbell)'],
+    ],
   ],
-  ['Bench Press (Barbell)', HOME_DUMBBELLS, ['Bench Press (Dumbbell)', 'Incline Bench Press (Dumbbell)', 'Push Up']],
-  ['Bench Press (Barbell)', BODYWEIGHT, ['Push Up']],
+  [
+    'Bench Press (Barbell)',
+    HOME_DUMBBELLS,
+    ['Bench Press (Dumbbell)', 'Incline Bench Press (Dumbbell)', 'Push Up', 'Decline Bench Press (Dumbbell)', 'Decline Push Up', 'Incline Push Up', 'Diamond Push Up'],
+  ],
+  ['Bench Press (Barbell)', BODYWEIGHT, ['Push Up', 'Decline Push Up', 'Incline Push Up', 'Diamond Push Up']],
   [
     'Incline Bench Press (Dumbbell)',
     FULL_GYM,
     // The incline barbell press works both its main muscles, chest and front delts; the rest work one.
-    ['Incline Bench Press (Barbell)', 'Bench Press (Barbell)', 'Decline Bench Press (Barbell)', 'Chest Press (Machine)', 'Push Up', 'Close Grip Bench Press (Barbell)', 'Bench Press (Dumbbell)'],
+    [
+      ...['Incline Bench Press (Barbell)', 'Incline Chest Press (Machine)', 'Decline Push Up', 'Bench Press (Barbell)', 'Decline Bench Press (Barbell)', 'Chest Press (Machine)'],
+      ...['Push Up', 'Incline Push Up', 'Close Grip Bench Press (Barbell)', 'Diamond Push Up', 'Bench Press (Dumbbell)', 'Decline Bench Press (Dumbbell)'],
+    ],
   ],
-  ['Squat (Barbell)', HOME_DUMBBELLS, ['Goblet Squat (Dumbbell)', 'Bodyweight Squat']],
-  ['Lateral Raise (Dumbbell)', FULL_GYM, ['Lateral Raise (Cable)']], // not Hip Abduction, a raise for the glutes
+  ['Squat (Barbell)', HOME_DUMBBELLS, ['Goblet Squat (Dumbbell)', 'Bodyweight Squat', 'Pistol Squat', 'Jump Squat', 'Box Jump']],
+  ['Lateral Raise (Dumbbell)', FULL_GYM, ['Lateral Raise (Cable)', 'Lateral Raise (Machine)', 'Lateral Raise (Band)']], // not Hip Abduction, a raise for the glutes
   ['Running', FULL_GYM, []],
 ] as [string, Equipment[], string[]][])('swaps for %s with %j', (name, equipment, swaps) => {
   expect(swapsFor(named(name), exercises, equipment).map((e) => e.name)).toEqual(swaps)
@@ -54,7 +64,7 @@ it.each([
 
 it('swaps a lift you added by its muscle group, and nothing for one under Other', () => {
   const zercher = { id: 0, name: 'Zercher Squat (Barbell)', muscleGroup: 'Legs', isCustom: true }
-  expect(swapsFor(zercher, exercises, HOME_DUMBBELLS).map((e) => e.name)).toEqual(['Goblet Squat (Dumbbell)', 'Bodyweight Squat'])
+  expect(swapsFor(zercher, exercises, HOME_DUMBBELLS).map((e) => e.name)).toEqual(['Goblet Squat (Dumbbell)', 'Bodyweight Squat', 'Pistol Squat', 'Jump Squat', 'Box Jump'])
   expect(swapsFor({ ...zercher, muscleGroup: 'Other' }, exercises, FULL_GYM)).toEqual([])
 })
 
