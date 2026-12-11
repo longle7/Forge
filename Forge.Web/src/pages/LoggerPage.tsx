@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useNavigate } from 'react-router'
 import { ApiError, getExercises, getMaxes, getWorkouts, isCardio, saveWorkout, type Exercise, type TestedMax, type Workout, type WorkoutSet } from '../api'
 import { readJson, write } from '../cache'
@@ -12,6 +12,7 @@ import { ExerciseMenu, SetMenu, type ExerciseAction } from '../LoggerMenus'
 import { haptic, notifyRestEnd } from '../notify'
 import { activityState, endWorkout, isLive, showWorkout } from '../liveActivity'
 import { Icon } from '../icons'
+import { DELETE_WIDTH, useSwipe } from '../swipe'
 import { loadUnit, toDisplay, toInputText, unitLabel, unitName, type Unit } from '../units'
 import { useNow, usePolling, useTitle } from '../usePolling'
 import { WeightInput } from '../WeightInput'
@@ -77,6 +78,9 @@ function chime() {
   }
 }
 
+/** The set table's columns, for its header and each row: set, previous, weight (or miles), reps (or time), done. */
+const setColumns = 'grid grid-cols-[2rem_1fr_4.5rem_4rem_2.75rem] items-center gap-x-2 px-0.5'
+
 const chip = 'flex min-h-9 items-center gap-1.5 rounded-full bg-fill px-3 text-[15px] font-medium active:opacity-70'
 
 /** How long a deleted set can be brought back with Undo. */
@@ -118,6 +122,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   const [message, setMessage] = useState<string>()
   const [rests, setRests] = useState(loadRests)
   const [plateWeight, setPlateWeight] = useState<string>() // the plate calculator is open, starting at this weight
+  const [openRow, setOpenRow] = useState<string>() // the set row swiped open to its Delete button, as "exercise-set"
   const all = [...exercises, ...added]
   const byId = new Map(all.map((e) => [e.id, e]))
   const names = new Map(all.map((e) => [e.id, e.name]))
@@ -374,21 +379,24 @@ function Logger({ draft, update, workouts, exercises, tested }: {
             </div>
           )}
           {step > 0 && <p className="mt-2 text-[15px] text-green-ink">↑ You hit every rep last time. Try {showWeight(step)} more.</p>}
-          <div className="mt-2 grid grid-cols-[2rem_1fr_4.5rem_4rem_2.75rem] items-center gap-x-2 gap-y-1.5 text-center text-[15px]">
-            <span className="text-[13px] font-semibold text-muted">SET</span>
-            <span className="text-[13px] font-semibold text-muted">PREVIOUS</span>
-            <span className="text-[13px] font-semibold text-muted">{isCardioExercise ? 'MI' : unitLabel().toUpperCase()}</span>
-            <span className="text-[13px] font-semibold text-muted">{isCardioExercise ? 'TIME' : 'REPS'}</span>
-            {/* A real cell: an sr-only element alone is taken out of the grid and would shift every row. */}
-            <span>
-              <span className="sr-only">Done</span>
-            </span>
+          <div className="mt-2 text-center text-[15px]">
+            <div className={`${setColumns} mb-0.75 text-[13px] font-semibold text-muted`}>
+              <span>SET</span>
+              <span>PREVIOUS</span>
+              <span>{isCardioExercise ? 'MI' : unitLabel().toUpperCase()}</span>
+              <span>{isCardioExercise ? 'TIME' : 'REPS'}</span>
+              {/* A real cell: an sr-only element alone is taken out of the grid and would shift every row. */}
+              <span>
+                <span className="sr-only">Done</span>
+              </span>
+            </div>
             {ex.sets.map((set, s) => {
               const hint = hintFor(ex, s)
               const last = hint?.last
               // What screen readers call the set: a kind's name stands in for its letter.
               const setName = set.kind ? SET_KINDS[set.kind].name : `Set ${labels[s]}`
               const change = (patch: Partial<DraftSet>) => setExercises(withSet(e, s, patch))
+              const row = `${e}-${s}`
               const label = (
                 <SetMenu
                   label={labels[s]}
@@ -419,6 +427,12 @@ function Logger({ draft, update, workouts, exercises, tested }: {
                         ]
                   }
                   onToggle={() => toggleDone(e, s)}
+                  open={openRow === row}
+                  onOpen={(open) => setOpenRow(open ? row : undefined)}
+                  onDelete={() => {
+                    setOpenRow(undefined)
+                    deleteSet(e, s)
+                  }}
                 />
               )
             })}
@@ -576,37 +590,55 @@ interface SetField {
   onChange: (value: string) => void
 }
 
-function SetRow({ name, label, done, previous, fields, onToggle }: {
+/**
+ * A set's row. It swipes left to show its Delete button, as in iOS lists (`open`: swiped open, one row at a time).
+ * VoiceOver deletes from the set's menu instead.
+ */
+function SetRow({ name, label, done, previous, fields, onToggle, open, onOpen, onDelete }: {
   name: string // what screen readers call the set: "Set 2", "Warm-up"
   label: ReactNode // the first cell: the set's label and its menu
   done: boolean
   previous: string | undefined
   fields: SetField[]
   onToggle: () => void
+  open: boolean
+  onOpen: (open: boolean) => void
+  onDelete: () => void
 }) {
   const input = `${field} px-1 text-center ${done ? 'bg-green/15' : ''}`
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  const swipe = useSwipe(open, onOpen, deleteButton)
+  // The padding keeps focus rings clear of the edges, which clip the row as it slides.
+  const row = `${setColumns} relative touch-pan-y bg-surface py-0.75 ${swipe.dragging ? '' : 'motion-safe:transition-transform'}`
   return (
-    <>
-      {label}
-      <span className="truncate text-muted">{previous ?? '–'}</span>
-      {fields.map((f) => {
-        const props = { inputMode: f.mode, placeholder: f.placeholder, 'aria-label': f.label, className: input }
-        return f.weight ? (
-          <WeightInput key={f.label} value={f.value} onChange={f.onChange} {...props} />
-        ) : (
-          <input key={f.label} value={f.value} onChange={(e) => f.onChange(e.target.value)} {...props} />
-        )
-      })}
-      <button
-        onClick={onToggle}
-        role="checkbox"
-        aria-checked={done}
-        aria-label={`${name} done`}
-        className={`grid size-11 place-items-center rounded-xl transition ${done ? 'bg-green-strong text-white' : 'bg-fill text-muted'}`}
-      >
-        <Icon name="check" className="size-5 stroke-[3]" />
-      </button>
-    </>
+    <div className="relative overflow-hidden rounded-xl">
+      {swipe.offset < 0 && (
+        <button ref={deleteButton} onClick={onDelete} aria-label={`Delete ${name}`} style={{ width: DELETE_WIDTH }} className="absolute inset-y-0 right-0 bg-red-600 font-semibold text-white active:opacity-70">
+          Delete
+        </button>
+      )}
+      <div {...swipe.row} style={{ transform: `translateX(${swipe.offset}px)` }} className={row}>
+        {label}
+        <span className="truncate text-muted">{previous ?? '–'}</span>
+        {fields.map((f) => {
+          const props = { inputMode: f.mode, placeholder: f.placeholder, 'aria-label': f.label, className: input }
+          return f.weight ? (
+            <WeightInput key={f.label} value={f.value} onChange={f.onChange} {...props} />
+          ) : (
+            <input key={f.label} value={f.value} onChange={(e) => f.onChange(e.target.value)} {...props} />
+          )
+        })}
+        <button
+          onClick={onToggle}
+          role="checkbox"
+          aria-checked={done}
+          aria-label={`${name} done`}
+          className={`grid size-11 place-items-center rounded-xl transition ${done ? 'bg-green-strong text-white' : 'bg-fill text-muted'}`}
+        >
+          <Icon name="check" className="size-5 stroke-[3]" />
+        </button>
+      </div>
+    </div>
   )
 }
 
