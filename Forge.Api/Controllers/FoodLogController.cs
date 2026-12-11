@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Forge.Api.Data;
 using Forge.Api.Domain;
 using Microsoft.AspNetCore.Mvc;
@@ -163,7 +164,7 @@ namespace Forge.Api.Controllers
         decimal? Fiber,
         decimal? Sugar,
         decimal? Sodium,
-        IReadOnlyDictionary<string, int>? TimesLogged = null) // by meal; only from /food-log/recent
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, int>? TimesLogged = null) // by meal; only from /food-log/recent
     {
         public static FoodEntryDto From(FoodEntry f) =>
             new(f.Id, f.Date, f.Meal, f.Name, f.Serving, f.Servings, f.Calories, f.Protein, f.Carbs, f.Fat, f.Source, f.Fiber, f.Sugar, f.Sodium);
