@@ -56,7 +56,10 @@ function RoutineEditor({ routine }: { routine?: Routine }) {
         </button>
       }
     >
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, like Push A" aria-label="Routine name" maxLength={50} className={field} />
+      <input value={name} onChange={(e) => {
+          setName(e.target.value)
+          setError(undefined)
+        }} placeholder="Name, like Push A" aria-label="Routine name" maxLength={50} className={field} />
       {error && <Notice tone="error">{error}</Notice>}
       <WorkoutBuilder exercises={exercises} onChange={setExercises} weights="routine" supersets />
     </Page>
