@@ -317,6 +317,36 @@ public class FoodsEndpointTests
         }
     }
 
+    // A name search finding the same name as a scanned food: a bigger tub of it, without a barcode.
+    private const string UsdaTubAnswer = """
+        { "foods": [
+          { "description": "FAGE TOTAL 0%", "servingSize": 907, "servingSizeUnit": "g",
+            "foodNutrients": [ { "nutrientNumber": "208", "unitName": "KCAL", "value": 54 } ] }
+        ] }
+        """;
+
+    [Fact]
+    public async Task Used_FromANameSearch_SavesItsFreshCopy_AndLeavesTheScannedBarcodeBehind()
+    {
+        // The barcode search (any word) finds the 170 g cup; a name search finds the tub.
+        using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaTubAnswer, anyWordBody: UsdaBarcodeAnswer);
+        using var client = factory.CreateClient();
+        var used = new { name = "Fage Total 0%", brand = (string?)null };
+        await client.GetAsync("/foods?q=0689544083016");
+        await client.PostAsJsonAsync("/foods/used", used);
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=fage%20total");
+        await client.PostAsJsonAsync("/foods/used", used);
+
+        // USDA's copy, not the catalog's, so the tub is what's shown and saved; scanning the cup won't open it.
+        Assert.Equal("907 g", Assert.Single(foods!).Serving);
+        using var db = TestDb.Open();
+        var food = Assert.Single(db.Foods);
+        Assert.Equal(2, food.Uses);
+        Assert.Equal("907 g", JsonSerializer.Deserialize<FoodResult>(food.Json, JsonSerializerOptions.Web)!.Serving);
+        Assert.Null(food.Barcode);
+    }
+
     private static FoodResult Yogurt(string brand) => new("Greek Yogurt, Plain", brand, "1 cup (227 g)", 150m, 20m, 8m, 4m);
 
     private static void AddToCatalog(FoodResult food, int uses)

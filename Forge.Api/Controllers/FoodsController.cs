@@ -4,6 +4,7 @@ using Forge.Api.Data;
 using Forge.Api.Domain;
 using Forge.Api.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -18,6 +19,9 @@ namespace Forge.Api.Controllers
     public class FoodsController : ControllerBase
     {
         private const int MaxResults = 80;
+
+        // The most catalog rows a search reads before keeping those with every word in the name.
+        private const int MaxCatalogRows = 500;
 
         private readonly UsdaClient _usda;
         private readonly OpenFoodFactsClient _openFoodFacts;
@@ -63,13 +67,16 @@ namespace Forge.Api.Controllers
                 return Ok(Served(found.Take(1).ToList(), barcode));
             }
 
-            // The same food twice keeps its better-ranked one (USDA's, if generic), and of equal ones the catalog's.
-            return Ok(Served(catalog
-                .Concat(found.Select(food => (Food: food, Uses: 0)))
+            // The same food twice keeps its better-ranked one (USDA's, if generic). A catalog food USDA or Open Food Facts
+            // found again keeps their fresh copy, ranked with the catalog's count, so logging it saves what they say now.
+            var uses = catalog.ToDictionary(f => CatalogKey(f.Food.Name, f.Food.Brand), f => f.Uses);
+            return Ok(Served(found
+                .Select(food => (Food: food, Uses: uses.GetValueOrDefault(CatalogKey(food.Name, food.Brand))))
+                .Concat(catalog)
                 .OrderByDescending(f => FoodRanking.Score(q, f.Food))
                 .ThenByDescending(f => f.Uses)
                 .Select(f => f.Food)
-                .DistinctBy(food => (food.Name.ToLowerInvariant(), food.Brand?.ToLowerInvariant()))
+                .DistinctBy(food => CatalogKey(food.Name, food.Brand))
                 .Take(MaxResults)
                 .ToList(), barcode: null));
         }
@@ -90,19 +97,27 @@ namespace Forge.Api.Controllers
 
             // Fresh from its source each time, so fields FoodResult gains later fill in.
             var json = JsonSerializer.Serialize(served.Food, JsonSerializerOptions.Web);
+            // A barcode belongs only to the food its lookup found: the same name and brand from a name search may be
+            // another size of it, so that copy clears it.
             var (generic, barcode, now) = (served.Food.Generic, served.Barcode, DateTime.UtcNow);
-            var updated = await _db.Foods.Where(f => f.Key == key).ExecuteUpdateAsync(set => set
+            Task<int> CountOnce() => _db.Foods.Where(f => f.Key == key).ExecuteUpdateAsync(set => set
                 .SetProperty(f => f.Json, json)
                 .SetProperty(f => f.Generic, generic)
-                .SetProperty(f => f.Barcode, f => barcode ?? f.Barcode)
+                .SetProperty(f => f.Barcode, barcode)
                 .SetProperty(f => f.Uses, f => f.Uses + 1)
                 .SetProperty(f => f.LastUsedUtc, now), cancellationToken);
-            if (updated == 0)
+            if (await CountOnce() == 0)
             {
-                // ponytail: two first logs of one food at the same moment: the second fails on the unique key (a 500 the
-                // app ignores, one use uncounted). Retry as an update if that ever matters.
                 _db.Foods.Add(new CatalogFood { Key = key, Json = json, Generic = generic, Barcode = barcode, Uses = 1, LastUsedUtc = now });
-                await _db.SaveChangesAsync(cancellationToken);
+                try
+                {
+                    await _db.SaveChangesAsync(cancellationToken);
+                }
+                catch (DbUpdateException e) when (e.InnerException is SqlException { Number: 2601 or 2627 })
+                {
+                    // Someone else's first log of it landed first: count this one on their row.
+                    await CountOnce();
+                }
             }
             return NoContent();
         }
@@ -115,9 +130,11 @@ namespace Forge.Api.Controllers
             {
                 foods = foods.Where(f => f.Key.Contains(word)); // the key holds the brand too: checked by name below
             }
-            return (await foods.OrderByDescending(f => f.Uses).Take(MaxResults).ToListAsync(cancellationToken))
+            // ponytail: LIKE '%word%' reads every row; SQL Server full-text search on the name if the catalog grows large.
+            return (await foods.OrderByDescending(f => f.Uses).Take(MaxCatalogRows).ToListAsync(cancellationToken))
                 .Select(f => (Food: ToResult(f), f.Uses))
                 .Where(f => FoodRanking.Score(q, f.Food).EveryWord)
+                .Take(MaxResults)
                 .ToList();
         }
 
@@ -128,14 +145,13 @@ namespace Forge.Api.Controllers
         private static string CatalogKey(string name, string? brand) => $"{name.Trim()}|{brand?.Trim()}".ToLowerInvariant();
 
         // The foods search showed are remembered for a day, so Used saves the one logged as it came from USDA or Open
-        // Food Facts. A name search keeps the barcode an earlier scan found the food by.
+        // Food Facts, with the barcode it was looked up by, if it was.
         // ponytail: in this server's memory: fine for one instance; share it (e.g. Redis) if the API scales out.
         private List<FoodResult> Served(List<FoodResult> foods, string? barcode)
         {
             foreach (var food in foods)
             {
-                var key = ServedKey(CatalogKey(food.Name, food.Brand));
-                _cache.Set(key, new ServedFood(food, barcode ?? _cache.Get<ServedFood>(key)?.Barcode), TimeSpan.FromDays(1));
+                _cache.Set(ServedKey(CatalogKey(food.Name, food.Brand)), new ServedFood(food, barcode), TimeSpan.FromDays(1));
             }
             return foods;
         }
