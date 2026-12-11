@@ -60,18 +60,21 @@ export default function WorkoutsPage() {
   )
 }
 
-/** This week, Monday first: each day's dot as on Progress, under its initial. A tap opens that day's plan. */
+/**
+ * This week, Monday first: each day's dot as on Progress, under its initial. A tap on a day you trained opens that
+ * workout, as on Progress's calendar; any other day opens its plan.
+ */
 function WeekStrip({ plan, workouts, today }: { plan: PlanDay[]; workouts: Workout[]; today: string }) {
-  const days = weekStatuses(plan, workouts, today, 1)[0].map(({ day, status }) => {
+  const days = weekStatuses(plan, workouts, today, 1)[0].map(({ day, status, workoutId }) => {
     const name = DAY_NAMES[weekday(day)]
     // "Monday (today), Push Day, trained". Before the plan began (or with none yet), a day says only its name.
     const label = [`${name}${day === today ? ' (today)' : ''}`, planFor(plan, day)?.name, status !== 'none' && DOT_LABELS[status]].filter(Boolean).join(', ')
-    return { day, status, initial: name[0], label }
+    return { day, status, initial: name[0], label, to: workoutId ? `/workouts/history/${workoutId}` : `/workouts/plan/${weekday(day)}` }
   })
   return (
     <div className="grid grid-cols-7 p-2">
-      {days.map(({ day, status, initial, label }) => (
-        <Link key={day} to={`/workouts/plan/${weekday(day)}`} aria-label={label} className="flex min-h-11 flex-col items-center gap-1 rounded-xl py-1 active:bg-fill">
+      {days.map(({ day, status, initial, label, to }) => (
+        <Link key={day} to={to} aria-label={label} className="flex min-h-11 flex-col items-center gap-1 rounded-xl py-1 active:bg-fill">
           <span aria-hidden className={`text-[13px] ${day === today ? 'font-bold text-coral-ink' : 'text-muted'}`}>
             {initial}
           </span>
