@@ -199,7 +199,8 @@ namespace Forge.Api.Services
                 Nutrient("291") is { } fiber ? Math.Round(fiber * perServing, 1) : null,
                 Nutrient("269") is { } sugar ? Math.Round(sugar * perServing, 1) : null,
                 Nutrient("307") is { } sodium ? Math.Round(sodium * perServing) : null,
-                Generic: food.DataType != "Branded");
+                Generic: food.DataType != "Branded",
+                Verified: food.DataType is "Foundation" or "SR Legacy");
         }
 
         // A label's serving as typed into USDA ("3 ONZ", "4 PIECES | ABOUT"): "3 oz", "4 pieces".
@@ -245,7 +246,10 @@ namespace Forge.Api.Services
     /// <summary>
     /// A food from search, per one serving: kcal, grams of protein, carbs, fat, fiber, and sugar, and mg of sodium.
     /// Generic: one of USDA's own foods rather than a branded product; it only orders results, so it isn't sent.
+    /// Verified: one of USDA's own measured foods (Foundation or SR Legacy), which the app marks with a check; label data
+    /// typed in by brands or Open Food Facts' contributors isn't.
     /// </summary>
     public record FoodResult(string Name, string? Brand, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
-        decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null, [property: JsonIgnore] bool Generic = false);
+        decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null, [property: JsonIgnore] bool Generic = false,
+        bool Verified = false);
 }
