@@ -166,6 +166,7 @@ export interface FoodEntry extends Nutrition, Micros {
   serving: string // "1 cup (227 g)"
   servings: number
   source: 'manual' | 'search' | 'label' | 'photo' | 'voice'
+  timesLogged?: Partial<Record<Meal, number>> // how often you've logged this food at each meal; only from /food-log/recent
 }
 
 export type FoodEntryInput = Omit<FoodEntry, 'id'>

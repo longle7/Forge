@@ -87,6 +87,22 @@ public class FoodLogEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Recent_CountsEachFood_ByMeal()
+    {
+        using var alice = _factory.ClientFor("alice");
+        await alice.PutAsJsonAsync($"/food-log/{Guid.NewGuid()}", Yogurt());
+        await alice.PutAsJsonAsync($"/food-log/{Guid.NewGuid()}", Yogurt(date: Today.AddDays(-1)));
+        await alice.PutAsJsonAsync($"/food-log/{Guid.NewGuid()}", Yogurt(meal: "snack") with { Name = "greek yogurt" });
+        await alice.PutAsJsonAsync($"/food-log/{Guid.NewGuid()}", Yogurt() with { Name = "Banana", Serving = "1 medium" });
+
+        var recent = await alice.GetFromJsonAsync<List<FoodEntryDto>>("/food-log/recent");
+
+        Assert.Equal(
+            [("Banana", 1, 0), ("greek yogurt", 2, 1)],
+            recent!.Select(f => (f.Name, f.TimesLogged!.GetValueOrDefault("breakfast"), f.TimesLogged!.GetValueOrDefault("snack"))));
+    }
+
+    [Fact]
     public async Task All_ListsEveryEntry_OldestFirst_OnlyYours()
     {
         using var alice = _factory.ClientFor("alice");

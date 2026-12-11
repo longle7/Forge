@@ -1,4 +1,4 @@
-import type { Activity, DayTotals, FoodPortion, Goal, Micros, Nutrition, PlanDay, Profile, Sex, WeighIn, Workout } from './api'
+import type { Activity, DayTotals, FoodEntry, FoodPortion, Goal, Meal, Micros, Nutrition, PlanDay, Profile, Sex, WeighIn, Workout } from './api'
 import { addDays, parseDate } from './dates'
 import { isRestDay } from './plan'
 import { isCardioSet } from './workouts'
@@ -164,6 +164,13 @@ export function nameMatches(name: string, query: string): boolean {
   const typed = words(query)
   return typed.length > 0 && typed.every((t) => nameWords.some((w) => w.startsWith(t)))
 }
+
+/** How many times you've logged a recent food at a meal, or at any meal. */
+export const timesLogged = (food: FoodEntry, meal?: Meal) =>
+  meal ? (food.timesLogged?.[meal] ?? 0) : Object.values(food.timesLogged ?? {}).reduce((sum, n) => sum + n, 0)
+
+/** Recent foods, the ones you log most (at a meal, or at all) first; ties stay newest first. */
+export const mostLogged = (foods: FoodEntry[], meal?: Meal) => [...foods].sort((a, b) => timesLogged(b, meal) - timesLogged(a, meal))
 
 /** A gram (or ml) at a time, rather than a portion. */
 export const isWeight = (unit: FoodPortion) => unit.label === 'g' || unit.label === 'ml'
