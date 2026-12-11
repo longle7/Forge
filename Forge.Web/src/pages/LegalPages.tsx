@@ -95,6 +95,11 @@ export function PrivacyPage() {
             count how many scans you make each day, to keep costs in check. You're asked before your first scan.
           </li>
           <li>
+            <strong>Meals you describe.</strong> With Say a Meal, your iPhone (Apple's speech recognition) turns what you say
+            into text; Forge never receives the recording. The text goes to our server and on to Anthropic, whose Claude AI
+            works out the foods and their nutrition. We don't store the text, and it counts as a scan.
+          </li>
+          <li>
             <strong>Food searches.</strong> The words you search for are sent from our server to the US Department of
             Agriculture's FoodData Central database. The USDA receives the search, not anything about you.
           </li>
@@ -133,7 +138,7 @@ export function PrivacyPage() {
             <External href="https://www.apple.com/legal/privacy/">Apple's privacy policy</External>
           </li>
           <li>
-            <strong>Anthropic</strong> reads the photos you scan, only when you scan one. Under its commercial terms,
+            <strong>Anthropic</strong> reads the photos you scan and the meals you describe, only when you do. Under its commercial terms,
             Anthropic doesn't train its models on them.{' '}
             <External href="https://www.anthropic.com/legal/privacy">Anthropic's privacy policy</External>
           </li>
@@ -242,7 +247,7 @@ export function TermsPage() {
 
       <Section title="Other services">
         <p>
-          Forge uses services from other companies: Anthropic reads photos you scan, and the USDA's FoodData Central answers
+          Forge uses services from other companies: Anthropic reads photos you scan and meals you describe, and the USDA's FoodData Central answers
           food searches. If you got the app from Apple's App Store, Apple's{' '}
           <External href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Licensed Application End User License Agreement</External>{' '}
           also applies. We're not responsible for other companies' services or websites we link to.

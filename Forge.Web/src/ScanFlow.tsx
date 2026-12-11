@@ -1,13 +1,16 @@
-import { useState, type ChangeEvent } from 'react'
-import { MEALS, randomId, saveFoodEntry, scanLabel, scanMeal, type Meal, type ScannedFood } from './api'
-import { field, Notice, plainButton, primaryButton, Sheet } from './components'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { describeMeal, MEALS, randomId, saveFoodEntry, scanLabel, scanMeal, type Meal, type ScannedFood } from './api'
+import { field, Notice, plainButton, primaryButton, Sheet, tintedButton } from './components'
 import { Icon, type IconName } from './icons'
 import { haptic } from './notify'
 import { formatKcal, MICROS, optionalNumber } from './nutrition'
 import { giveScanConsent, hasScanConsent, shrinkPhoto } from './photo'
 import { useAction } from './usePolling'
 
-type Kind = 'label' | 'meal'
+type Kind = 'label' | 'meal' | 'voice'
+const TITLES: Record<Kind, string> = { label: 'Scan a Label', meal: 'Snap a Meal', voice: 'Say a Meal' }
+const ICONS: Record<Kind, IconName> = { label: 'camera', meal: 'sparkles', voice: 'mic' }
+const READING: Record<Kind, string> = { label: 'Reading the label…', meal: 'Looking at your plate…', voice: 'Working out what you ate…' }
 // A scanned food while you check it: every number is text, so a field can be cleared and retyped.
 type Item = { name: string; serving: string; servings: string; calories: string; protein: string; carbs: string; fat: string; fiber: string; sugar: string; sodium: string }
 
@@ -25,32 +28,40 @@ const toItem = (food: ScannedFood): Item => ({
 })
 
 /**
- * Photo logging on Add Food: Scan a Label or Snap a Meal. A photo is shrunk on the phone, read by Claude (the first
- * time, after you agree to that), and comes back for you to check and edit before anything is logged.
+ * Photo and voice logging on Add Food: Scan a Label, Snap a Meal, or Say a Meal. A photo (shrunk on the phone) or what
+ * you said is read by Claude (the first time, after you agree to that), and comes back for you to check and edit before
+ * anything is logged.
  */
 export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; onLogged: () => void }) {
-  const [step, setStep] = useState<{ kind: Kind; at: 'consent' | 'reading' | 'review'; photo?: File; items?: Item[] }>()
+  // `input`: the photo, or for Say a Meal the words.
+  const [step, setStep] = useState<{ kind: Kind; at: 'speaking' | 'consent' | 'reading' | 'review'; input?: File | string; items?: Item[] }>()
   const [error, setError] = useState<string>()
 
-  const read = async (kind: Kind, photo: File) => {
+  const read = async (kind: Kind, input: File | string) => {
     setError(undefined)
     setStep({ kind, at: 'reading' })
     try {
-      const small = await shrinkPhoto(photo)
-      const foods = kind === 'label' ? [await scanLabel(small)] : await scanMeal(small)
+      const foods =
+        typeof input === 'string' ? await describeMeal(input)
+        : kind === 'label' ? [await scanLabel(await shrinkPhoto(input))]
+        : await scanMeal(await shrinkPhoto(input))
       setStep({ kind, at: 'review', items: foods.map(toItem) })
     } catch (e) {
-      setStep(undefined)
+      // Say a Meal goes back to what you said, so it can be fixed and tried again.
+      setStep(typeof input === 'string' ? { kind, at: 'speaking', input } : undefined)
       setError((e as Error).message)
     }
   }
+  const readOrAsk = (kind: Kind, input: File | string) => (hasScanConsent() ? void read(kind, input) : setStep({ kind, at: 'consent', input }))
 
   const choose = (kind: Kind) => (event: ChangeEvent<HTMLInputElement>) => {
     const photo = event.target.files?.[0]
     event.target.value = '' // so the same photo can be chosen again
-    if (!photo) return
-    if (hasScanConsent()) void read(kind, photo)
-    else setStep({ kind, at: 'consent', photo })
+    if (photo) readOrAsk(kind, photo)
+  }
+  const close = () => {
+    setStep(undefined)
+    setError(undefined)
   }
 
   return (
@@ -59,18 +70,28 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
         <ScanTile icon="camera" title="Scan a Label" detail="Reads the Nutrition Facts" onChange={choose('label')} />
         <ScanTile icon="sparkles" title="Snap a Meal" detail="Estimates each food" onChange={choose('meal')} />
       </div>
-      {error && <Notice tone="error">{error}</Notice>}
+      <button onClick={() => setStep({ kind: 'voice', at: 'speaking', input: '' })} className={`flex w-full items-center gap-3 text-left ${tile}`}>
+        <TileIcon icon="mic" />
+        <span>
+          <span className="block font-semibold">Say a Meal</span>
+          <span className="block text-[13px] text-muted">Tell Forge what you ate</span>
+        </span>
+      </button>
+      {error && step?.at !== 'speaking' && <Notice tone="error">{error}</Notice>}
+
+      {step?.at === 'speaking' && <SayMeal initial={step.input as string} error={error} onDone={(text) => readOrAsk('voice', text)} onClose={close} />}
 
       {step?.at === 'consent' && (
-        <Sheet title="Photo Logging" onClose={() => setStep(undefined)}>
+        <Sheet title={step.kind === 'voice' ? 'Voice Logging' : 'Photo Logging'} onClose={close}>
           <p>
-            To read a label or recognize your food, Forge sends the photo to Anthropic's Claude. The photo isn't stored: only
-            the foods you choose to log are saved.
+            {step.kind === 'voice'
+              ? "To work out what you ate, Forge sends what you said, as text, to Anthropic's Claude. It isn't stored: only the foods you choose to log are saved."
+              : "To read a label or recognize your food, Forge sends the photo to Anthropic's Claude. The photo isn't stored: only the foods you choose to log are saved."}
           </p>
           <button
             onClick={() => {
               giveScanConsent()
-              void read(step.kind, step.photo!)
+              void read(step.kind, step.input!)
             }}
             className={primaryButton}
           >
@@ -80,12 +101,12 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
       )}
 
       {step?.at === 'reading' && (
-        <Sheet title={step.kind === 'label' ? 'Scan a Label' : 'Snap a Meal'} onClose={() => setStep(undefined)}>
+        <Sheet title={TITLES[step.kind]} onClose={close}>
           <div role="status" className="flex flex-col items-center gap-3 py-8 text-center">
             <span className="grid size-14 place-items-center rounded-full bg-coral/12 text-coral-ink motion-safe:animate-pulse">
-              <Icon name={step.kind === 'label' ? 'camera' : 'sparkles'} className="size-7" />
+              <Icon name={ICONS[step.kind]} className="size-7" />
             </span>
-            <p className="text-muted">{step.kind === 'label' ? 'Reading the label…' : 'Looking at your plate…'}</p>
+            <p className="text-muted">{READING[step.kind]}</p>
           </div>
         </Sheet>
       )}
@@ -97,17 +118,105 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
   )
 }
 
+const tile = 'rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgb(42_31_26/0.06)] focus-within:ring-2 focus-within:ring-coral active:scale-[0.99]'
+
+const TileIcon = ({ icon }: { icon: IconName }) => (
+  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-linear-to-br from-coral to-pink text-white">
+    <Icon name={icon} className="size-6" />
+  </span>
+)
+
 function ScanTile({ icon, title, detail, onChange }: { icon: IconName; title: string; detail: string; onChange: (e: ChangeEvent<HTMLInputElement>) => void }) {
   return (
-    <label className="block cursor-pointer rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgb(42_31_26/0.06)] focus-within:ring-2 focus-within:ring-coral active:scale-[0.99]">
-      <span className="grid size-10 place-items-center rounded-xl bg-linear-to-br from-coral to-pink text-white">
-        <Icon name={icon} className="size-6" />
-      </span>
+    <label className={`block cursor-pointer ${tile}`}>
+      <TileIcon icon={icon} />
       <span className="mt-2 block font-semibold">{title}</span>
       <span className="block text-[13px] text-muted">{detail}</span>
       {/* No `capture`, so the iPhone offers Take Photo or the Photo Library. */}
       <input type="file" accept="image/*" onChange={onChange} className="sr-only" aria-label={`${title}: take or choose a photo`} />
     </label>
+  )
+}
+
+// The browser's own speech-to-text, where it has one (Safari, Chrome). Without it, the keyboard's mic does the same.
+interface Recognition {
+  lang: string
+  continuous: boolean
+  interimResults: boolean
+  start(): void
+  stop(): void
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
+  onerror: ((event: { error: string }) => void) | null
+  onend: (() => void) | null
+}
+const SpeechRecognition =
+  typeof window === 'undefined' ? undefined
+  : ((window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition }).SpeechRecognition ??
+    (window as unknown as { webkitSpeechRecognition?: new () => Recognition }).webkitSpeechRecognition)
+
+/** Listens until stopped, calling `onHeard` with everything heard so far (after `before`, what was already typed). */
+function useDictation(onHeard: (text: string) => void) {
+  const [listening, setListening] = useState(false)
+  const [failed, setFailed] = useState<string>()
+  const recognition = useRef<Recognition>(undefined)
+  useEffect(() => () => recognition.current?.stop(), []) // the sheet closed mid-sentence
+
+  const toggle = (before: string) => {
+    if (recognition.current) return recognition.current.stop()
+    const r = new SpeechRecognition!()
+    r.lang = navigator.language
+    r.continuous = true
+    r.interimResults = true // the words appear as you speak
+    r.onresult = (event) => onHeard(`${before} ${Array.from(event.results, (result) => result[0].transcript).join(' ')}`.replace(/\s+/g, ' ').trim())
+    r.onerror = (event) =>
+      setFailed(event.error === 'not-allowed' || event.error === 'service-not-allowed' ? "Forge can't use the microphone. Allow it in Settings, or use the keyboard's mic." : "Didn't catch that. Try again, or type it.")
+    r.onend = () => {
+      recognition.current = undefined
+      setListening(false)
+    }
+    recognition.current = r
+    setFailed(undefined)
+    setListening(true)
+    r.start()
+  }
+  return { supported: SpeechRecognition !== undefined, listening, failed, toggle }
+}
+
+/** Say (or type) what you ate, then Work Out Calories. */
+function SayMeal({ initial, error, onDone, onClose }: { initial: string; error?: string; onDone: (text: string) => void; onClose: () => void }) {
+  const [text, setText] = useState(initial)
+  const dictation = useDictation(setText)
+  const done = () => {
+    if (dictation.listening) dictation.toggle(text)
+    onDone(text.trim())
+  }
+  return (
+    <Sheet title="Say a Meal" onClose={onClose}>
+      <p className="text-[15px] text-muted">Say what you ate, with amounts if you know them. You can fix the words before Forge works it out.</p>
+      <textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        rows={4}
+        maxLength={1000}
+        autoFocus={!dictation.supported} // no mic button: bring up the keyboard and its mic
+        placeholder="Two scrambled eggs, a slice of toast with butter, and a coffee with milk"
+        aria-label="What you ate"
+        className={`${field} resize-none py-2.5`}
+      />
+      {dictation.supported ? (
+        <button onClick={() => dictation.toggle(text)} aria-pressed={dictation.listening} className={`w-full ${tintedButton}`}>
+          <Icon name="mic" className={`size-5 ${dictation.listening ? 'motion-safe:animate-pulse' : ''}`} />
+          {dictation.listening ? 'Listening… Tap to Stop' : 'Tap to Speak'}
+        </button>
+      ) : (
+        <p className="text-[13px] text-muted">Tap the mic on your keyboard to speak.</p>
+      )}
+      {(dictation.failed ?? error) && <Notice tone="error">{dictation.failed ?? error}</Notice>}
+      <button onClick={done} disabled={!text.trim()} className={primaryButton}>
+        <Icon name="sparkles" className="size-5" />
+        Work Out Calories
+      </button>
+    </Sheet>
   )
 }
 
@@ -136,7 +245,7 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
           fiber: optionalNumber(item.fiber),
           sugar: optionalNumber(item.sugar),
           sodium: optionalNumber(item.sodium),
-          source: kind === 'label' ? 'label' : 'photo',
+          source: kind === 'meal' ? 'photo' : kind,
         })
       }
       void haptic('success')
@@ -148,7 +257,7 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
   return (
     <Sheet title="Check and Log" onClose={onClose}>
       <p className="text-[15px] text-muted">
-        {kind === 'label' ? 'Here’s what the label says. Fix anything that’s off.' : 'These are estimates. Adjust portions or numbers as needed.'}
+        {kind === 'label' ? 'Here’s what the label says. Fix anything that’s off.' : kind === 'voice' ? 'These are estimates from what you said. Adjust portions or numbers as needed.' : 'These are estimates. Adjust portions or numbers as needed.'}
       </p>
       <div className="max-h-[50dvh] space-y-3 overflow-y-auto">
         {items.map((item, i) => (

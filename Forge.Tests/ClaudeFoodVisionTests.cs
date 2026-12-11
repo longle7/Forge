@@ -72,6 +72,22 @@ public class ClaudeFoodVisionTests
     }
 
     [Fact]
+    public async Task ReadDescription_SendsTheWordsInsteadOfAPhoto_WithTheMealSchema()
+    {
+        var api = new FakeAnthropic(Answer("""{"items":[{"name":"Scrambled eggs","grams":120,"calories":182,"protein":12.2,"carbs":1.9,"fat":13.6,"fiber":0,"sugar":1.6,"sodium":340}]}"""));
+        var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
+
+        var meal = await vision.ReadDescriptionAsync("two scrambled eggs", CancellationToken.None);
+
+        Assert.Equal("Scrambled eggs", Assert.Single(meal.Items).Name);
+        var request = JsonDocument.Parse(api.Body!).RootElement;
+        var content = request.GetProperty("messages")[0].GetProperty("content");
+        Assert.Equal(["text", "text"], content.EnumerateArray().Select(c => c.GetProperty("type").GetString()));
+        Assert.Equal("two scrambled eggs", content[0].GetProperty("text").GetString());
+        Assert.Contains("items", request.GetProperty("output_config").GetProperty("format").GetProperty("schema").GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+    }
+
+    [Fact]
     public async Task ARefusal_OrAnUnreadableAnswer_IsUnreadable()
     {
         var refused = new ClaudeFoodVision(Config(), new HttpClient(new FakeAnthropic(Answer("", "refusal"))));

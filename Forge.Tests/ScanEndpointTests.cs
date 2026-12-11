@@ -88,6 +88,34 @@ public class ScanEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Describe_ReturnsEachFood_AndCountsAsAScan()
+    {
+        _vision.Meal = new MealReading([new("Scrambled eggs", 120, 182, 12.2m, 1.9m, 13.6m), new("Buttered toast", 40.4m, 140, 3.5m, 17, 6.6m)]);
+        using var alice = _factory.ClientFor("alice");
+
+        var response = await alice.PostAsJsonAsync("/scan/describe", new { text = "  two scrambled eggs and a slice of buttered toast " });
+
+        Assert.Equal(
+            [new("Scrambled eggs", "120 g", 182m, 12.2m, 1.9m, 13.6m), new("Buttered toast", "40 g", 140m, 3.5m, 17m, 6.6m)],
+            await response.Content.ReadFromJsonAsync<List<ScannedFood>>());
+        Assert.Equal("two scrambled eggs and a slice of buttered toast", _vision.Description);
+        using var db = TestDb.Open();
+        Assert.Equal(1, db.ScanUsage.Single().Count); // it costs a Claude call like a photo, so it shares the daily cap
+    }
+
+    [Fact]
+    public async Task Describe_WithNoFood_Returns422_AndBlankOrHugeText_400()
+    {
+        _vision.Meal = new MealReading([]);
+        using var alice = _factory.ClientFor("alice");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await alice.PostAsJsonAsync("/scan/describe", new { text = "what's the weather" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.PostAsJsonAsync("/scan/describe", new { text = "   " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.PostAsJsonAsync("/scan/describe", new { text = new string('a', 1001) })).StatusCode);
+        Assert.Equal(1, _vision.Calls); // only the first reached Claude
+    }
+
+    [Fact]
     public async Task EachUser_HasADailyCap_AndEveryoneTogetherToo()
     {
         using var alice = _factory.ClientFor("alice");
@@ -148,6 +176,15 @@ public class ScanEndpointTests : IDisposable
         public Task<MealReading> ReadMealAsync(byte[] jpeg, CancellationToken cancellationToken)
         {
             Calls++;
+            return Task.FromResult(Meal);
+        }
+
+        public string? Description { get; private set; }
+
+        public Task<MealReading> ReadDescriptionAsync(string description, CancellationToken cancellationToken)
+        {
+            Calls++;
+            Description = description;
             return Task.FromResult(Meal);
         }
     }

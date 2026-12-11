@@ -165,7 +165,7 @@ export interface FoodEntry extends Nutrition, Micros {
   name: string
   serving: string // "1 cup (227 g)"
   servings: number
-  source: 'manual' | 'search' | 'label' | 'photo'
+  source: 'manual' | 'search' | 'label' | 'photo' | 'voice'
 }
 
 export type FoodEntryInput = Omit<FoodEntry, 'id'>
@@ -384,7 +384,7 @@ export interface ScannedFood extends Nutrition, Micros {
   serving: string // "1/2 cup (40 g)", or "150 g" for a food on a plate
 }
 
-// Claude takes a few seconds to read a photo: allow longer than ordinary requests.
+// Claude takes a few seconds to read a photo or a description: allow longer than ordinary requests.
 const SCAN_TIMEOUT_MS = 60_000
 const photoForm = (photo: Blob) => {
   const form = new FormData()
@@ -397,6 +397,10 @@ export const scanLabel = (photo: Blob) => api<ScannedFood>('/scan/label', photoF
 
 /** Each food on a plate, with an estimated portion, read from a photo. */
 export const scanMeal = (photo: Blob) => api<ScannedFood[]>('/scan/meal', photoForm(photo))
+
+/** Each food in what you said you ate ("two eggs and toast"), with an estimated portion. */
+export const describeMeal = (text: string) =>
+  api<ScannedFood[]>('/scan/describe', { method: 'POST', body: JSON.stringify({ text }), signal: AbortSignal.timeout(SCAN_TIMEOUT_MS) })
 
 // Who you are. On the iPhone: Sign in with Apple, traded for Forge's token for your account (sent as "Authorization:
 // Bearer"), so your data follows you to a new phone, or back after deleting the app. In a browser (development only):

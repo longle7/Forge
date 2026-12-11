@@ -9,9 +9,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Forge.Api.Controllers
 {
     /// <summary>
-    /// Photo logging: a nutrition label (POST /scan/label) or a plate of food (POST /scan/meal), sent as a JPEG in a
-    /// multipart form field named "image". The app shows what comes back for you to check and edit before logging it.
-    /// Photos go to Claude (IFoodVision) and are never stored. Each scan costs money, so there's a daily cap per user
+    /// Photo and voice logging: a nutrition label (POST /scan/label) or a plate of food (POST /scan/meal), sent as a JPEG
+    /// in a multipart form field named "image", or what you said you ate (POST /scan/describe). The app shows what comes
+    /// back for you to check and edit before logging it. Photos and words go to Claude (IFoodVision) and are never stored. Each scan costs money, so there's a daily cap per user
     /// (Scan:PerUserDaily) and for everyone together (Scan:GlobalDaily).
     /// </summary>
     [ApiController]
@@ -39,7 +39,7 @@ namespace Forge.Api.Controllers
         [HttpPost("label")]
         [RequestSizeLimit(MaxImageBytes + 64 * 1024)]
         public Task<IActionResult> Label(IFormFile image, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, CancellationToken cancellationToken) =>
-            ScanAsync(image, userId, async jpeg =>
+            ScanPhotoAsync(image, userId, async jpeg =>
             {
                 var label = await _vision.ReadLabelAsync(jpeg, cancellationToken);
                 return label.Found
@@ -51,20 +51,28 @@ namespace Forge.Api.Controllers
         [HttpPost("meal")]
         [RequestSizeLimit(MaxImageBytes + 64 * 1024)]
         public Task<IActionResult> Meal(IFormFile image, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, CancellationToken cancellationToken) =>
-            ScanAsync(image, userId, async jpeg =>
-            {
-                var meal = await _vision.ReadMealAsync(jpeg, cancellationToken);
-                var items = meal.Items
-                    .Where(i => !string.IsNullOrWhiteSpace(i.Name) && i.Calories >= 0)
-                    .Select(i => new ScannedFood(i.Name.Trim(), $"{Round(i.Grams, 0)} g", Round(i.Calories, 0), Round(i.Protein), Round(i.Carbs), Round(i.Fat), Optional(i.Fiber), Optional(i.Sugar), Optional(i.Sodium, 0)))
-                    .ToList();
-                return items.Count > 0
-                    ? Ok(items)
-                    : Problem(title: "Couldn't spot any food in that photo. Try again with the plate in view.", statusCode: StatusCodes.Status422UnprocessableEntity);
-            });
+            ScanPhotoAsync(image, userId, async jpeg =>
+                Foods(await _vision.ReadMealAsync(jpeg, cancellationToken), "Couldn't spot any food in that photo. Try again with the plate in view."));
 
-        // Checks the photo and today's caps, runs the scan, and counts it once Claude has answered (that's when it costs).
-        private async Task<IActionResult> ScanAsync(IFormFile? image, string userId, Func<byte[], Task<IActionResult>> read)
+        // POST /scan/describe: the foods in what you said you ate ({ "text": "two eggs and toast" }), each with an
+        // estimated portion and its nutrition. The app turns speech into this text on the phone.
+        [HttpPost("describe")]
+        public Task<IActionResult> Describe(DescribeRequest request, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, CancellationToken cancellationToken) =>
+            ScanAsync(userId, async () =>
+                Foods(await _vision.ReadDescriptionAsync(request.Text.Trim(), cancellationToken), "Couldn't pick out any food in that. Try saying what you ate, like \"two eggs and toast\"."));
+
+        // A meal's foods, ready to check and log, or `nothingFound` (422) when there are none.
+        private IActionResult Foods(MealReading meal, string nothingFound)
+        {
+            var items = meal.Items
+                .Where(i => !string.IsNullOrWhiteSpace(i.Name) && i.Calories >= 0)
+                .Select(i => new ScannedFood(i.Name.Trim(), $"{Round(i.Grams, 0)} g", Round(i.Calories, 0), Round(i.Protein), Round(i.Carbs), Round(i.Fat), Optional(i.Fiber), Optional(i.Sugar), Optional(i.Sodium, 0)))
+                .ToList();
+            return items.Count > 0 ? Ok(items) : Problem(title: nothingFound, statusCode: StatusCodes.Status422UnprocessableEntity);
+        }
+
+        // Checks the photo, then scans it (ScanAsync).
+        private async Task<IActionResult> ScanPhotoAsync(IFormFile? image, string userId, Func<byte[], Task<IActionResult>> read)
         {
             if (image is null || image.Length == 0 || !image.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
             {
@@ -77,6 +85,15 @@ namespace Forge.Api.Controllers
                 return ValidationProblem();
             }
 
+            using var buffer = new MemoryStream();
+            await image.CopyToAsync(buffer);
+            var jpeg = buffer.ToArray();
+            return await ScanAsync(userId, () => read(jpeg));
+        }
+
+        // Checks today's caps, runs the scan, and counts it once Claude has answered (that's when it costs).
+        private async Task<IActionResult> ScanAsync(string userId, Func<Task<IActionResult>> read)
+        {
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
             var usage = await _db.ScanUsage.FindAsync(userId, today);
             if ((usage?.Count ?? 0) >= _perUserDaily)
@@ -88,13 +105,10 @@ namespace Forge.Api.Controllers
                 return Problem(title: "Scanning has reached today's limit. Try again tomorrow; search and Quick Add still work.", statusCode: StatusCodes.Status429TooManyRequests);
             }
 
-            using var buffer = new MemoryStream();
-            await image.CopyToAsync(buffer);
-
             IActionResult result;
             try
             {
-                result = await read(buffer.ToArray());
+                result = await read();
             }
             catch (ScanNotConfiguredException)
             {
@@ -111,8 +125,8 @@ namespace Forge.Api.Controllers
             }
             catch (AnthropicBadRequestException e)
             {
-                _log.LogWarning(e, "Claude couldn't take the photo.");
-                return Problem(title: "Couldn't read that photo. Try taking another one.", statusCode: StatusCodes.Status422UnprocessableEntity);
+                _log.LogWarning(e, "Claude couldn't take the photo or description.");
+                return Problem(title: "Couldn't read that. Try again, or add it another way.", statusCode: StatusCodes.Status422UnprocessableEntity);
             }
             catch (Exception e) when (e is AnthropicApiException or AnthropicIOException or TaskCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
             {
@@ -138,7 +152,10 @@ namespace Forge.Api.Controllers
         private static decimal? Optional(decimal? value, int decimals = 1) => value is { } v ? Round(v, decimals) : null;
     }
 
-    /// <summary>A food read from a photo, per one serving: ready to check, edit, and log.</summary>
+    /// <summary>What you said you ate, in words: typed, or spoken and turned into text on the phone.</summary>
+    public record DescribeRequest([Required, MaxLength(1000)] string Text);
+
+    /// <summary>A food read from a photo or a description, per one serving: ready to check, edit, and log.</summary>
     public record ScannedFood(string Name, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
         decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null);
 }
