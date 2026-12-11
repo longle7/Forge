@@ -16,8 +16,8 @@ import {
   type SavedMeal,
 } from '../api'
 import { read, remembered, write } from '../cache'
-import { Card, field, FoodRow, Group, Notice, Page, primaryButton, SearchInput, Segmented, Status } from '../components'
-import { localDate } from '../dates'
+import { Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
+import { localDate, realDay } from '../dates'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { ScanFlow } from '../ScanFlow'
@@ -33,6 +33,7 @@ const TABS: { value: Tab; label: string }[] = [
 ]
 const TAB_KEY = 'forge.foodTab'
 const lastTab = () => TABS.find((t) => t.value === read(TAB_KEY))?.value
+const VERIFIED_KEY = 'forge.foodVerifiedOnly'
 type Choice = FoodChoice & { servings: number; source: FoodEntry['source'] }
 
 /** Add food to a day's meal (/calories/add?date=…&meal=…): search, a recent food, a saved meal, or your own numbers. */
@@ -41,7 +42,7 @@ export default function AddFoodPage() {
   const [params] = useSearchParams()
   const now = useNow(60_000)
   const today = localDate(now)
-  const date = params.get('date') ?? today
+  const date = realDay(params.get('date')) ?? today
   const [meal, setMeal] = useState<Meal>(() => (MEALS.some((m) => m.id === params.get('meal')) ? (params.get('meal') as Meal) : mealAt(now)))
   // Opens on the tab you used last; else on Recent once you've logged food (most meals repeat), else Search.
   const [tab, setTab] = useState<Tab>(() => lastTab() ?? (remembered<FoodEntry[]>('/food-log/recent')?.data.length ? 'recent' : 'search'))
@@ -107,6 +108,11 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
   const [scanError, setScanError] = useState<string>()
+  const [verifiedOnly, setVerifiedOnly] = useState(() => read(VERIFIED_KEY) === 'true')
+  const chooseVerifiedOnly = (on: boolean) => {
+    setVerifiedOnly(on)
+    write(VERIFIED_KEY, on ? 'true' : null)
+  }
   const scanned = useRef<string>(undefined)
   const q = query.trim()
 
@@ -148,6 +154,9 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
     scanned.current = undefined
     onChoose(current.foods[0])
   }, [current, onChoose])
+  // A barcode finds a packaged food, never a verified one, so Verified only doesn't apply to it.
+  const canFilter = !isBarcode(q) && !!current?.foods?.length
+  const shown = canFilter && verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
   return (
     <>
       <div className="flex gap-2">
@@ -175,10 +184,24 @@ function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult)
           {isBarcode(q) ? `No food with barcode ${q} in USDA or Open Food Facts. Search by its name, or Scan a Label.` : `Nothing found for “${q}”. Try other words, or use Quick Add.`}
         </p>
       )}
-      {current?.foods && current.foods.length > 0 && (
+      {canFilter && (
+        <div className="flex min-h-11 items-center justify-between px-1">
+          <span>Verified only</span>
+          <Switch checked={verifiedOnly} onChange={chooseVerifiedOnly} label="Verified only" />
+        </div>
+      )}
+      {canFilter && shown?.length === 0 && (
+        <p className="px-1 text-muted">
+          No USDA-verified foods for “{q}”.{' '}
+          <button onClick={() => chooseVerifiedOnly(false)} className={plainButton}>
+            Show all
+          </button>
+        </p>
+      )}
+      {shown && shown.length > 0 && (
         <Group>
-          {current.foods.map((food, i) => (
-            <FoodRow key={i} name={food.name} detail={`${food.brand ? `${food.brand} · ` : ''}${food.serving}`} calories={food.calories} onClick={() => onChoose(food)} />
+          {shown.map((food, i) => (
+            <FoodRow key={i} name={food.name} verified={food.verified} detail={`${food.brand ? `${food.brand} · ` : ''}${food.serving}`} calories={food.calories} onClick={() => onChoose(food)} />
           ))}
         </Group>
       )}

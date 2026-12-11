@@ -201,6 +201,7 @@ namespace Forge.Api.Services
                 Nutrient("269") is { } sugar ? Math.Round(sugar * perServing, 1) : null,
                 Nutrient("307") is { } sodium ? Math.Round(sodium * perServing) : null,
                 Generic: food.DataType != "Branded",
+                Verified: food.DataType is "Foundation" or "SR Legacy",
                 Grams: size ?? 100,
                 Portions: portions?.Select(p => new FoodPortion(Label(p)!, p.GramWeight!.Value)).ToList());
         }
@@ -248,12 +249,14 @@ namespace Forge.Api.Services
     /// <summary>
     /// A food from search, per one serving: kcal, grams of protein, carbs, fat, fiber, and sugar, and mg of sodium.
     /// Generic: one of USDA's own foods rather than a branded product; it only orders results, so it isn't sent.
+    /// Verified: one of USDA's own measured foods (Foundation or SR Legacy), which the app marks with a check; label data
+    /// typed in by brands or Open Food Facts' contributors isn't.
     /// Grams: grams (or ml) in the serving, when known, so the app can log any amount by weight. Portions: the household
     /// measures a generic food comes in ("1 cup", 240 g), its serving first.
     /// </summary>
     public record FoodResult(string Name, string? Brand, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
         decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null, [property: JsonIgnore] bool Generic = false,
-        decimal? Grams = null, IReadOnlyList<FoodPortion>? Portions = null);
+        bool Verified = false, decimal? Grams = null, IReadOnlyList<FoodPortion>? Portions = null);
 
     /// <summary>A household measure of a food: "1 cup", and how many grams that is.</summary>
     public record FoodPortion(string Label, decimal Grams);

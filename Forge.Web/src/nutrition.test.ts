@@ -168,6 +168,8 @@ it('totals multiply by servings, and remaining is Goal − Food + Exercise', () 
   expect(food.protein).toBeCloseTo(41.3)
   expect(remaining(2150, food.calories, 286)).toBe(2031)
   expect(remaining(2000, 2300, 0)).toBe(-300)
+  // Rounds each part as it's shown, so 1,940 − 386 (385.5 eaten) reads 1,554 left, not 1,555.
+  expect(remaining(1940, 385.5, 0)).toBe(1554)
 })
 
 const profile: Profile = {

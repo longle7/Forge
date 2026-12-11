@@ -178,6 +178,7 @@ export interface FoodResult extends Nutrition, Micros {
   name: string
   brand: string | null
   serving: string
+  verified: boolean // one of USDA's own measured foods
   grams?: number | null
   portions?: FoodPortion[] | null
 }

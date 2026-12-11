@@ -72,11 +72,13 @@ public class FoodsEndpointTests
         Assert.Equal(
             [
                 // The best match first (see FoodRanking). A label serving, tidied. No fiber listed: unknown, not zero.
+                // Branded: not verified.
                 new("Greek Yogurt, Plain", "Fage Usa Dairy Industry", "6 oz (170 g)", 100m, 17.5m, 6.1m, 0.7m, null, 5.4m, 61m, Grams: 170m),
-                // Generic foods, each per its first household portion, with USDA's measuring note left out.
-                new("Chicken, breast, roasted", null, "0.5 breast, bone removed (87 g)", 87m, 0m, 0m, 0m, Grams: 87m),
-                new("Chicken, breast, boneless, skinless, raw", null, "1 serving (114 g)", 137m, 25.6m, 0m, 2.2m, Grams: 114m),
-                new("Chicken breast tenders, breaded, uncooked", null, "3 oz (85 g)", 170m, 0m, 0m, 0m, Grams: 85m),
+                // Generic foods, each per its first household portion, with USDA's measuring note left out. USDA measured
+                // them: verified.
+                new("Chicken, breast, roasted", null, "0.5 breast, bone removed (87 g)", 87m, 0m, 0m, 0m, Verified: true, Grams: 87m),
+                new("Chicken, breast, boneless, skinless, raw", null, "1 serving (114 g)", 137m, 25.6m, 0m, 2.2m, Verified: true, Grams: 114m),
+                new("Chicken breast tenders, breaded, uncooked", null, "3 oz (85 g)", 170m, 0m, 0m, 0m, Verified: true, Grams: 85m),
             ],
             foods!.Select(f => f with { Portions = null })); // a list compares by reference; Search_KeepsEveryPortion checks them
         var search = requests.First().Query;
@@ -162,7 +164,7 @@ public class FoodsEndpointTests
             ],
             foods!.Select(f => f.Name));
         Assert.Equal("0.5 breast, bone removed (87 g)", foods[0].Serving);
-        Assert.Equal(new FoodResult("Chicken breast", "Kirkland", "4 ounces (112 grams)", 110m, 24m, 0m, 1m, 0m, 0m, 75m, Grams: 112m), foods[3]);
+        Assert.Equal(new FoodResult("Chicken breast", "Kirkland", "4 ounces (112 grams)", 110m, 24m, 0m, 1m, 0m, 0m, 75m, Grams: 112m), foods[3]); // OFF: not verified
         var off = Assert.Single(offRequests);
         Assert.Equal("search.openfoodfacts.org", off.RequestUri!.Host);
         Assert.Contains("q=chicken%20breast", off.RequestUri.Query);

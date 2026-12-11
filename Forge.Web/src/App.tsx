@@ -157,7 +157,7 @@ function OfflineBanner() {
 function TabBar() {
   // Read again on every page change (the logger saves or clears the workout before it navigates): a workout left
   // open gets a dot on the Workouts tab.
-  useLocation()
+  const { pathname } = useLocation()
   const inProgress = !!loadDraft()
   return (
     <nav className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-surface/85 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
@@ -167,8 +167,9 @@ function TabBar() {
             key={tab.to}
             to={tab.to}
             end={tab.to === '/'}
+            // Habits opens from Time Out (and links back to it), so it lights that tab.
             className={({ isActive }) =>
-              `flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${isActive ? 'text-coral-ink' : 'text-muted'}`
+              `flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${isActive || (tab.to === '/timeout' && pathname === '/habits') ? 'text-coral-ink' : 'text-muted'}`
             }
           >
             <span className="relative">
