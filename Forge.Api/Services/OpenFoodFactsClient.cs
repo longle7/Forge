@@ -54,7 +54,7 @@ namespace Forge.Api.Services
             {
                 return []; // an empty search would list any products at all
             }
-            var url = $"https://search.openfoodfacts.org/search?q={Uri.EscapeDataString(words)}&page_size=40&fields={Fields},brands";
+            var url = $"https://search.openfoodfacts.org/search?q={Uri.EscapeDataString(words)}&page_size=80&fields={Fields},brands";
             using var response = await _http.GetAsync(url, cancellationToken);
             response.EnsureSuccessStatusCode();
             return (await response.Content.ReadFromJsonAsync<OffSearch>(Json, cancellationToken))?.Hits ?? [];

@@ -242,7 +242,7 @@ export async function shareFiles(files: File[], failure: string): Promise<void> 
 
 /**
  * One exercise's sets in short, warm-ups left out: equal sets in a row as "3×5 @ 185 lb", one weight for different reps
- * as "95 lb × 8, 8, 7", any other set (and cardio) on its own, and 🏆 after a PR. "" when there are no working sets.
+ * as "95 lb × 8, 8, 7", any other set (and cardio) on its own, and "(PR)" after a PR. "" when there are no working sets.
  */
 export function setsText(sets: WorkoutSet[], prs = new Set<WorkoutSet>()): string {
   // Runs of one weight in a row. Cardio has no weight, so each cardio set is a run of its own.
@@ -252,7 +252,7 @@ export function setsText(sets: WorkoutSet[], prs = new Set<WorkoutSet>()): strin
     if (run && !isCardioSet(set) && !isCardioSet(run[0]) && run[0].weight === set.weight) run.push(set)
     else runs.push([set])
   }
-  return runs.map((run) => `${runText(run)}${run.some((s) => prs.has(s)) ? ' 🏆' : ''}`).join(', ')
+  return runs.map((run) => `${runText(run)}${run.some((s) => prs.has(s)) ? ' (PR)' : ''}`).join(', ')
 }
 
 /** Sets of one weight: "3×5 @ 185 lb" or "185 lb × 5, 5, 3" (for bodyweight, "3×10" or "10, 8 reps"). */

@@ -10,7 +10,7 @@ namespace Forge.Api.Controllers
     [Route("foods")]
     public class FoodsController : ControllerBase
     {
-        private const int MaxResults = 40;
+        private const int MaxResults = 80;
 
         private readonly UsdaClient _usda;
         private readonly OpenFoodFactsClient _openFoodFacts;
@@ -21,7 +21,7 @@ namespace Forge.Api.Controllers
             _openFoodFacts = openFoodFacts;
         }
 
-        // GET /foods?q=greek yogurt: up to 40 foods, each per one serving, best match first (see FoodRanking).
+        // GET /foods?q=greek yogurt: up to 80 foods, each per one serving, best match first (see FoodRanking).
         // A barcode (q=00689544083016) finds its food.
         [HttpGet]
         public async Task<ActionResult<IReadOnlyList<FoodResult>>> Search([FromQuery, Required, MinLength(2), MaxLength(100)] string q, CancellationToken cancellationToken)

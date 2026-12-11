@@ -104,7 +104,7 @@ namespace Forge.Api.Services
         {
             var url = "https://api.nal.usda.gov/fdc/v1/foods/search"
                 + $"?api_key={Uri.EscapeDataString(_apiKey)}&query={Uri.EscapeDataString(query)}"
-                + $"&pageSize=40&dataType={dataTypes}&requireAllWords={(allWords ? "true" : "false")}";
+                + $"&pageSize=80&dataType={dataTypes}&requireAllWords={(allWords ? "true" : "false")}";
             using var response = await _http.GetAsync(url, cancellationToken);
             response.EnsureSuccessStatusCode();
             return (await response.Content.ReadFromJsonAsync<UsdaSearch>(cancellationToken))?.Foods ?? [];
