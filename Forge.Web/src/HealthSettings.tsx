@@ -115,7 +115,11 @@ export function ConnectHealthCard() {
     <Card>
       <p className="font-semibold">Connect your Apple Watch</p>
       <p className="mt-1 text-[15px] text-muted">Bring in your Watch workouts with their calories and heart rate. Forge reads from Apple Health and never writes to it.</p>
-      {error && <Notice tone="error">{error}</Notice>}
+      {error && (
+        <div className="mt-3">
+          <Notice tone="error">{error}</Notice>
+        </div>
+      )}
       <div className="mt-3 flex items-center gap-2">
         <button onClick={connect} disabled={busy} className={`flex-1 ${tintedButton}`}>
           {busy ? 'Connecting…' : 'Connect Apple Health'}
