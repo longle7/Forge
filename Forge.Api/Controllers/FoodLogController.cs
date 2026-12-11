@@ -15,7 +15,7 @@ namespace Forge.Api.Controllers
     public class FoodLogController : ControllerBase
     {
         public const int MaxDaysPerRequest = 400;
-        public const int RecentFoods = 30;
+        public const int RecentFoods = 100;
 
         private readonly ForgeDbContext _db;
 

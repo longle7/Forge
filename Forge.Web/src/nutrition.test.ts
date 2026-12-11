@@ -10,6 +10,7 @@ import {
   exerciseCalories,
   goalEta,
   microTotals,
+  nameMatches,
   optionalNumber,
   remaining,
   restingCalories,
@@ -22,6 +23,17 @@ import {
 } from './nutrition'
 
 const him: GoalInputs = { sex: 'male', birthYear: 1994, heightIn: 70, weight: 185.4, activity: 'light', goal: 'lose', pace: 1 }
+
+describe('nameMatches', () => {
+  it('needs every typed word to start a word of the name', () => {
+    expect(nameMatches('Chicken, breast, roasted', 'chick')).toBe(true)
+    expect(nameMatches('Chicken, breast, roasted', 'BREAST chick')).toBe(true)
+    expect(nameMatches('Crème brûlée', 'crème')).toBe(true)
+    expect(nameMatches('Chicken, breast, roasted', 'chicken thigh')).toBe(false)
+    expect(nameMatches('Peanut butter', 'nut')).toBe(false) // inside a word, not its start
+    expect(nameMatches('Peanut butter', ' ')).toBe(false)
+  })
+})
 
 describe('calculateGoals', () => {
   it('works out maintenance, a 500 kcal deficit per pound a week, and macros', () => {

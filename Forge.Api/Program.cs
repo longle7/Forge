@@ -29,9 +29,15 @@ builder.Services.AddDbContext<ForgeDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"),
         sql => sql.EnableRetryOnFailure()));
 
-// Food search: USDA FoodData Central, cached in memory for a day (see UsdaClient). Gives up after 10 seconds.
+// Food search: USDA FoodData Central and Open Food Facts, cached in memory for a day (see UsdaClient and
+// OpenFoodFactsClient). Each gives up after 10 seconds. OFF asks apps to name themselves in the User-Agent.
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<UsdaClient>(client => client.Timeout = TimeSpan.FromSeconds(10));
+builder.Services.AddHttpClient<OpenFoodFactsClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("Forge/1.0");
+});
 
 // Photo scanning: Claude reads nutrition labels and plates (see ClaudeFoodVision; needs Anthropic:ApiKey).
 builder.Services.AddSingleton<IFoodVision, ClaudeFoodVision>();
