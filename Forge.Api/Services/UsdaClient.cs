@@ -18,6 +18,9 @@ namespace Forge.Api.Services
         // The most generic foods one request asks household portions for.
         private const int MaxPortions = 25;
 
+        // How long a search waits for those portions (see PortionsAsync). Settable so tests needn't wait.
+        public static TimeSpan PortionsWait { get; set; } = TimeSpan.FromSeconds(1.5);
+
         private readonly HttpClient _http;
         private readonly IMemoryCache _cache;
         private readonly string _apiKey;
@@ -82,22 +85,24 @@ namespace Forge.Api.Services
             CancellationToken cancellationToken, bool allWords = false)
         {
             // A failed search throws before anything is cached, so the next try asks USDA again.
-            return (await _cache.GetOrCreateAsync<IReadOnlyList<FoodResult>>("usda:" + cacheKey, async entry =>
+            var foods = (await _cache.GetOrCreateAsync<List<UsdaFood>>("usda:" + cacheKey, async entry =>
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1);
-                var foods = (await SearchUsdaAsync(query, dataTypes, allWords, cancellationToken)).Where(keep).ToList();
-                if (foods.Count == 0 && allWords)
+                var found = (await SearchUsdaAsync(query, dataTypes, allWords, cancellationToken)).Where(keep).ToList();
+                if (found.Count == 0 && allWords)
                 {
-                    foods = (await SearchUsdaAsync(query, dataTypes, allWords: false, cancellationToken)).Where(keep).ToList();
+                    found = (await SearchUsdaAsync(query, dataTypes, allWords: false, cancellationToken)).Where(keep).ToList();
                 }
-                var portions = await PortionsAsync(foods, cancellationToken);
-
-                // In USDA's order: FoodsController ranks them with Open Food Facts' results (see FoodRanking).
-                return foods
-                    .Select(food => ToResult(food, food.FdcId is { } id ? portions.GetValueOrDefault(id) : null))
-                    .OfType<FoodResult>()
-                    .ToList();
+                return found;
             }))!;
+            await PortionsAsync(foods);
+
+            // In USDA's order: FoodsController ranks them with Open Food Facts' results (see FoodRanking). A food
+            // whose portions haven't come yet is per 100 g, and has them in a later search (see PortionsAsync).
+            return foods
+                .Select(food => ToResult(food, food.FdcId is { } id ? CachedPortions(id) : null))
+                .OfType<FoodResult>()
+                .ToList();
         }
 
         private async Task<List<UsdaFood>> SearchUsdaAsync(string query, string dataTypes, bool allWords, CancellationToken cancellationToken)
@@ -105,34 +110,48 @@ namespace Forge.Api.Services
             var url = "https://api.nal.usda.gov/fdc/v1/foods/search"
                 + $"?api_key={Uri.EscapeDataString(_apiKey)}&query={Uri.EscapeDataString(query)}"
                 + $"&pageSize=80&dataType={dataTypes}&requireAllWords={(allWords ? "true" : "false")}";
-            using var response = await _http.GetAsync(url, cancellationToken);
+            // Someone is waiting on a search: 10 s, then the controller goes on without USDA.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            using var response = await _http.GetAsync(url, timeout.Token);
             response.EnsureSuccessStatusCode();
-            return (await response.Content.ReadFromJsonAsync<UsdaSearch>(cancellationToken))?.Foods ?? [];
+            return (await response.Content.ReadFromJsonAsync<UsdaSearch>(timeout.Token))?.Foods ?? [];
         }
 
+        private List<UsdaPortion>? CachedPortions(int fdcId) => _cache.Get<List<UsdaPortion>>("usda-portions:" + fdcId);
+
         // Search answers don't carry a generic food's household portions, so one more request asks for them all, each
-        // food's in USDA's order. If it fails, those foods stay per 100 g: the search still works.
-        private async Task<Dictionary<int, List<UsdaPortion>>> PortionsAsync(List<UsdaFood> foods, CancellationToken cancellationToken)
+        // food's in USDA's order, and keeps them a day. USDA can take 10 seconds or more on foods it hasn't been asked
+        // about lately, so a search waits only PortionsWait for them: the request carries on, and a later search has
+        // them. If it fails, those foods stay per 100 g.
+        // ponytail: two searches while one request is still out both ask; share the request if USDA's rate limit bites.
+        private async Task PortionsAsync(List<UsdaFood> foods)
         {
-            var ids = foods.Where(f => f.DataType != "Branded" && f.FdcId is not null).Select(f => f.FdcId!.Value).Distinct().Take(MaxPortions).ToList();
-            if (ids.Count == 0)
+            var ids = foods.Where(f => f.DataType != "Branded" && f.FdcId is not null).Select(f => f.FdcId!.Value)
+                .Distinct().Take(MaxPortions).Where(id => !_cache.TryGetValue("usda-portions:" + id, out _)).ToList();
+            if (ids.Count > 0)
             {
-                return [];
+                await Task.WhenAny(FetchPortionsAsync(ids), Task.Delay(PortionsWait));
             }
+        }
+
+        private async Task FetchPortionsAsync(List<int> ids)
+        {
             try
             {
                 var url = $"https://api.nal.usda.gov/fdc/v1/foods?api_key={Uri.EscapeDataString(_apiKey)}&fdcIds={string.Join(',', ids)}&nutrients=208";
-                using var response = await _http.GetAsync(url, cancellationToken);
+                using var response = await _http.GetAsync(url);
                 response.EnsureSuccessStatusCode();
-                var details = await response.Content.ReadFromJsonAsync<List<UsdaDetails>>(cancellationToken) ?? [];
-                return details
-                    .Select(d => (d.FdcId, Portions: d.FoodPortions?.Where(p => p.GramWeight > 0 && p.Amount > 0 && Label(p) is not null).OrderBy(p => p.SequenceNumber).ToList()))
-                    .Where(d => d.Portions is { Count: > 0 })
-                    .ToDictionary(d => d.FdcId, d => d.Portions!);
+                foreach (var d in await response.Content.ReadFromJsonAsync<List<UsdaDetails>>() ?? [])
+                {
+                    // An empty list too, so a food with none isn't asked about again.
+                    var portions = d.FoodPortions?.Where(p => p.GramWeight > 0 && p.Amount > 0 && Label(p) is not null).OrderBy(p => p.SequenceNumber).ToList();
+                    _cache.Set("usda-portions:" + d.FdcId, portions ?? [], TimeSpan.FromDays(1));
+                }
             }
-            catch (Exception e) when (e is HttpRequestException or JsonException || e is TaskCanceledException && !cancellationToken.IsCancellationRequested)
+            catch (Exception e) when (e is HttpRequestException or JsonException or TaskCanceledException)
             {
-                return [];
+                // Those foods stay per 100 g; a later search asks again.
             }
         }
 
