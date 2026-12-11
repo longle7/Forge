@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Exercise, PlanDay, Workout, WorkoutSet } from './api'
-import { adherence, calorieBars, muscleSets, niceTicks, plannedDays, strengthSeries, streak, topLifts, weekStatuses } from './progress'
+import { adherence, calorieBars, dayLink, muscleSets, niceTicks, plannedDays, strengthSeries, streak, topLifts, weekStatuses } from './progress'
 
 it('niceTicks spans the values with round steps', () => {
   expect(niceTicks(181.6, 186.2)).toEqual([180, 182, 184, 186, 188])
@@ -54,10 +54,16 @@ describe('sticking to the plan', () => {
     expect(statuses.map((week) => week.map((d) => d.status).join(' '))).toEqual(weeks)
   })
 
-  it('weekStatuses gives each training day its first workout', () => {
+  it('weekStatuses gives each training day all its workouts, earliest first', () => {
     const morning = { ...trainedOn('2026-10-08'), id: 'morning', startedAt: new Date(2026, 9, 8, 7).toISOString() }
     const week = weekStatuses(plan, [...workouts, morning], today, 1, '2026-10-08')[0]
-    expect(week.map((d) => d.workoutId)).toEqual([undefined, undefined, undefined, 'morning', undefined, '2026-10-10', undefined])
+    expect(week.map((d) => d.workoutIds)).toEqual([[], [], [], ['morning', '2026-10-08'], [], ['2026-10-10'], []])
+  })
+
+  it('dayLink opens the one workout, or the day in History when there are several', () => {
+    expect(dayLink('2026-10-08', [])).toBeUndefined()
+    expect(dayLink('2026-10-08', ['a'])).toBe('/workouts/history/a')
+    expect(dayLink('2026-10-08', ['a', 'b'])).toBe('/workouts/history?day=2026-10-08')
   })
 })
 

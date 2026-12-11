@@ -6,9 +6,9 @@ import { addDays, DAY_NAMES, localDate, weekday } from '../dates'
 import { emptyDraft, loadDraft, planDraft, repeatDraft, routineDraft, saveDraft, useStartWorkout, type Draft } from '../draft'
 import { Icon } from '../icons'
 import { planFor, workedOut } from '../plan'
-import { DOT_LABELS, weekStatuses } from '../progress'
+import { dayLink, DOT_LABELS, weekStatuses } from '../progress'
 import { failure, useAction, useNow, usePolling } from '../usePolling'
-import { exerciseNames, formatDay, formatTime, groupSets, personalRecords, plural, setsSummary } from '../workouts'
+import { exerciseNames, filterWorkouts, formatDay, formatTime, groupSets, personalRecords, plural, setsSummary } from '../workouts'
 import { DayDot } from './ProgressPage'
 
 /** The Workouts tab: today's workout, this week's plan, your routines, recent history, the exercise list, and your maxes. */
@@ -17,7 +17,9 @@ export default function WorkoutsPage() {
   const workouts = usePolling(getWorkouts, '/workouts')
   const plan = usePolling(getPlan, '/plan')
   const records = personalRecords(workouts.data ?? [])
-  const recent = workouts.data?.slice(0, 3) ?? []
+  // Logged and Apple Watch workouts apart, so a month of Watch walks can't push your lifts out of sight.
+  const logged = filterWorkouts(workouts.data ?? [], 'logged').slice(0, 3)
+  const watch = filterWorkouts(workouts.data ?? [], 'watch').slice(0, 3)
 
   // "All routines" on the Today card (here or on Home) links to #routines. The key changes on every tap, even a second.
   const location = useLocation()
@@ -36,14 +38,26 @@ export default function WorkoutsPage() {
 
       <Routines />
 
-      {workouts.data?.length !== 0 && <SectionTitle title="History" link={workouts.data?.length ? { to: '/workouts/history', label: 'See All' } : undefined} />}
+      {workouts.data?.length !== 0 && <SectionTitle title="Your Workouts" link={logged.length ? { to: '/workouts/history?show=logged', label: 'See All' } : undefined} />}
       <Status loading={workouts.data === undefined && !workouts.error} error={failure(workouts)} rows={2} onRetry={workouts.reload} />
-      {recent.length > 0 && (
+      {logged.length > 0 && (
         <Group>
-          {recent.map((w) => (
+          {logged.map((w) => (
             <WorkoutRow key={w.id} workout={w} prs={records.get(w.id)?.size ?? 0} />
           ))}
         </Group>
+      )}
+      {!!workouts.data?.length && logged.length === 0 && <p className="text-[15px] text-muted">None logged in Forge yet.</p>}
+
+      {watch.length > 0 && (
+        <>
+          <SectionTitle title="From Apple Watch" link={{ to: '/workouts/history?show=watch', label: 'See All' }} />
+          <Group>
+            {watch.map((w) => (
+              <WorkoutRow key={w.id} workout={w} prs={records.get(w.id)?.size ?? 0} />
+            ))}
+          </Group>
+        </>
       )}
 
       <div className="grid grid-cols-2 gap-3">
@@ -65,11 +79,11 @@ export default function WorkoutsPage() {
  * workout, as on Progress's calendar; any other day opens its plan.
  */
 function WeekStrip({ plan, workouts, today }: { plan: PlanDay[]; workouts: Workout[]; today: string }) {
-  const days = weekStatuses(plan, workouts, today, 1)[0].map(({ day, status, workoutId }) => {
+  const days = weekStatuses(plan, workouts, today, 1)[0].map(({ day, status, workoutIds }) => {
     const name = DAY_NAMES[weekday(day)]
     // "Monday (today), Push Day, trained". Before the plan began (or with none yet), a day says only its name.
     const label = [`${name}${day === today ? ' (today)' : ''}`, planFor(plan, day)?.name, status !== 'none' && DOT_LABELS[status]].filter(Boolean).join(', ')
-    return { day, status, initial: name[0], label, to: workoutId ? `/workouts/history/${workoutId}` : `/workouts/plan/${weekday(day)}` }
+    return { day, status, initial: name[0], label, to: dayLink(day, workoutIds) ?? `/workouts/plan/${weekday(day)}` }
   })
   return (
     <div className="grid grid-cols-7 p-2">

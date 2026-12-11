@@ -3,6 +3,7 @@ import type { Workout, WorkoutSet } from './api'
 import {
   bestSet,
   exerciseNames,
+  filterWorkouts,
   formatCardio,
   formatClock,
   formatDuration,
@@ -302,4 +303,14 @@ it('platesPerSide loads the heaviest plates first, and says when it can\'t be ex
   expect(platesPerSide(140)).toEqual({ plates: [45, 2.5], loaded: 140 })
   expect(platesPerSide(137.5)).toEqual({ plates: [45], loaded: 135 })
   expect(platesPerSide(45)).toEqual({ plates: [], loaded: 45 })
+})
+
+it('filterWorkouts splits logged from Apple Watch workouts, and keeps one day', () => {
+  const at = (id: string, day: number, source?: Workout['source']): Workout => ({ id, name: id, startedAt: new Date(2026, 11, day, 9).toISOString(), finishedAt: new Date(2026, 11, day, 10).toISOString(), sets: [], source })
+  const workouts = [at('lift', 8), at('walk', 8, 'health'), at('run', 9, 'health'), at('push', 9, 'forge')]
+  const ids = (list: Workout[]) => list.map((w) => w.id)
+  expect(ids(filterWorkouts(workouts, 'all'))).toEqual(['lift', 'walk', 'run', 'push'])
+  expect(ids(filterWorkouts(workouts, 'logged'))).toEqual(['lift', 'push'])
+  expect(ids(filterWorkouts(workouts, 'watch'))).toEqual(['walk', 'run'])
+  expect(ids(filterWorkouts(workouts, 'all', '2026-12-08'))).toEqual(['lift', 'walk'])
 })

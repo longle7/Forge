@@ -1,4 +1,5 @@
 import type { SetKind, Workout, WorkoutSet } from './api'
+import { workoutDay } from './dates'
 import { fromInput, LOAD_STEP, loadUnit, toDisplay, unitLabel, weightStep, type Unit } from './units'
 
 /**
@@ -339,3 +340,14 @@ export const formatDay = (iso: string) => new Date(iso).toLocaleDateString(undef
 
 /** "6:05 PM" */
 export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/** Which workouts History shows: all, the ones you logged in Forge, or the ones brought in from Apple Health. */
+export type WorkoutFilter = 'all' | 'logged' | 'watch'
+
+/**
+ * Workouts from Apple Health (the Watch or another app) count as `watch`; ones logged in Forge stay `logged`, even
+ * with Watch heart rate added to them. `day` (YYYY-MM-DD, your time zone) keeps just that day's.
+ */
+export function filterWorkouts(workouts: Workout[], show: WorkoutFilter, day?: string): Workout[] {
+  return workouts.filter((w) => (show === 'all' || (w.source === 'health') === (show === 'watch')) && (!day || workoutDay(w) === day))
+}

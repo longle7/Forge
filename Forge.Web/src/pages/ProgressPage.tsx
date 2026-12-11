@@ -10,7 +10,7 @@ import { BadgeIcon, BarRow, Card, Page, plainButton, Segmented, Status } from '.
 import { addDays, dayLabel, localDate, monthStart, parseDate, workoutDay } from '../dates'
 import { Icon } from '../icons'
 import { calorieAdherence, formatKcal, goalEta, plannedTrend, weightTrend } from '../nutrition'
-import { adherence, calorieBars, DOT_LABELS, muscleSets, plannedDays, shortDate, strengthSeries, streak, topLifts, weekStatuses, type Bucket, type DayStatus } from '../progress'
+import { adherence, calorieBars, dayLink, DOT_LABELS, muscleSets, plannedDays, shortDate, strengthSeries, streak, topLifts, weekStatuses, type Bucket, type DayStatus } from '../progress'
 import { RecoveryCard } from '../RecoveryCard'
 import { SleepAndStepsCard } from '../SleepAndStepsCard'
 import { failure, useNow, usePolling } from '../usePolling'
@@ -220,8 +220,8 @@ function TrainingCalendar({ plan, workouts, today }: { plan: PlanDay[]; workouts
           </span>
         ))}
         {/* Days of the months either side stay blank. */}
-        {weeks.flat().map(({ day, status, workoutId }) =>
-          day < month || day > last ? <span key={day} aria-hidden /> : <CalendarDay key={day} day={day} status={status} workoutId={workoutId} today={today} />,
+        {weeks.flat().map(({ day, status, workoutIds }) =>
+          day < month || day > last ? <span key={day} aria-hidden /> : <CalendarDay key={day} day={day} status={status} to={dayLink(day, workoutIds)} today={today} />,
         )}
       </div>
       {plan.length > 0 && <DotLegend />}
@@ -229,8 +229,8 @@ function TrainingCalendar({ plan, workouts, today }: { plan: PlanDay[]; workouts
   )
 }
 
-/** One day of the calendar: the date (today's in bold coral) over its dot. A training day links to its first workout. */
-function CalendarDay({ day, status, workoutId, today }: { day: string; status: DayStatus; workoutId?: string; today: string }) {
+/** One day of the calendar: the date (today's in bold coral) over its dot. A training day links to its workouts (dayLink). */
+function CalendarDay({ day, status, to, today }: { day: string; status: DayStatus; to?: string; today: string }) {
   const label = `${dayLabel(day, today)}: ${DOT_LABELS[status]}`
   const style = 'flex min-h-11 min-w-11 flex-col items-center gap-0.5'
   const content = (
@@ -241,9 +241,9 @@ function CalendarDay({ day, status, workoutId, today }: { day: string; status: D
       <DayDot status={status} />
     </>
   )
-  return workoutId ? (
+  return to ? (
     <span role="cell">
-      <Link to={`/workouts/history/${workoutId}`} aria-label={label} className={`${style} active:opacity-60`}>
+      <Link to={to} aria-label={label} className={`${style} active:opacity-60`}>
         {content}
       </Link>
     </span>

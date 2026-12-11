@@ -49,30 +49,36 @@ export const DOT_LABELS: Record<DayStatus, string> = {
 }
 
 /**
+ * Where tapping a day goes: its workout, or with several (say a Watch walk and a lift) History's list for that day.
+ * Undefined without a workout.
+ */
+export const dayLink = (day: string, workoutIds: string[]): string | undefined =>
+  workoutIds.length > 1 ? `/workouts/history?day=${day}` : workoutIds.length ? `/workouts/history/${workoutIds[0]}` : undefined
+
+/**
  * The `weeks` weeks through the one with `end` (by default the last 4 weeks), Monday first, each day's status: done
  * (trained on a planned day, or on any day before the plan or without one), missed (a planned day that passed without
  * a workout), planned (today or ahead), rest, extra (trained on a rest day), or none (no workout, before the plan or
- * without one). A training day also has the ID of its first workout.
+ * without one). A training day also has the IDs of all its workouts, earliest first (see dayLink).
  */
-export function weekStatuses(plan: PlanDay[], workouts: Workout[], today: string, weeks = 4, end = today): { day: string; status: DayStatus; workoutId?: string }[][] {
+export function weekStatuses(plan: PlanDay[], workouts: Workout[], today: string, weeks = 4, end = today): { day: string; status: DayStatus; workoutIds: string[] }[][] {
   const start = planStart(plan)
-  const firstWorkout = new Map<string, Workout>()
-  for (const workout of workouts) {
+  const byDay = new Map<string, Workout[]>()
+  for (const workout of [...workouts].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))) {
     const day = workoutDay(workout)
-    const earlier = firstWorkout.get(day)
-    if (!earlier || Date.parse(workout.startedAt) < Date.parse(earlier.startedAt)) firstWorkout.set(day, workout)
+    byDay.set(day, [...(byDay.get(day) ?? []), workout])
   }
   const monday = addDays(end, -((weekday(end) + 6) % 7) - 7 * (weeks - 1))
   return Array.from({ length: weeks }, (_, w) =>
     Array.from({ length: 7 }, (_, d) => {
       const day = addDays(monday, w * 7 + d)
-      const workout = firstWorkout.get(day)
+      const workout = byDay.get(day)?.[0]
       const status: DayStatus =
         !start || day < start ? (workout ? 'done' : 'none')
         : planFor(plan, day) ? (workout ? 'done' : day >= today ? 'planned' : 'missed')
         : workout ? 'extra'
         : 'rest'
-      return { day, status, workoutId: workout?.id }
+      return { day, status, workoutIds: byDay.get(day)?.map((w) => w.id) ?? [] }
     }),
   )
 }
