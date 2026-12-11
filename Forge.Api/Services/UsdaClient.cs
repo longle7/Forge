@@ -7,9 +7,10 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Forge.Api.Services
 {
     /// <summary>
-    /// Food search over USDA FoodData Central (https://fdc.nal.usda.gov): generic foods ("chicken breast", per 100 g)
-    /// and branded products (per their label serving). Results are normalized to one serving (a generic food's first
-    /// household portion, like "1 piece (29 g)", else 100 g) and cached for a day.
+    /// Food search over USDA FoodData Central (https://fdc.nal.usda.gov): generic foods ("chicken breast", per 100 g),
+    /// dishes as eaten from its survey foods (FNDDS: "burrito with chicken", "pizza"), and branded products (per their
+    /// label serving). Results are normalized to one serving (a generic food's first household portion, like
+    /// "1 piece (29 g)", else 100 g) and cached for a day.
     /// Usda:ApiKey is a free key from https://fdc.nal.usda.gov/api-key-signup; without one, USDA's shared DEMO_KEY is
     /// used, which is rate-limited (fine for development).
     /// </summary>
@@ -43,7 +44,7 @@ namespace Forge.Api.Services
             {
                 // Every word must match, or "boneless wings" ranks winged bean leaves first; a search that then finds
                 // nothing (a typo, an odd plural) asks again for any word.
-                return FetchAsync(q.ToLowerInvariant(), q, "Foundation,SR%20Legacy,Branded", _ => true, cancellationToken, allWords: true);
+                return FetchAsync(q.ToLowerInvariant(), q, "Foundation,SR%20Legacy,Survey%20%28FNDDS%29,Branded", _ => true, cancellationToken, allWords: true);
             }
 
             // USDA only matches a barcode written exactly as it stored it, which is 12, 13, or 14 digits with leading
@@ -95,7 +96,7 @@ namespace Forge.Api.Services
                 }
                 return found;
             }))!;
-            await PortionsAsync(foods);
+            await PortionsAsync(foods, query);
 
             // In USDA's order: FoodsController ranks them with Open Food Facts' results (see FoodRanking). A food
             // whose portions haven't come yet is per 100 g, and has them in a later search (see PortionsAsync).
@@ -120,15 +121,19 @@ namespace Forge.Api.Services
 
         private List<UsdaPortion>? CachedPortions(int fdcId) => _cache.Get<List<UsdaPortion>>("usda-portions:" + fdcId);
 
-        // Search answers don't carry a generic food's household portions, so one more request asks for them all, each
-        // food's in USDA's order, and keeps them a day. USDA can take 10 seconds or more on foods it hasn't been asked
-        // about lately, so a search waits only PortionsWait for them: the request carries on, and a later search has
-        // them. If it fails, those foods stay per 100 g.
+        // Search answers don't carry a generic food's household portions, so one more request asks for them, each food's
+        // in USDA's order, and keeps them a day. It asks for the generic foods search will show first (see FoodRanking),
+        // so those come with portions even when USDA's own order puts them lower. USDA can take 10 seconds or more on
+        // foods it hasn't been asked about lately, so a search waits only PortionsWait for them: the request carries on,
+        // and a later search has them. If it fails, those foods stay per 100 g.
         // ponytail: two searches while one request is still out both ask; share the request if USDA's rate limit bites.
-        private async Task PortionsAsync(List<UsdaFood> foods)
+        private async Task PortionsAsync(List<UsdaFood> foods, string query)
         {
-            var ids = foods.Where(f => f.DataType != "Branded" && f.FdcId is not null).Select(f => f.FdcId!.Value)
-                .Distinct().Take(MaxPortions).Where(id => !_cache.TryGetValue("usda-portions:" + id, out _)).ToList();
+            var ids = foods.Where(f => f.DataType != "Branded" && f.FdcId is not null)
+                .Select(f => (Id: f.FdcId!.Value, Food: ToResult(f, null)))
+                .Where(f => f.Food is not null)
+                .OrderByDescending(f => FoodRanking.Score(query, f.Food!))
+                .Select(f => f.Id).Distinct().Take(MaxPortions).Where(id => !_cache.TryGetValue("usda-portions:" + id, out _)).ToList();
             if (ids.Count > 0)
             {
                 await Task.WhenAny(FetchPortionsAsync(ids), Task.Delay(PortionsWait));
@@ -145,7 +150,7 @@ namespace Forge.Api.Services
                 foreach (var d in await response.Content.ReadFromJsonAsync<List<UsdaDetails>>() ?? [])
                 {
                     // An empty list too, so a food with none isn't asked about again.
-                    var portions = d.FoodPortions?.Where(p => p.GramWeight > 0 && p.Amount > 0 && Label(p) is not null).OrderBy(p => p.SequenceNumber).ToList();
+                    var portions = d.FoodPortions?.Where(p => p.GramWeight > 0 && Label(p) is not null).OrderBy(p => p.SequenceNumber).ToList();
                     _cache.Set("usda-portions:" + d.FdcId, portions ?? [], TimeSpan.FromDays(1));
                 }
             }
@@ -155,9 +160,24 @@ namespace Forge.Api.Services
             }
         }
 
-        // "1 piece", "3 oz", "0.5 breast, bone removed"; a Foundation food's one portion is its label serving (RACC).
+        // "1 piece", "3 oz", "0.5 breast, bone removed"; a Foundation food's one portion is its label serving (RACC). A
+        // survey food's portion is named whole ("1 burrito", "1 cup"), with a USDA code ("10205") as its modifier, and
+        // its "Quantity not specified" is the amount people usually eat.
         private static string? Label(UsdaPortion p)
         {
+            if (p.Modifier is { Length: > 0 } code && code.All(char.IsAsciiDigit))
+            {
+                return p.PortionDescription?.Trim() switch
+                {
+                    null or "" => null,
+                    "Quantity not specified" => "1 serving",
+                    var whole => YieldNote().Replace(whole, "").Trim(),
+                };
+            }
+            if (p.Amount is not > 0)
+            {
+                return null;
+            }
             var unit = p.MeasureUnit?.Name switch
             {
                 "RACC" => "serving",
@@ -220,7 +240,7 @@ namespace Forge.Api.Services
                 Nutrient("269") is { } sugar ? Math.Round(sugar * perServing, 1) : null,
                 Nutrient("307") is { } sodium ? Math.Round(sodium * perServing) : null,
                 Generic: food.DataType != "Branded",
-                Verified: food.DataType is "Foundation" or "SR Legacy",
+                Verified: food.DataType is "Foundation" or "SR Legacy" or "Survey (FNDDS)",
                 Grams: size ?? 100,
                 Portions: portions?.Select(p => new FoodPortion(Label(p)!, p.GramWeight!.Value)).ToList());
         }
@@ -268,8 +288,8 @@ namespace Forge.Api.Services
     /// <summary>
     /// A food from search, per one serving: kcal, grams of protein, carbs, fat, fiber, and sugar, and mg of sodium.
     /// Generic: one of USDA's own foods rather than a branded product; it only orders results, so it isn't sent.
-    /// Verified: one of USDA's own measured foods (Foundation or SR Legacy), which the app marks with a check; label data
-    /// typed in by brands or Open Food Facts' contributors isn't.
+    /// Verified: one of USDA's own foods (Foundation, SR Legacy, or a survey dish), which the app marks with a check;
+    /// label data typed in by brands or Open Food Facts' contributors isn't.
     /// Grams: grams (or ml) in the serving, when known, so the app can log any amount by weight. Portions: the household
     /// measures a generic food comes in ("1 cup", 240 g), its serving first.
     /// </summary>

@@ -90,7 +90,7 @@ public class FoodsEndpointTests
         Assert.Contains("query=greek%20yogurt", search);
         Assert.Contains("requireAllWords=true", search);
         Assert.Contains("api_key=DEMO_KEY", search); // no key configured
-        Assert.Contains("fdcIds=2646170,171515,171474", Uri.UnescapeDataString(requests.Last().Query));
+        Assert.Contains("fdcIds=171474,2646170,171515", Uri.UnescapeDataString(requests.Last().Query)); // in the order search shows them
         Assert.Equal(2, requests.Count);
 
         await client.GetAsync("/foods?q=Greek%20Yogurt%20"); // same search, other case and spacing
@@ -146,6 +146,38 @@ public class FoodsEndpointTests
         Assert.Equal(85m, tenders.Grams);
         Assert.Equal([new FoodPortion("3 oz", 85m), new FoodPortion("1 piece", 15m)], tenders.Portions!);
         Assert.Null(foods!.Single(f => f.Name == "Greek Yogurt, Plain").Portions); // a label has only its serving
+    }
+
+    // Trimmed from a real survey (FNDDS) food: a dish as eaten, its portions named whole, with a USDA code as modifier
+    // and no amount.
+    private const string UsdaSurveyAnswer = """
+        { "foods": [
+          { "fdcId": 2708321, "description": "Burrito with chicken", "dataType": "Survey (FNDDS)",
+            "foodNutrients": [ { "nutrientNumber": "208", "unitName": "KCAL", "value": 190 },
+                               { "nutrientNumber": "203", "unitName": "G", "value": 10 } ] }
+        ] }
+        """;
+
+    private const string UsdaSurveyPortions = """
+        [ { "fdcId": 2708321, "foodPortions": [
+            { "gramWeight": 219, "modifier": "90000", "portionDescription": "Quantity not specified", "sequenceNumber": 2, "measureUnit": { "name": "undetermined" } },
+            { "gramWeight": 180, "modifier": "10205", "portionDescription": "1 small burrito", "sequenceNumber": 1, "measureUnit": { "name": "undetermined" } } ] } ]
+        """;
+
+    [Fact]
+    public async Task Search_FindsSurveyDishes_WithTheirPortions_Verified()
+    {
+        var requests = new List<Uri>();
+        using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaSurveyAnswer, requests, portions: UsdaSurveyPortions);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=chicken%20burrito");
+
+        var burrito = Assert.Single(foods!);
+        Assert.Equal(new FoodResult("Burrito with chicken", null, "1 small burrito (180 g)", 342m, 18m, 0m, 0m, Verified: true, Grams: 180m),
+            burrito with { Portions = null });
+        Assert.Equal([new FoodPortion("1 small burrito", 180m), new FoodPortion("1 serving", 219m)], burrito.Portions!);
+        Assert.Contains("dataType=Foundation,SR Legacy,Survey (FNDDS),Branded", Uri.UnescapeDataString(requests.First().Query));
     }
 
     [Fact]
@@ -211,6 +243,26 @@ public class FoodsEndpointTests
         Assert.Equal("search.openfoodfacts.org", off.RequestUri!.Host);
         Assert.Contains("q=chicken%20breast", off.RequestUri.Query);
         Assert.Equal("Forge/1.0", off.Headers.UserAgent.ToString()); // OFF asks apps to name themselves
+    }
+
+    [Fact]
+    public async Task Search_ListsOpenFoodFactsProductsSoldInTheUsFirst_AmongEqualMatches()
+    {
+        var offRequests = new List<HttpRequestMessage>();
+        using var factory = FactoryAnswering(HttpStatusCode.OK, """{ "foods": [] }""", offRequests: offRequests, offBody: """
+            { "hits": [
+              { "product_name": "Peanut butter", "brands": ["xx:calve"], "countries_tags": ["en:netherlands"], "nutriments": { "energy-kcal_100g": 600 } },
+              { "product_name": "Peanut butter", "brands": ["xx:jif"], "countries_tags": ["en:canada", "en:united-states"], "nutriments": { "energy-kcal_100g": 590 } },
+              { "product_name": "Peanut butter", "brands": ["xx:skippy"], "countries_tags": ["en:united-states"], "nutriments": { "energy-kcal_100g": 590 } },
+              { "product_name": "Peanut butter", "brands": ["xx:duerrs"], "nutriments": { "energy-kcal_100g": 600 } }
+            ] }
+            """);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=peanut%20butter");
+
+        Assert.Equal(["Jif", "Skippy", "Calve", "Duerrs"], foods!.Select(f => f.Brand)); // otherwise in OFF's order
+        Assert.Contains("countries_tags", offRequests.Single().RequestUri!.Query);
     }
 
     [Theory]
