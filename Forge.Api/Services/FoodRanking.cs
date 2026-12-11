@@ -11,12 +11,14 @@ namespace Forge.Api.Services
     /// - the name is the search exactly, then starts with it (a plural counting as its word);
     /// - the search is the name's whole first part, USDA's way of naming the plain food: "Egg, whole, raw" before
     ///   "Egg substitute, powder", "Bananas, raw" before "Banana peppers, raw";
+    /// - an everyday form before a stand-in or processed one, unless that's what was searched for: "Egg, white, raw"
+    ///   before "Egg, white, dried", "Chicken, ground, raw" before "Chicken, meatless";
     /// - the searched words come sooner in the name: "Yogurt, Greek, plain" before "SMART SOUP, Greek Minestrone";
     /// - fewer words besides those searched for.
     /// </summary>
     public static partial class FoodRanking
     {
-        public static (bool EveryWord, bool Generic, int Match, bool PlainFood, int Sooner, int FewerExtraWords) Score(string query, FoodResult food)
+        public static (bool EveryWord, bool Generic, int Match, bool PlainFood, bool Everyday, int Sooner, int FewerExtraWords) Score(string query, FoodResult food)
         {
             var wanted = Words(query);
             var name = Words(food.Name);
@@ -26,8 +28,13 @@ namespace Forge.Api.Services
                 : 0;
             var plainFood = Same(Words(food.Name.Split(',')[0]), wanted);
             var first = wanted.Count == 0 ? -1 : name.FindIndex(word => word.StartsWith(wanted[0]));
-            return (everyWord, food.Generic, match, plainFood, first < 0 ? int.MinValue : -first, -Math.Max(0, name.Count - wanted.Count));
+            var everyday = !name.Any(word => Unusual.Contains(word) && !wanted.Contains(word));
+            return (everyWord, food.Generic, match, plainFood, everyday, first < 0 ? int.MinValue : -first, -Math.Max(0, name.Count - wanted.Count));
         }
+
+        // ponytail: a fixed list; rank by how often foods are logged (the catalog's Uses) first if it keeps missing.
+        private static readonly HashSet<string> Unusual =
+            ["dried", "dehydrated", "powder", "powdered", "meatless", "imitation", "substitute", "babyfood", "freeze"];
 
         // The same words, a plural counting as its word: "bananas" for "banana".
         private static bool Same(List<string> words, List<string> wanted) =>
