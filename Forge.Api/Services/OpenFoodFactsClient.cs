@@ -104,7 +104,8 @@ namespace Forge.Api.Services
                 Math.Round((Per100("fat") ?? 0) * perServing, 1),
                 Per100("fiber") is { } fiber ? Math.Round(fiber * perServing, 1) : null,
                 Per100("sugars") is { } sugar ? Math.Round(sugar * perServing, 1) : null,
-                Per100("sodium") is { } sodium ? Math.Round(sodium * 1000 * perServing) : null);
+                Per100("sodium") is { } sodium ? Math.Round(sodium * 1000 * perServing) : null,
+                Grams: size ?? 100);
         }
 
         // The first brand tag, readable: "xx:butcher-s-speciality" is "Butcher S Speciality"; "Coke" stays as typed.

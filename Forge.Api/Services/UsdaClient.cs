@@ -110,9 +110,9 @@ namespace Forge.Api.Services
             return (await response.Content.ReadFromJsonAsync<UsdaSearch>(cancellationToken))?.Foods ?? [];
         }
 
-        // Search answers don't carry a generic food's household portions, so one more request asks for them all. If it
-        // fails, those foods stay per 100 g: the search still works.
-        private async Task<Dictionary<int, UsdaPortion>> PortionsAsync(List<UsdaFood> foods, CancellationToken cancellationToken)
+        // Search answers don't carry a generic food's household portions, so one more request asks for them all, each
+        // food's in USDA's order. If it fails, those foods stay per 100 g: the search still works.
+        private async Task<Dictionary<int, List<UsdaPortion>>> PortionsAsync(List<UsdaFood> foods, CancellationToken cancellationToken)
         {
             var ids = foods.Where(f => f.DataType != "Branded" && f.FdcId is not null).Select(f => f.FdcId!.Value).Distinct().Take(MaxPortions).ToList();
             if (ids.Count == 0)
@@ -126,9 +126,9 @@ namespace Forge.Api.Services
                 response.EnsureSuccessStatusCode();
                 var details = await response.Content.ReadFromJsonAsync<List<UsdaDetails>>(cancellationToken) ?? [];
                 return details
-                    .Select(d => (d.FdcId, Portion: d.FoodPortions?.Where(p => p.GramWeight > 0 && p.Amount > 0 && Label(p) is not null).MinBy(p => p.SequenceNumber)))
-                    .Where(d => d.Portion is not null)
-                    .ToDictionary(d => d.FdcId, d => d.Portion!);
+                    .Select(d => (d.FdcId, Portions: d.FoodPortions?.Where(p => p.GramWeight > 0 && p.Amount > 0 && Label(p) is not null).OrderBy(p => p.SequenceNumber).ToList()))
+                    .Where(d => d.Portions is { Count: > 0 })
+                    .ToDictionary(d => d.FdcId, d => d.Portions!);
             }
             catch (Exception e) when (e is HttpRequestException or JsonException || e is TaskCanceledException && !cancellationToken.IsCancellationRequested)
             {
@@ -156,7 +156,7 @@ namespace Forge.Api.Services
         // USDA nutrient numbers: 208 energy (kcal), 957/958 energy by Atwater factors (kcal, Foundation foods often only
         // have these), 203 protein, 205 carbohydrate, 204 fat, 291 fiber, 269 total sugars, 307 sodium (mg). Values are
         // per 100 g (or 100 ml). A nutrient the food doesn't list stays null: unknown, not zero.
-        private static FoodResult? ToResult(UsdaFood food, UsdaPortion? portion)
+        private static FoodResult? ToResult(UsdaFood food, List<UsdaPortion>? portions)
         {
             decimal? Nutrient(params string[] numbers) =>
                 numbers.Select(n => food.FoodNutrients?.FirstOrDefault(x => x.NutrientNumber == n && x.UnitName?.ToUpperInvariant() != "KJ")?.Value)
@@ -168,8 +168,9 @@ namespace Forge.Api.Services
                 return null; // nothing to log without calories
             }
 
-            // Branded products have a label serving (e.g. 170 g, "3/4 cup"), generic foods a household portion (e.g.
-            // "1 piece", 29 g); a food with neither is per 100 g.
+            // Branded products have a label serving (e.g. 170 g, "3/4 cup"), generic foods their first household portion
+            // (e.g. "1 piece", 29 g); a food with neither is per 100 g.
+            var portion = portions?.FirstOrDefault();
             var (size, unit, household) = portion is not null
                 ? (portion.GramWeight, "g", Label(portion))
                 : (food.ServingSize, food.ServingSizeUnit?.ToUpperInvariant() switch
@@ -199,7 +200,9 @@ namespace Forge.Api.Services
                 Nutrient("291") is { } fiber ? Math.Round(fiber * perServing, 1) : null,
                 Nutrient("269") is { } sugar ? Math.Round(sugar * perServing, 1) : null,
                 Nutrient("307") is { } sodium ? Math.Round(sodium * perServing) : null,
-                Generic: food.DataType != "Branded");
+                Generic: food.DataType != "Branded",
+                Grams: size ?? 100,
+                Portions: portions?.Select(p => new FoodPortion(Label(p)!, p.GramWeight!.Value)).ToList());
         }
 
         // A label's serving as typed into USDA ("3 ONZ", "4 PIECES | ABOUT"): "3 oz", "4 pieces".
@@ -245,7 +248,13 @@ namespace Forge.Api.Services
     /// <summary>
     /// A food from search, per one serving: kcal, grams of protein, carbs, fat, fiber, and sugar, and mg of sodium.
     /// Generic: one of USDA's own foods rather than a branded product; it only orders results, so it isn't sent.
+    /// Grams: grams (or ml) in the serving, when known, so the app can log any amount by weight. Portions: the household
+    /// measures a generic food comes in ("1 cup", 240 g), its serving first.
     /// </summary>
     public record FoodResult(string Name, string? Brand, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
-        decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null, [property: JsonIgnore] bool Generic = false);
+        decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null, [property: JsonIgnore] bool Generic = false,
+        decimal? Grams = null, IReadOnlyList<FoodPortion>? Portions = null);
+
+    /// <summary>A household measure of a food: "1 cup", and how many grams that is.</summary>
+    public record FoodPortion(string Label, decimal Grams);
 }
