@@ -49,6 +49,13 @@ export default function HomePage() {
   const left = dayGoal && remaining(dayGoal.goal, eaten, dayGoal.exercise)
   const latestWeighIn = weighIns.data?.at(-1)
   const change = weekChange(weighIns.data)
+  // The Weight tile's one line (the goal is on Progress): the week's change once there's a weigh-in a week back, else the
+  // unit; then the day unless it's today, so an old weigh-in can't pass for today's.
+  const weightLine =
+    latestWeighIn &&
+    [change === undefined ? unitLabel() : `${change > 0 ? '+' : change < 0 ? '−' : '±'}${showWeight(Math.abs(change))} in a week`, latestWeighIn.date !== today && dayLabel(latestWeighIn.date, today)]
+      .filter(Boolean)
+      .join(' · ')
 
   const moveDetail = planName ? `${planName}${done ? ' done' : ' to do'}` : restDay ? 'Rest day' : done ? 'Workout done' : 'No workout yet'
   // The plan sets each week's goal, so the streak waits for it.
@@ -133,14 +140,7 @@ export default function HomePage() {
             <Icon name="plus" className="size-5 text-coral-ink" />
           </div>
           <p className="mt-3 text-[28px] leading-tight font-bold">{latestWeighIn ? formatWeight(toDisplay(latestWeighIn.weight)) : '–'}</p>
-          {/* One line: the week's change once there's a weigh-in a week back, else when you last weighed in. The goal is on Progress. */}
-          <p className="text-[15px] text-muted">
-            {!latestWeighIn
-              ? 'Tap to log'
-              : change !== undefined
-                ? `${change > 0 ? '+' : change < 0 ? '−' : '±'}${showWeight(Math.abs(change))} in a week`
-                : `${unitLabel()} · ${dayLabel(latestWeighIn.date, today)}`}
-          </p>
+          <p className="text-[15px] text-muted">{weightLine || 'Tap to log'}</p>
         </Card>
       </div>
 

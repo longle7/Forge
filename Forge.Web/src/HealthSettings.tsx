@@ -27,7 +27,11 @@ export function HealthSettings() {
   return (
     <Group
       title="Apple Health"
-      footer={connected ? 'To stop, open Health → Sharing → Apps → Forge.' : 'Reads workouts, weigh-ins, sleep, steps, and heart rate. Never writes to Health.'}
+      footer={
+        connected
+          ? 'Forge brings in new workouts and weigh-ins when you open it. To stop Forge reading Health entirely, open the Health app → Sharing → Apps → Forge.'
+          : 'Bring in workouts from your Apple Watch and other apps with their calories and heart rate, and weigh-ins from a smart scale. Forge also reads your resting heart rate, heart rate variability, sleep, and steps to show your recovery and activity; those stay on this iPhone. Forge only reads from Health; it never writes to it.'
+      }
     >
       <div className="space-y-2 p-4">
         {connected ? (

@@ -75,10 +75,14 @@ export default function Welcome() {
           Workouts, food, and habits.
           {!signedIn && ' Sign in so your data follows you.'}
         </p>
-        <p className="text-[13px] text-muted">
-          Calorie numbers are estimates, not medical advice. By continuing, you agree to the{' '}
+        <p className="rounded-2xl bg-amber/15 p-3 text-[15px]">
+          Forge's calorie and nutrition numbers are estimates, not medical advice. Check with a doctor before big changes to
+          how you eat or exercise.
+        </p>
+        <p className="text-[15px] text-muted">
+          By continuing, you agree to the{' '}
           <Link to="/terms" className="text-coral-ink underline">
-            Terms
+            Terms of Use
           </Link>{' '}
           and{' '}
           <Link to="/privacy" className="text-coral-ink underline">
