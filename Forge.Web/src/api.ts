@@ -175,6 +175,7 @@ export interface FoodResult extends Nutrition, Micros {
   name: string
   brand: string | null
   serving: string
+  verified: boolean // one of USDA's own measured foods
 }
 
 /** A day's calories and protein (what Progress charts). */
