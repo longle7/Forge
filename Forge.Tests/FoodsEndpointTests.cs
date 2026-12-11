@@ -126,6 +126,9 @@ public class FoodsEndpointTests
     [InlineData("greek", "Yogurt, Greek, plain, nonfat", "SMART SOUP, Greek Minestrone")] // the searched word sooner
     [InlineData("egg", "Egg, whole, raw, fresh", "Egg substitute, powder")] // the plain food
     [InlineData("banana", "Bananas, raw", "Banana peppers, raw")] // a plural is still the plain food
+    [InlineData("egg", "Egg, white, raw, fresh", "Egg, white, dried")] // an everyday form
+    [InlineData("chicken", "Chicken, ground, raw", "Chicken, meatless")]
+    [InlineData("egg powder", "Egg, whole, dried, powder", "Egg, whole, raw")] // unless that's what was searched for
     public void Ranking_PutsTheLikelierFoodFirst(string query, string better, string worse) =>
         Assert.True(FoodRanking.Score(query, Generic(better)).CompareTo(FoodRanking.Score(query, Generic(worse))) > 0);
 
