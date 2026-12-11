@@ -22,7 +22,7 @@ import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { ScanFlow } from '../ScanFlow'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
-import { MICROS, optionalNumber, servingLabel, totals } from '../nutrition'
+import { MICROS, nameMatches, optionalNumber, servingLabel, totals } from '../nutrition'
 
 type Tab = 'search' | 'recent' | 'meals' | 'quick'
 const TABS: { value: Tab; label: string }[] = [
@@ -68,7 +68,7 @@ export default function AddFoodPage() {
       <ScanFlow date={date} meal={meal} onLogged={() => navigate(back, { replace: true })} />
       <Segmented label="How to add" options={TABS} value={tab} onChange={chooseTab} />
 
-      {tab === 'search' && <FoodSearch onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search' })} />}
+      {tab === 'search' && <FoodSearch onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search' })} onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })} />}
       {tab === 'recent' && <RecentFoods onChoose={(entry) => setChosen({ ...entry, source: entry.source })} />}
       {tab === 'meals' && <SavedMeals onLog={logMeal} />}
       {tab === 'quick' && <QuickAdd onAdd={(food) => log(food, 1, meal, 'manual')} />}
@@ -98,8 +98,12 @@ function mealAt(now: Date): Meal {
 const BarcodeScanner = registerPlugin<{ scan(): Promise<{ code: string }> }>('BarcodeScanner')
 const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
 
-/** Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. */
-function FoodSearch({ onChoose }: { onChoose: (food: FoodResult) => void }) {
+/**
+ * Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. Your recent foods
+ * that match show first, at once: they're what you actually eat.
+ */
+function FoodSearch({ onChoose, onChooseRecent }: { onChoose: (food: FoodResult) => void; onChooseRecent: (entry: FoodEntry) => void }) {
+  const recent = usePolling(getRecentFoods, '/food-log/recent')
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
   const [scanError, setScanError] = useState<string>()
@@ -136,6 +140,8 @@ function FoodSearch({ onChoose }: { onChoose: (food: FoodResult) => void }) {
   }, [q])
 
   const current = found?.query === q ? found : undefined
+  // The 5 you logged last, so the search results stay in sight.
+  const yours = q.length >= 2 ? (recent.data ?? []).filter((entry) => nameMatches(entry.name, q)).slice(0, 5) : []
   // A scanned barcode's food opens by itself, once.
   useEffect(() => {
     if (!scanned.current || current?.query !== scanned.current || current.foods?.length !== 1) return
@@ -155,11 +161,18 @@ function FoodSearch({ onChoose }: { onChoose: (food: FoodResult) => void }) {
         )}
       </div>
       {scanError && <Notice tone="error">{scanError}</Notice>}
+      {yours.length > 0 && (
+        <Group title="Your foods">
+          {yours.map((entry) => (
+            <FoodRow key={entry.id} name={entry.name} detail={servingLabel(entry)} calories={entry.calories * entry.servings} onClick={() => onChooseRecent(entry)} />
+          ))}
+        </Group>
+      )}
       {q.length >= 2 && !current && <Status loading rows={3} />}
       {current?.error && <Notice tone="error">{current.error}</Notice>}
       {current?.foods?.length === 0 && (
         <p className="px-1 text-muted">
-          {isBarcode(q) ? `No food with barcode ${q} in the USDA's database. Search by its name, or Scan a Label.` : `Nothing found for “${q}”. Try other words, or use Quick Add.`}
+          {isBarcode(q) ? `No food with barcode ${q} in USDA or Open Food Facts. Search by its name, or Scan a Label.` : `Nothing found for “${q}”. Try other words, or use Quick Add.`}
         </p>
       )}
       {current?.foods && current.foods.length > 0 && (

@@ -154,6 +154,14 @@ const kcal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
 /** "1,240" */
 export const formatKcal = (calories: number) => kcal.format(Math.round(calories))
 
+/** Whether every word typed starts a word of the name, so "chick br" finds "Chicken breast". */
+export function nameMatches(name: string, query: string): boolean {
+  const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+  const nameWords = words(name)
+  const typed = words(query)
+  return typed.length > 0 && typed.every((t) => nameWords.some((w) => w.startsWith(t)))
+}
+
 /** "1 cup", or "2 × 1 cup" */
 export const servingLabel = (food: { serving: string; servings: number }) => (food.servings === 1 ? food.serving : `${food.servings} × ${food.serving}`)
 

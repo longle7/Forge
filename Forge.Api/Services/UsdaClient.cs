@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -14,7 +15,8 @@ namespace Forge.Api.Services
     /// </summary>
     public partial class UsdaClient
     {
-        private const int MaxResults = 25;
+        // The most generic foods one request asks household portions for.
+        private const int MaxPortions = 25;
 
         private readonly HttpClient _http;
         private readonly IMemoryCache _cache;
@@ -48,7 +50,7 @@ namespace Forge.Api.Services
                 food => food.GtinUpc is { } gtin && codes.Contains(gtin.TrimStart('0').PadLeft(12, '0')), cancellationToken);
         }
 
-        private static bool IsBarcode(string q) => q.Length is >= 8 and <= 14 && q.All(char.IsAsciiDigit);
+        internal static bool IsBarcode(string q) => q.Length is >= 8 and <= 14 && q.All(char.IsAsciiDigit);
 
         // The forms of a barcode USDA might have stored. A UPC-E (8 digits, from a small package like a soda can) is
         // stored as the UPC-A it stands for, so that's added too.
@@ -90,13 +92,10 @@ namespace Forge.Api.Services
                 }
                 var portions = await PortionsAsync(foods, cancellationToken);
 
-                // Generic foods first, so "banana" is the fruit before banana-flavored products; USDA's order otherwise.
+                // In USDA's order: FoodsController ranks them with Open Food Facts' results (see FoodRanking).
                 return foods
-                    .OrderBy(food => food.DataType == "Branded")
                     .Select(food => ToResult(food, food.FdcId is { } id ? portions.GetValueOrDefault(id) : null))
                     .OfType<FoodResult>()
-                    .DistinctBy(f => (f.Name, f.Brand, f.Serving))
-                    .Take(MaxResults)
                     .ToList();
             }))!;
         }
@@ -115,7 +114,7 @@ namespace Forge.Api.Services
         // fails, those foods stay per 100 g: the search still works.
         private async Task<Dictionary<int, UsdaPortion>> PortionsAsync(List<UsdaFood> foods, CancellationToken cancellationToken)
         {
-            var ids = foods.Where(f => f.DataType != "Branded" && f.FdcId is not null).Select(f => f.FdcId!.Value).Distinct().Take(MaxResults).ToList();
+            var ids = foods.Where(f => f.DataType != "Branded" && f.FdcId is not null).Select(f => f.FdcId!.Value).Distinct().Take(MaxPortions).ToList();
             if (ids.Count == 0)
             {
                 return [];
@@ -199,7 +198,8 @@ namespace Forge.Api.Services
                 Math.Round((Nutrient("204") ?? 0) * perServing, 1),
                 Nutrient("291") is { } fiber ? Math.Round(fiber * perServing, 1) : null,
                 Nutrient("269") is { } sugar ? Math.Round(sugar * perServing, 1) : null,
-                Nutrient("307") is { } sodium ? Math.Round(sodium * perServing) : null);
+                Nutrient("307") is { } sodium ? Math.Round(sodium * perServing) : null,
+                Generic: food.DataType != "Branded");
         }
 
         // A label's serving as typed into USDA ("3 ONZ", "4 PIECES | ABOUT"): "3 oz", "4 pieces".
@@ -214,7 +214,7 @@ namespace Forge.Api.Services
         private static partial Regex OunceCode();
 
         // Branded names come in capitals ("GREEK YOGURT"); show them like the rest ("Greek Yogurt").
-        private static string? Tidy(string? text) =>
+        internal static string? Tidy(string? text) =>
             string.IsNullOrWhiteSpace(text) ? null
             : text == text.ToUpperInvariant() ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(text.Trim().ToLowerInvariant())
             : text.Trim();
@@ -242,7 +242,10 @@ namespace Forge.Api.Services
         private record UsdaUnit(string? Name);
     }
 
-    /// <summary>A food from search, per one serving: kcal, grams of protein, carbs, fat, fiber, and sugar, and mg of sodium.</summary>
+    /// <summary>
+    /// A food from search, per one serving: kcal, grams of protein, carbs, fat, fiber, and sugar, and mg of sodium.
+    /// Generic: one of USDA's own foods rather than a branded product; it only orders results, so it isn't sent.
+    /// </summary>
     public record FoodResult(string Name, string? Brand, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
-        decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null);
+        decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null, [property: JsonIgnore] bool Generic = false);
 }

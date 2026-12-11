@@ -8,7 +8,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Forge.Tests;
 
-/// <summary>/foods with USDA faked: how its answers become per-serving foods, and what happens when it's down.</summary>
+/// <summary>
+/// /foods with USDA and Open Food Facts faked: how their answers become per-serving foods in one ranked list, and what
+/// happens when one or both are down.
+/// </summary>
 public class FoodsEndpointTests
 {
     // Trimmed from a real FoodData Central search: a branded food (values per 100 g, with a label serving) and a
@@ -47,10 +50,15 @@ public class FoodsEndpointTests
                 "sequenceNumber": 1, "measureUnit": { "name": "undetermined" } } ] } ]
         """;
 
+    // USDA answers with `body`; Open Food Facts with `offBody`, which by default finds nothing.
     private static WebApplicationFactory<Program> FactoryAnswering(HttpStatusCode status, string body, List<Uri>? requests = null,
-        string portions = UsdaPortions, string? anyWordBody = null) =>
+        string portions = UsdaPortions, string? anyWordBody = null,
+        HttpStatusCode offStatus = HttpStatusCode.OK, string offBody = "{}", List<HttpRequestMessage>? offRequests = null) =>
         TestDb.Factory().WithWebHostBuilder(b => b.ConfigureTestServices(services =>
-            services.AddHttpClient<UsdaClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeUsda(status, body, requests ?? [], portions, anyWordBody))));
+        {
+            services.AddHttpClient<UsdaClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeUsda(status, body, requests ?? [], portions, anyWordBody));
+            services.AddHttpClient<OpenFoodFactsClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeOff(offStatus, offBody, offRequests ?? []));
+        }));
 
     [Fact]
     public async Task Search_NormalizesToOneServing_AndCachesTheAnswer()
@@ -63,12 +71,12 @@ public class FoodsEndpointTests
 
         Assert.Equal(
             [
-                // Generic foods first, each per its first household portion, with USDA's measuring note left out.
+                // The best match first (see FoodRanking). A label serving, tidied. No fiber listed: unknown, not zero.
+                new("Greek Yogurt, Plain", "Fage Usa Dairy Industry", "6 oz (170 g)", 100m, 17.5m, 6.1m, 0.7m, null, 5.4m, 61m),
+                // Generic foods, each per its first household portion, with USDA's measuring note left out.
+                new("Chicken, breast, roasted", null, "0.5 breast, bone removed (87 g)", 87m, 0m, 0m, 0m),
                 new("Chicken, breast, boneless, skinless, raw", null, "1 serving (114 g)", 137m, 25.6m, 0m, 2.2m),
                 new("Chicken breast tenders, breaded, uncooked", null, "3 oz (85 g)", 170m, 0m, 0m, 0m),
-                new("Chicken, breast, roasted", null, "0.5 breast, bone removed (87 g)", 87m, 0m, 0m, 0m),
-                // A label serving, tidied. No fiber listed: unknown, not zero.
-                new("Greek Yogurt, Plain", "Fage Usa Dairy Industry", "6 oz (170 g)", 100m, 17.5m, 6.1m, 0.7m, null, 5.4m, 61m),
             ],
             foods);
         var search = requests.First().Query;
@@ -106,10 +114,72 @@ public class FoodsEndpointTests
         Assert.Equal("100 g", foods!.Single(f => f.Name == "Chicken, breast, boneless, skinless, raw").Serving);
     }
 
+    // Trimmed from a real search.openfoodfacts.org answer: nutriments per 100 g, a serving in grams, and brands as tags.
+    // A copy of a USDA food, one with no name, and one with no calories are dropped.
+    private const string OffAnswer = """
+        { "hits": [
+          { "product_name": "Chicken breast", "brands": ["xx:kirkland"], "serving_size": "4 ounces (112 grams)", "serving_quantity": 112,
+            "nutriments": { "energy-kcal_100g": 98.2, "proteins_100g": 21.4, "carbohydrates_100g": 0, "fat_100g": 0.893,
+                            "fiber_100g": 0, "sugars_100g": 0, "sodium_100g": 0.067 } },
+          { "product_name": "Chicken breast tenders, breaded", "brands": ["xx:tyson"], "nutriments": { "energy-kcal_100g": 250 } },
+          { "product_name": "CHICKEN, BREAST, ROASTED", "nutriments": { "energy-kcal_100g": 150 } },
+          { "product_name": "", "nutriments": { "energy-kcal_100g": 100 } },
+          { "product_name": "Chicken Breast Kiev", "brands": ["xx:Steggles"], "nutriments": {} }
+        ] }
+        """;
+
     [Fact]
-    public async Task Search_WhenUsdaIsDown_Returns503WithAMessage()
+    public async Task Search_MergesUsdaAndOpenFoodFacts_BestNameMatchFirst()
     {
-        using var factory = FactoryAnswering(HttpStatusCode.TooManyRequests, "{}");
+        var offRequests = new List<HttpRequestMessage>();
+        using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaAnswer, offBody: OffAnswer, offRequests: offRequests);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=chicken%20breast");
+
+        // Names with every word first: USDA's generic foods, then branded ones, the whole name before one starting with
+        // it. USDA's generic roasted chicken stands in for OFF's copy of it.
+        Assert.Equal(
+            [
+                "Chicken, breast, roasted", "Chicken, breast, boneless, skinless, raw", "Chicken breast tenders, breaded, uncooked",
+                "Chicken breast", "Chicken breast tenders, breaded",
+                "Greek Yogurt, Plain",
+            ],
+            foods!.Select(f => f.Name));
+        Assert.Equal("0.5 breast, bone removed (87 g)", foods[0].Serving);
+        Assert.Equal(new FoodResult("Chicken breast", "Kirkland", "4 ounces (112 grams)", 110m, 24m, 0m, 1m, 0m, 0m, 75m), foods[3]);
+        var off = Assert.Single(offRequests);
+        Assert.Equal("search.openfoodfacts.org", off.RequestUri!.Host);
+        Assert.Contains("q=chicken%20breast", off.RequestUri.Query);
+        Assert.Equal("Forge/1.0", off.Headers.UserAgent.ToString()); // OFF asks apps to name themselves
+    }
+
+    [Theory]
+    [InlineData("chicken breast", "Chicken, breast, roasted", true)]
+    [InlineData("breast chicken", "Chicken, breast, roasted", true)]
+    [InlineData("chick", "Chicken, breast, roasted", true)] // still typing
+    [InlineData("chic breast", "Chicken, breast, roasted", false)] // only the last word can be half typed
+    [InlineData("chicken breast", "Chicken thigh", false)]
+    public void Ranking_NeedsEveryWordInAnyOrder_TheLastMaybeHalfTyped(string query, string name, bool everyWord) =>
+        Assert.Equal(everyWord, FoodRanking.Score(query, new FoodResult(name, null, "100 g", 0m, 0m, 0m, 0m)).EveryWord);
+
+    [Fact]
+    public async Task Search_WhenUsdaIsDown_StillFindsOpenFoodFactsFoods()
+    {
+        using var factory = FactoryAnswering(HttpStatusCode.TooManyRequests, "{}",
+            offBody: """{ "hits": [ { "product_name": "Oat Bran", "nutriments": { "energy-kcal_100g": 246, "proteins_100g": 17.3 } } ] }""");
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=oat%20bran");
+
+        // No serving on the label: per 100 g. Fiber, sugar, and sodium not listed: unknown.
+        Assert.Equal(new FoodResult("Oat Bran", null, "100 g", 246m, 17.3m, 0m, 0m), Assert.Single(foods!));
+    }
+
+    [Fact]
+    public async Task Search_WhenBothAreDown_Returns503WithAMessage()
+    {
+        using var factory = FactoryAnswering(HttpStatusCode.TooManyRequests, "{}", offStatus: HttpStatusCode.ServiceUnavailable);
         using var client = factory.CreateClient();
 
         var response = await client.GetAsync("/foods?q=oats");
@@ -167,6 +237,23 @@ public class FoodsEndpointTests
         Assert.Contains("049000006346", Uri.UnescapeDataString(requests.Single().Query));
     }
 
+    [Fact]
+    public async Task Search_ByBarcode_FindsWhatUsdaDoesntHaveOnOpenFoodFacts()
+    {
+        var offRequests = new List<HttpRequestMessage>();
+        using var factory = FactoryAnswering(HttpStatusCode.OK, """{ "foods": [] }""", offRequests: offRequests, offBody: """
+            { "code": "0689544083016", "status": 1,
+              "product": { "product_name": "Total 0% Milkfat", "brands_tags": ["fage"], "serving_size": "170.0g", "serving_quantity": 170,
+                           "nutriments": { "energy-kcal_100g": 52.94, "proteins_100g": 10.59, "sugars_100g": 2.35, "sodium_100g": 0.036 } } }
+            """);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=0689544083016");
+
+        Assert.Equal(new FoodResult("Total 0% Milkfat", "Fage", "170 g", 90m, 18m, 0m, 0m, null, 4m, 61m), Assert.Single(foods!));
+        Assert.Equal("/api/v2/product/0689544083016.json", offRequests.Single().RequestUri!.AbsolutePath);
+    }
+
     // Answers a search with `body` (or `anyWordBody` when not every word is required), and the portions request with `portions`.
     private class FakeUsda(HttpStatusCode status, string body, List<Uri> requests, string portions, string? anyWordBody) : HttpMessageHandler
     {
@@ -178,6 +265,16 @@ public class FoodsEndpointTests
                 : anyWordBody is not null && uri.Query.Contains("requireAllWords=false") ? anyWordBody
                 : body;
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") });
+        }
+    }
+
+    // Answers every Open Food Facts request with `body`.
+    private class FakeOff(HttpStatusCode status, string body, List<HttpRequestMessage> requests) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            requests.Add(request);
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
         }
     }
 }
