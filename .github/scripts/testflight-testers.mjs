@@ -46,6 +46,14 @@ const EXTERNAL = {
   READY_FOR_BETA_TESTING: 'external testers have it',
 }
 
+// What to do when internal testers can't install a build (Apple's internalBuildState).
+const INTERNAL = {
+  MISSING_EXPORT_COMPLIANCE: 'Answer the encryption question in App Store Connect -> TestFlight -> the build, or check ITSAppUsesNonExemptEncryption in Info.plist.',
+  IN_EXPORT_COMPLIANCE_REVIEW: 'Apple is reviewing its export compliance documents; it shows up once that clears.',
+  PROCESSING_EXCEPTION: "Apple couldn't finish processing it; upload a new build.",
+  EXPIRED: 'TestFlight builds expire after 90 days; upload a new build.',
+}
+
 /**
  * `api(method, path, body)` calls App Store Connect. Returns the groups the build went to and where external
  * review stands.
@@ -86,8 +94,19 @@ export async function sendToTesters({ api, bundleId, buildNumber, notes, testers
   }
   const sent = groups.map((g) => `${g.attributes.name} (${g.attributes.isInternalGroup ? 'internal' : 'external'})`)
 
+  // Processed isn't installable: internal testers see the build only once Apple puts it in beta testing.
+  const betaDetail = async () => (await api('GET', `/v1/builds/${build.id}/buildBetaDetail`)).data.attributes
+  for (const start = Date.now(); ; await wait(30_000)) {
+    const state = (await betaDetail()).internalBuildState
+    if (state === 'IN_BETA_TESTING' || state === 'READY_FOR_BETA_TESTING') break
+    if (state !== 'PROCESSING' || Date.now() - start > timeoutMs) {
+      throw new Error(`Build ${buildNumber} isn't installable by internal testers: ${state}. ${INTERNAL[state] ?? 'App Store Connect -> TestFlight says why.'}`)
+    }
+    log(`Build ${buildNumber}: internal testing ${state.toLowerCase()}…`)
+  }
+
   if (!groups.some((g) => !g.attributes.isInternalGroup)) return { sent, review: 'not needed (no external testers)' }
-  const externalState = async () => (await api('GET', `/v1/builds/${build.id}/buildBetaDetail`)).data.attributes.externalBuildState
+  const externalState = async () => (await betaDetail()).externalBuildState
   if ((await externalState()) === 'READY_FOR_BETA_SUBMISSION') {
     await api('POST', '/v1/betaAppReviewSubmissions', {
       data: { type: 'betaAppReviewSubmissions', relationships: { build: { data: { type: 'builds', id: build.id } } } },
