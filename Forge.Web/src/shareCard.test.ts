@@ -118,7 +118,7 @@ describe('setsText', () => {
 
   it('marks a PR', () => {
     const pr = set(205, 1)
-    expect(setsText([set(185, 5), pr], new Set([pr]))).toBe('185 lb × 5, 205 lb × 1 🏆')
+    expect(setsText([set(185, 5), pr], new Set([pr]))).toBe('185 lb × 5, 205 lb × 1 (PR)')
   })
 
   it('is empty with only warm-ups', () => {
@@ -141,7 +141,7 @@ describe('workoutText', () => {
       { exerciseId: 36, weight: 0, reps: 0, distance: 3.1, durationSeconds: 1620 },
     ]
     expect(workoutText(workout({ sets }), names, new Set([pr]))).toBe(
-      ['Push Day · Sat, Oct 17 · 1h 5m', 'Bench Press: 3×5 @ 185 lb 🏆', 'Overhead Press: 95 lb × 8, 7', 'Run: 3.1 mi · 27:00 · 8:42 /mi', '4,200 lb · 3.1 mi · 1 PR', '— Forge'].join('\n'),
+      ['Push Day · Sat, Oct 17 · 1h 5m', 'Bench Press: 3×5 @ 185 lb (PR)', 'Overhead Press: 95 lb × 8, 7', 'Run: 3.1 mi · 27:00 · 8:42 /mi', '4,200 lb · 3.1 mi · 1 PR', '— Forge'].join('\n'),
     )
   })
 
