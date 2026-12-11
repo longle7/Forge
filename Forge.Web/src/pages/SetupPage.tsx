@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { getProfile, saveProfile, saveWeighIn, type Activity, type Goal, type Nutrition, type Profile, type Sex } from '../api'
 import { Card, field, Group, Notice, Page, plainButton, primaryButton, Segmented, Status } from '../components'
 import { localDate } from '../dates'
@@ -89,17 +89,7 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
   }
 
   return (
-    <Page
-      title="Your Goals"
-      back={BACK}
-      // First time here (often straight from Welcome): a clear way past it. Home's card brings them back later.
-      action={!existing && (
-        <Link to="/" replace className={plainButton}>
-          Skip for now
-        </Link>
-      )}
-    >
-      <p className="-mt-3 text-muted">A minute of details, and Forge works out your daily calories and macros. You can adjust any number.</p>
+    <Page title="Your Goals" back={BACK}>
       {/* Try Again reloads the whole app: this form reads your profile only as it opens. */}
       {loadError && <Status error={loadError} />}
 
@@ -127,7 +117,7 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
         </div>
       </Group>
 
-      <Group title="Activity outside workouts" footer="Workouts aren't counted here: Forge adds their calories back on the days you train.">
+      <Group title="Activity outside workouts">
         <div role="radiogroup" aria-label="Activity outside workouts" className="divide-y divide-line">
           {(Object.keys(ACTIVITY) as Activity[]).map((id) => (
             <button key={id} role="radio" aria-checked={activity === id} onClick={() => setActivity(id)} className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left active:bg-fill">
@@ -172,7 +162,7 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
         </div>
       </Group>
 
-      <Group title="Rest days" footer="On rest days in your weekly plan, eat a little less, from carbs. Workout days already add back what you burn.">
+      <Group title="Rest days">
         <div className="p-4">
           <Segmented
             label="Calories on rest days"
@@ -188,7 +178,7 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
         </div>
       </Group>
 
-      {goals ? (
+      {goals && (
         <Card>
           <p className="text-[13px] font-semibold tracking-wide text-muted uppercase">Your daily goal</p>
           {custom ? (
@@ -214,11 +204,9 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
             {custom ? 'Use the calculated numbers' : 'Adjust the numbers'}
           </button>
         </Card>
-      ) : (
-        <p className="px-1 text-muted">Fill in your details to see your daily goal.</p>
       )}
 
-      <Group title="Fiber, sugar, and sodium" footer="Optional: fiber at least, sugar and sodium at most. Leave one empty to not track it.">
+      <Group title="Fiber, sugar, and sodium">
         <div className="space-y-2 p-4">
           <div className="grid grid-cols-3 items-end gap-2">
             {MICRO_RANGES.map((r) => (

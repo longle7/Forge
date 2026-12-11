@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { isCancel, isSignedIn, onSignInChange, signIn } from './api'
 import { read, write } from './cache'
 import { Notice, primaryButton } from './components'
-import { offerSetup } from './firstRun'
 import { EFFECTIVE_DATE, LEGAL_PAGES } from './legal'
 
 // Which version of the terms this device agreed to. A new EFFECTIVE_DATE (legal.ts) asks again.
@@ -17,14 +16,13 @@ const accepted = () => read(ACCEPTED_KEY) === EFFECTIVE_DATE // storage blocked:
  * holds up far better than terms that are only linked somewhere.
  *
  * On the iPhone it's also where you Sign in with Apple (one tap agrees and signs in), and it comes back if you sign out.
- * Someone new goes on from here to set their goals (once; Skip for now goes Home).
+ * Agreeing leaves you where you are: on first launch that's Home, where the Welcome card offers to set your goals.
  *
  * A native modal <dialog>: it traps focus and hides the app behind it from screen readers. Escape doesn't dismiss it
  * (agreeing is the way in). It steps aside on the legal pages themselves, so people can read them first.
  */
 export default function Welcome() {
   const { pathname } = useLocation()
-  const navigate = useNavigate()
   const [agreed, setAgreed] = useState(accepted)
   const signedIn = useSyncExternalStore(onSignInChange, isSignedIn)
   const [signingIn, setSigningIn] = useState(false)
@@ -44,7 +42,6 @@ export default function Welcome() {
   const agree = () => {
     write(ACCEPTED_KEY, EFFECTIVE_DATE) // if it can't be stored, it still counts for this visit
     setAgreed(true)
-    void offerSetup().then((offer) => offer && navigate('/setup'))
   }
 
   const agreeAndSignIn = async () => {
@@ -75,17 +72,13 @@ export default function Welcome() {
           </h2>
         </div>
         <p>
-          Your workouts, food, and habits in one place, with goals that keep you going. No ads.
-          {!signedIn && ' Sign in with Apple so your data comes with you to a new phone.'}
+          Workouts, food, and habits.
+          {!signedIn && ' Sign in so your data follows you.'}
         </p>
-        <p className="rounded-2xl bg-amber/15 p-3 text-[15px]">
-          Forge's calorie and nutrition numbers are estimates, not medical advice. Check with a doctor before big changes to
-          how you eat or exercise.
-        </p>
-        <p className="text-[15px] text-muted">
-          By continuing, you agree to the{' '}
+        <p className="text-[13px] text-muted">
+          Calorie numbers are estimates, not medical advice. By continuing, you agree to the{' '}
           <Link to="/terms" className="text-coral-ink underline">
-            Terms of Use
+            Terms
           </Link>{' '}
           and{' '}
           <Link to="/privacy" className="text-coral-ink underline">

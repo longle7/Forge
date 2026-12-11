@@ -59,7 +59,7 @@ export default function SettingsPage() {
       {healthSupported() && <HealthSettings />}
 
       {isNative && (
-        <Group title="Account" footer="Signed in with Apple. Your data is saved to your account, so it's here on a new phone, or if you delete and reinstall Forge.">
+        <Group title="Account" footer="Signed in with Apple. Your data follows you to a new phone.">
           <div className="p-4">
             <button onClick={signOut} className={`w-full ${tintedButton}`}>
               Sign Out
@@ -72,7 +72,7 @@ export default function SettingsPage() {
 
       {message && <Notice>{message}</Notice>}
 
-      <Group title="Your data" footer="Removes your account and your workouts, food, weigh-ins, habits, plan, and goals from our server right away, and clears what Forge kept on this device.">
+      <Group title="Your data" footer="Deletes your account and all your data, here and on our server.">
         <div className="p-4">
           <button onClick={deleteEverything} disabled={deleting} className={dangerButton}>
             {deleting ? 'Deleting…' : isNative ? 'Delete Account' : 'Delete My Data'}
@@ -101,7 +101,7 @@ function UnitSetting() {
     saveUnit(next)
   }
   return (
-    <Group title="Units" footer="For lifting and body weights. Kept on this device.">
+    <Group title="Units">
       <div className="p-4">
         <Segmented
           label="Weight unit"

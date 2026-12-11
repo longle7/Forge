@@ -39,7 +39,6 @@ export default function MaxesPage() {
 
   return (
     <Page title="Maxes" back={BACK}>
-      <p className="-mt-3 text-muted">Estimated 1-rep maxes from your last {CURRENT_DAYS} days of sets and the maxes you tested.</p>
       <Status loading={!loaded && !workouts.error && !maxes.error} error={failure(workouts) ?? failure(maxes)} rows={3} onRetry={retry} />
 
       {loaded && (
@@ -67,14 +66,14 @@ export default function MaxesPage() {
 
       {loaded && lifts.length === 0 && (
         <div>
-          <p className="text-muted">No maxes yet. Log a workout with weights, or pick an exercise and add a max you tested.</p>
+          <p className="text-muted">No maxes yet</p>
           <Link to="/workouts/exercises" className={`-ml-1 ${plainButton}`}>
             Choose an Exercise
           </Link>
         </div>
       )}
       {lifts.length > 0 && (
-        <Group title="All lifts" footer="Tap a lift for its rep maxes, a percentage chart, and the maxes you tested.">
+        <Group title="All lifts">
           {lifts.map((id) => {
             const current = estimatedMax(all, tested, id, since)
             const ever = estimatedMax(all, tested, id)!

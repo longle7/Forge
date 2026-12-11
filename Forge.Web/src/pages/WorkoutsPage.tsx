@@ -30,15 +30,14 @@ export default function WorkoutsPage() {
       <TodayWorkoutCard />
 
       <SectionTitle title="This Week" />
-      <Group footer="Your plan repeats every week. Tap a day to plan it.">
+      <Group>
         <WeekStrip plan={plan.data ?? []} workouts={workouts.data ?? []} today={today} />
       </Group>
 
       <Routines />
 
-      <SectionTitle title="History" link={workouts.data?.length ? { to: '/workouts/history', label: 'See All' } : undefined} />
+      {workouts.data?.length !== 0 && <SectionTitle title="History" link={workouts.data?.length ? { to: '/workouts/history', label: 'See All' } : undefined} />}
       <Status loading={workouts.data === undefined && !workouts.error} error={failure(workouts)} rows={2} onRetry={workouts.reload} />
-      {workouts.data?.length === 0 && <p className="px-1 text-muted">Finished workouts show up here.</p>}
       {recent.length > 0 && (
         <Group>
           {recent.map((w) => (
@@ -95,7 +94,6 @@ function Routines() {
     <section id="routines" className="scroll-mt-4 space-y-4">
       <SectionTitle title="Routines" link={{ to: '/workouts/routines/new', label: 'New Routine' }} />
       <Status loading={routines.data === undefined && !routines.error} error={failure(routines)} rows={1} />
-      {routines.data?.length === 0 && <p className="px-1 text-muted">Build one with New Routine, or save a finished workout as one (on its page), to start it in one tap.</p>}
       {!!routines.data?.length && (
         <Group>
           {routines.data.map((routine) => (
@@ -225,7 +223,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
         <p className="mt-0.5 flex items-center gap-2 text-[22px] font-bold">
           {planned.name} <Icon name="check" className="size-6 text-green-ink" />
         </p>
-        <p className="text-[15px] text-muted">Done for today. Nice work.</p>
+        <p className="text-[15px] text-muted">Done for today.</p>
         <button onClick={() => start(emptyDraft())} className={`mt-3 -ml-1 ${plainButton}`}>
           Start another workout
         </button>
@@ -254,13 +252,10 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
     const nextPlan = planFor(plan.data, next)
     return (
       <Card>
-        {eyebrow('Today')}
-        <p className="mt-0.5 flex items-center gap-2 text-[22px] font-bold">
+        <p className="flex items-center gap-2 text-[22px] font-bold">
           Rest day <Icon name="moon" className="size-5 text-muted" />
         </p>
-        <p className="text-[15px] text-muted">
-          Recovery is part of the plan.{nextPlan && ` Next up: ${nextPlan.name}, ${DAY_NAMES[weekday(next)]}.`}
-        </p>
+        {nextPlan && <p className="text-[15px] text-muted">Next: {nextPlan.name}, {DAY_NAMES[weekday(next)]}</p>}
         {routineButtons}
         <div className="mt-3 -ml-1 flex flex-wrap gap-x-5">
           <button onClick={() => start(emptyDraft())} className={plainButton}>
@@ -274,10 +269,8 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
 
   return (
     <Card>
-      {eyebrow('Today')}
-      <p className="mt-0.5 text-[22px] font-bold">Ready when you are</p>
       {/* quiet: another card on the page has the main action (Home's Get Started), so this one steps back. */}
-      <button onClick={() => start(emptyDraft())} className={`mt-4 ${quiet ? `w-full ${tintedButton}` : primaryButton}`}>
+      <button onClick={() => start(emptyDraft())} className={quiet ? `w-full ${tintedButton}` : primaryButton}>
         <Icon name="play" className="size-5 fill-current" />
         Start Workout
       </button>

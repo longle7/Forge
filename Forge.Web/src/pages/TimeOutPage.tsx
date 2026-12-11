@@ -3,13 +3,14 @@ import { Link } from 'react-router'
 import { foodLogPath, getFoodLog, getHabits, getPlan, getProfile, getWeighIns, getWorkouts, isNative, saveProfile, type Profile } from '../api'
 import { Card, Group, Notice, Page, primaryButton, Status, Stepper, Switch } from '../components'
 import { localDate } from '../dates'
+import { HabitsCard } from '../HabitsCard'
 import { Icon } from '../icons'
 import { isUnlocked, todaySoFar, unlockGoals } from '../timeout'
 import { failure, useNow, usePolling } from '../usePolling'
 
 /**
- * The Time Out tab: the goals that unlock your chosen apps each day, and where today stands. Blocking itself needs
- * Apple's Screen Time, which only an iPhone app can use; the goals and status work now.
+ * The Time Out tab: today's habits to check off, the goals that unlock your chosen apps each day, and where today
+ * stands. Blocking itself needs Apple's Screen Time, which only an iPhone app can use; the goals and status work now.
  */
 export default function TimeOutPage() {
   const today = localDate(useNow(60_000))
@@ -26,9 +27,10 @@ export default function TimeOutPage() {
   if (profile.data === null) {
     return (
       <Page title="Time Out">
+        {/* Habits don't need goals, so they're here before setup too. */}
+        <HabitsCard />
         <Card>
-          <p className="font-semibold">Time Out works with your goals</p>
-          <p className="text-[15px] text-muted">Set up your goals first, then choose what earns your scroll time each day.</p>
+          <p className="font-semibold">Earn screen time with your goals.</p>
           <Link to="/setup" className={`mt-3 ${primaryButton}`}>
             Set Your Goals
           </Link>
@@ -63,19 +65,20 @@ export default function TimeOutPage() {
 
   return (
     <Page title="Time Out">
-      <Card>
-        <div className="flex items-center gap-4">
-          <span className={`grid size-14 shrink-0 place-items-center rounded-full ${unlocked ? 'bg-green/15 text-green-ink' : 'bg-coral/12 text-coral-ink'}`}>
-            <Icon name={unlocked ? 'unlock' : 'lock'} className="size-7" />
-          </span>
-          <div>
-            <p className="text-[22px] font-bold">{unlocked ? 'Unlocked' : 'Locked'}</p>
-            <p className="text-[15px] text-muted">
-              {goals.length === 0 ? 'Choose goals below to earn your scroll time.' : unlocked ? "Today's goals are done. Enjoy your scroll time." : 'Your chosen apps open once these are done.'}
-            </p>
+      {/* First, since checking off habits can be what unlocks your apps. */}
+      <HabitsCard />
+      {/* With no unlock goals chosen, nothing is locked or unlocked: only the goals to choose. */}
+      {goals.length > 0 && (
+        <Card>
+          <div className="flex items-center gap-4">
+            <span className={`grid size-14 shrink-0 place-items-center rounded-full ${unlocked ? 'bg-green/15 text-green-ink' : 'bg-coral/12 text-coral-ink'}`}>
+              <Icon name={unlocked ? 'unlock' : 'lock'} className="size-7" />
+            </span>
+            <div>
+              <p className="text-[22px] font-bold">{unlocked ? 'Unlocked' : 'Locked'}</p>
+              <p className="text-[15px] text-muted">{unlocked ? 'Enjoy your scroll time.' : 'Your apps open once these are done.'}</p>
+            </div>
           </div>
-        </div>
-        {goals.length > 0 && (
           <ul className="mt-4 space-y-2">
             {goals.map((goal) => (
               <li key={goal.id} className="flex items-center gap-3">
@@ -87,10 +90,10 @@ export default function TimeOutPage() {
               </li>
             ))}
           </ul>
-        )}
-      </Card>
+        </Card>
+      )}
 
-      <Group title="Unlock goals" footer="Each day, your chosen apps stay locked until these are done. A run or other cardio counts as a workout, and so does a rest day in your plan.">
+      <Group title="Unlock goals">
         <div className="flex min-h-11 items-center gap-3 px-4 py-2.5">
           <span className="flex-1">Finish today's workout</span>
           <Switch checked={rules.unlockAfterWorkout} onChange={(on) => change({ unlockAfterWorkout: on })} label="Finish today's workout" />
@@ -120,7 +123,7 @@ export default function TimeOutPage() {
       {!isNative && (
         <Group
           title="Apps to lock"
-          footer="Locking apps uses Apple's Screen Time, which only iPhone apps can use. In the Forge iPhone app you'll choose apps like Instagram here, and they'll stay locked until your goals are met."
+          footer="Locking apps needs Apple's Screen Time, so it's in the iPhone app."
         >
           <div className="flex min-h-11 items-center gap-3 px-4 py-2.5 text-muted">
             <span className="grid size-8 place-items-center rounded-lg bg-fill">

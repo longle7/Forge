@@ -1,16 +1,17 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { foodDaysPath, getExercises, getFoodDays, getHabits, getPlan, getProfile, getWeighIns, getWorkouts, isNative, type DayTotals, type Exercise, type Habit, type PlanDay, type Profile, type WeighIn, type Workout } from '../api'
+import { foodDaysPath, getExercises, getFoodDays, getHabits, getPlan, getProfile, getWeighIns, getWorkouts, type DayTotals, type Exercise, type Habit, type PlanDay, type Profile, type WeighIn, type Workout } from '../api'
 import { achievementStats, BADGES, badgesNewestFirst, nextUp, progressShare, progressText } from '../achievements'
 import { BodyMap } from '../BodyMap'
 import { completion, habitStreak } from '../habits'
 import { BarChart, ChartTable, LineChart, Sparkline } from '../charts'
 import { RING } from '../colors'
-import { BadgeIcon, BarRow, Card, Page, plainButton, primaryButton, Segmented, Status } from '../components'
+import { BadgeIcon, BarRow, Card, Page, plainButton, Segmented, Status } from '../components'
 import { addDays, dayLabel, localDate, monthStart, parseDate, workoutDay } from '../dates'
 import { Icon } from '../icons'
 import { calorieAdherence, formatKcal, goalEta, plannedTrend, weightTrend } from '../nutrition'
 import { adherence, calorieBars, DOT_LABELS, muscleSets, plannedDays, shortDate, strengthSeries, streak, topLifts, weekStatuses, type Bucket, type DayStatus } from '../progress'
+import { RecoveryCard } from '../RecoveryCard'
 import { SleepAndStepsCard } from '../SleepAndStepsCard'
 import { failure, useNow, usePolling } from '../usePolling'
 import { WeighInSheet } from '../WeighInSheet'
@@ -46,18 +47,19 @@ export default function ProgressPage() {
       {/* One range for every chart below, so their numbers always agree. */}
       <Segmented label="Time range" options={RANGES} value={days} onChange={setDays} />
       <Status loading={workouts.data === undefined && !workouts.error} error={failure(workouts)} rows={3} onRetry={workouts.reload} />
-      {/* Before the first workout most cards below wait for one: say so once, with the way to start. */}
+      {/* Cards below show up once they have something to show; until the first workout most of them wait for one. */}
       {workouts.data?.length === 0 && (
-        <Card>
-          <p className="font-semibold">Your progress starts here</p>
-          <p className="text-[15px] text-muted">Finish a workout and your strength, muscles, and records show up below.</p>
-          <Link to="/workouts" className={`mt-3 ${primaryButton}`}>
-            Start a Workout
+        <Card className="flex items-center justify-between gap-3">
+          <p className="font-semibold">No workouts yet</p>
+          <Link to="/workouts" className={plainButton}>
+            Start Workout
           </Link>
         </Card>
       )}
 
       <WeightCard weighIns={weighIns.data ?? []} from={from} profile={profile.data ?? undefined} today={today} period={period} onSaved={weighIns.reload} />
+      {/* Today's reading, beside the sleep and steps it sums up. */}
+      <RecoveryCard />
       <SleepAndStepsCard from={from} today={today} period={period} bucket={range.bucket} />
       <PlanCard plan={plan.data ?? []} workouts={workouts.data ?? []} from={from} today={today} period={period} />
       <TrainingCalendar plan={plan.data ?? []} workouts={workouts.data ?? []} today={today} />
@@ -68,14 +70,6 @@ export default function ProgressPage() {
       <RecordsCard workouts={workouts.data ?? []} from={from} names={names} period={period} />
       {/* The plan sets the weekly streak goal, so badges wait for it. */}
       {plan.data && <AchievementsCard workouts={workouts.data ?? []} plan={plan.data} />}
-
-      {/* Points the website to the iPhone app; inside the app it would point at itself. */}
-      {!isNative && (
-        <Card>
-          <CardTitle icon="hourglass" title="Screen time" />
-          <p className="mt-1 text-[15px] text-muted">With the Forge iPhone app, this shows how much time Time Out saved you each week.</p>
-        </Card>
-      )}
     </Page>
   )
 }
@@ -138,7 +132,7 @@ function WeightCard({ weighIns: all, from, profile, today, period, onSaved }: { 
           <ChartTable caption="Weigh-ins" rows={[...weighIns].reverse().map((w) => [shortDate(w.date), showWeight(w.weight)])} />
         </>
       ) : (
-        <p className="mt-1 text-[15px] text-muted">{last ? `${showWeight(last.weight)} on ${shortDate(last.date)}. ` : ''}Weigh in a few times to see your trend.</p>
+        last && <p className="mt-1 text-[15px] text-muted">{showWeight(last.weight)} on {shortDate(last.date)}</p>
       )}
       {profile?.goalWeight && <GoalStat weighIns={all} profile={profile} goal={profile.goalWeight} today={today} />}
       <button onClick={() => setWeighing(true)} className={`-ml-1 ${plainButton}`}>
@@ -176,17 +170,7 @@ export function DayDot({ status }: { status: DayStatus }) {
 }
 
 function PlanCard({ plan, workouts, from, today, period }: { plan: PlanDay[]; workouts: Workout[]; from: string; today: string; period: string }) {
-  if (plan.length === 0) {
-    return (
-      <Card>
-        <CardTitle icon="calendar" title="Sticking to the plan" />
-        <p className="mt-1 text-[15px] text-muted">Plan your week in Workouts, and this shows how often you stick to it.</p>
-        <Link to="/workouts" className={`-ml-1 ${plainButton}`}>
-          Plan Your Week
-        </Link>
-      </Card>
-    )
-  }
+  if (plan.length === 0) return null
   const days = plannedDays(plan, workouts, from, today)
   const share = adherence(days)
   return (
@@ -210,6 +194,7 @@ function PlanCard({ plan, workouts, from, today, period }: { plan: PlanDay[]; wo
  */
 function TrainingCalendar({ plan, workouts, today }: { plan: PlanDay[]; workouts: Workout[]; today: string }) {
   const [month, setMonth] = useState(() => monthStart(today))
+  if (plan.length === 0 && workouts.length === 0) return null
   const last = addDays(monthStart(month, 1), -1)
   // A month touches at most 6 weeks: take the 6 through its last day, less any that end before it begins.
   const weeks = weekStatuses(plan, workouts, today, 6, last).filter((week) => week[6].day >= month)
@@ -332,37 +317,32 @@ function CaloriesCard({ days, profile, plan, from, today, period, bucket }: {
   const hit = profile && calorieAdherence(days, profile, plan, today)
   const average = (key: 'calories' | 'protein') => logged.reduce((sum, d) => sum + d[key], 0) / (logged.length || 1)
   const bars = calorieBars(days, from, today, bucket)
+  if (logged.length === 0) return null
   return (
     <Card>
       <CardTitle icon="food" title="Calories" detail={bucket === 'day' ? 'per day' : `average per day, by ${bucket}`} />
-      {logged.length ? (
-        <>
-          <div className="mt-2 grid grid-cols-2 gap-3">
-            <Stat label="Average a day" value={`${formatKcal(average('calories'))} kcal`} detail={goal ? `goal ${formatKcal(goal)}` : undefined} />
-            <Stat label="Protein a day" value={`${Math.round(average('protein'))} g`} detail={`${logged.length} days logged`} />
-            {hit && hit.logged > 0 && (
-              <>
-                <Stat label="On target" value={`${hit.onTarget} of ${plural(hit.logged, 'day')}`} detail={hit.streak > 1 ? `${hit.streak} in a row` : 'within 10% of your goal'} />
-                <Stat label="Protein goal hit" value={`${hit.protein} of ${plural(hit.logged, 'day')}`} detail={`${profile!.proteinGoal} g or close`} />
-              </>
-            )}
-          </div>
-          <BarChart bars={bars} bucket={bucket} goal={goal} label={`Calories over the last ${period}`} color={RING.eat} format={(v) => formatKcal(v)} />
-          <ChartTable caption="Calories" rows={[...bars].reverse().filter((b) => b.value !== undefined).map((b) => [shortDate(b.start, bucket), `${formatKcal(b.value!)} kcal`])} />
-        </>
-      ) : (
-        <p className="mt-1 text-[15px] text-muted">Log food in Calories to see your trends here.</p>
-      )}
+      <div className="mt-2 grid grid-cols-2 gap-3">
+        <Stat label="Average a day" value={`${formatKcal(average('calories'))} kcal`} detail={goal ? `goal ${formatKcal(goal)}` : undefined} />
+        <Stat label="Protein a day" value={`${Math.round(average('protein'))} g`} detail={`${logged.length} days logged`} />
+        {hit && hit.logged > 0 && (
+          <>
+            <Stat label="On target" value={`${hit.onTarget} of ${plural(hit.logged, 'day')}`} detail={hit.streak > 1 ? `${hit.streak} in a row` : 'within 10% of your goal'} />
+            <Stat label="Protein goal hit" value={`${hit.protein} of ${plural(hit.logged, 'day')}`} detail={`${profile!.proteinGoal} g or close`} />
+          </>
+        )}
+      </div>
+      <BarChart bars={bars} bucket={bucket} goal={goal} label={`Calories over the last ${period}`} color={RING.eat} format={(v) => formatKcal(v)} />
+      <ChartTable caption="Calories" rows={[...bars].reverse().filter((b) => b.value !== undefined).map((b) => [shortDate(b.start, bucket), `${formatKcal(b.value!)} kcal`])} />
     </Card>
   )
 }
 
 function StrengthCard({ workouts, from, names, period }: { workouts: Workout[]; from: string; names: Map<number, string>; period: string }) {
   const lifts = topLifts(workouts.filter((w) => workoutDay(w) >= from))
+  if (lifts.length === 0) return null
   return (
     <Card>
       <CardTitle icon="dumbbell" title="Strength" detail="estimated 1-rep max" />
-      {lifts.length === 0 && <p className="mt-1 text-[15px] text-muted">Log workouts with weights to see your strength trends.</p>}
       <ul className="mt-2 divide-y divide-line">
         {lifts.map((id) => {
           const series = strengthSeries(workouts, id, from)
@@ -392,22 +372,17 @@ function MusclesCard({ workouts, exercises, from, today, period }: { workouts: W
   const groups = muscleSets(workouts, exercises, from, today)
   // The bars run to 20 sets a week, the top of the guide, unless a group goes past it.
   const scale = Math.max(20, ...groups.map((g) => g.weeklySets))
+  if (!groups.some((g) => g.weeklySets > 0)) return null
   return (
     <Card>
       <CardTitle icon="person" title="Muscles" detail={`working sets a week, ${period}`} />
-      {groups.some((g) => g.weeklySets > 0) ? (
-        <>
-          <BodyMap groups={groups} />
-          <ul className="mt-4 space-y-2 text-[15px]">
-            {groups.map(({ group, weeklySets }) => (
-              <BarRow key={group} label={<span className="font-semibold">{group}</span>} share={weeklySets / scale} color={RING.move} value={String(weeklySets)} />
-            ))}
-          </ul>
-          <ChartTable caption={`Working sets a week, ${period}`} rows={groups.map(({ group, weeklySets }) => [group, `${plural(weeklySets, 'set')} a week`])} />
-        </>
-      ) : (
-        <p className="mt-1 text-[15px] text-muted">Log strength workouts to see the sets each muscle group gets.</p>
-      )}
+      <BodyMap groups={groups} />
+      <ul className="mt-4 space-y-2 text-[15px]">
+        {groups.map(({ group, weeklySets }) => (
+          <BarRow key={group} label={<span className="font-semibold">{group}</span>} share={weeklySets / scale} color={RING.move} value={String(weeklySets)} />
+        ))}
+      </ul>
+      <ChartTable caption={`Working sets a week, ${period}`} rows={groups.map(({ group, weeklySets }) => [group, `${plural(weeklySets, 'set')} a week`])} />
     </Card>
   )
 }
@@ -417,11 +392,11 @@ function RecordsCard({ workouts, from, names, period }: { workouts: Workout[]; f
   const prs = workouts
     .filter((w) => workoutDay(w) >= from)
     .flatMap((w) => [...(records.get(w.id) ?? [])].map((set) => ({ workout: w, set })))
+  if (prs.length === 0) return null
   return (
     <Card>
       <CardTitle icon="trophy" title="Personal records" />
       <Stat label={`PRs, ${period}`} value={String(prs.length)} />
-      {prs.length === 0 && <p className="text-[15px] text-muted">Beat your best set on any lift and it shows up here.</p>}
       <ul className="mt-1">
         {prs.slice(0, 5).map(({ workout, set }, i) => (
           <li key={i}>
@@ -443,21 +418,18 @@ function AchievementsCard({ workouts, plan }: { workouts: Workout[]; plan: PlanD
   const earned = badgesNewestFirst(workouts, plan)
   const stats = achievementStats(workouts, plan)
   const next = nextUp(stats)
+  if (earned.length === 0) return null
   return (
     <Card>
       <CardTitle icon="medal" title="Achievements" detail={`${earned.length} of ${BADGES.length} earned`} />
-      {earned.length > 0 ? (
-        <ul className="mt-3 grid grid-cols-3 gap-x-2 gap-y-3">
-          {earned.map((badge) => (
-            <li key={badge.id} className="flex flex-col items-center gap-1.5 text-center text-[13px] leading-tight font-medium">
-              <BadgeIcon icon={badge.icon} />
-              {badge.title}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-1 text-[15px] text-muted">Finish a workout to earn your first badge.</p>
-      )}
+      <ul className="mt-3 grid grid-cols-3 gap-x-2 gap-y-3">
+        {earned.map((badge) => (
+          <li key={badge.id} className="flex flex-col items-center gap-1.5 text-center text-[13px] leading-tight font-medium">
+            <BadgeIcon icon={badge.icon} />
+            {badge.title}
+          </li>
+        ))}
+      </ul>
       {next.length > 0 && (
         <>
           <h3 className="mt-4 text-[13px] font-semibold text-muted uppercase">Next up</h3>

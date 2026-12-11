@@ -46,10 +46,10 @@ export default function HabitsPage() {
   }
 
   return (
-    <Page title="Habits" back={{ to: '/', label: 'Home' }}>
+    <Page title="Habits" back={{ to: '/timeout', label: 'Time Out' }}>
       <Status loading={habits.data === undefined && !habits.error} error={failure(habits)} rows={3} onRetry={habits.reload} />
-      {habits.data?.length === 0 && <p className="text-muted">No habits yet. Add one, like Water or Stretch, and check it off on Home each day.</p>}
-      {active.length > 0 && <Group footer="Streaks count the days each habit is scheduled. Last 4 weeks shown.">{active.map(row)}</Group>}
+      {habits.data?.length === 0 && <p className="text-muted">No habits yet</p>}
+      {active.length > 0 && <Group>{active.map(row)}</Group>}
       <button onClick={() => setEditing({ id: randomId(), habit: { name: '', emoji: '', dailyTarget: 1, days: EVERY_DAY, archived: false }, isNew: true })} className={`w-full ${tintedButton}`}>
         <Icon name="plus" className="size-5" />
         New Habit

@@ -37,7 +37,7 @@ export function EquipmentSettings() {
           })}
         </div>
       </Group>
-      <Group footer="Adding an exercise shows only the lifts you can do with these until you turn off Only my equipment, and swaps stick to them. Kept on this device.">
+      <Group>
         {FULL_GYM.map((item) => (
           <div key={item} className="flex min-h-11 items-center gap-3 px-4 py-2.5">
             <span className="flex-1">
