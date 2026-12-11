@@ -44,9 +44,12 @@ export function SetMenu({ label, name, kind, pr, cardio, onKind, onDelete }: {
   )
 }
 
-export type ExerciseAction = 'up' | 'down' | 'replace' | 'superset' | 'leave' | 'remove'
+export type ExerciseAction = 'up' | 'down' | 'replace' | 'superset' | 'leave' | 'share' | 'remove'
 
-/** The ⋯ button on an exercise: move it, replace it, put it in a superset with the next one or take it out, or remove it. */
+/**
+ * The ⋯ button on an exercise: move it, replace it, put it in a superset with the next one or take it out, share the sets
+ * checked off so far, or remove it.
+ */
 export function ExerciseMenu({ name, canMoveUp, canMoveDown, canSupersetWithNext, inSuperset, onChoose }: {
   name: string
   canMoveUp: boolean
@@ -68,6 +71,7 @@ export function ExerciseMenu({ name, canMoveUp, canMoveDown, canSupersetWithNext
         <option value="replace">Replace</option>
         {canSupersetWithNext && <option value="superset">Superset with next</option>}
         {inSuperset && <option value="leave">Leave superset</option>}
+        <option value="share">Share sets</option>
         <option value="remove">Remove</option>
       </select>
     </label>

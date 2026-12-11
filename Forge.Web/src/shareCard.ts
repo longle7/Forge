@@ -1,8 +1,11 @@
 import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
-import type { HeartRatePoint, Workout } from './api'
-import { formatDay, formatDuration, formatMiles, formatTime, isCardioSet, isWarmup, plural, showWeight, volume, workoutLength } from './workouts'
+import type { HeartRatePoint, TestedMax, Workout, WorkoutSet } from './api'
+import { workoutDay } from './dates'
+import { estimatedMax } from './maxes'
+import { shortDate } from './progress'
+import { bestSet, formatDay, formatDuration, formatMiles, formatSet, formatTime, groupSets, isCardioSet, isWarmup, plural, showWeight, volume, workoutLength, workoutTotals } from './workouts'
 
 // A finished workout as an image to post or send: 1080 × 1350 (4:5, the tallest a photo shows in Instagram's feed),
 // drawn on a canvas in the app's light Sunrise colors (index.css) whatever mode the phone is in.
@@ -233,4 +236,72 @@ export async function shareFiles(files: File[], failure: string): Promise<void> 
   } catch (error) {
     if ((error as Error).message !== 'Share canceled') throw new Error(failure)
   }
+}
+
+// The same workout, or one lift, as text: for a message, a note, or a coach.
+
+/**
+ * One exercise's sets in short, warm-ups left out: equal sets in a row as "3×5 @ 185 lb", one weight for different reps
+ * as "95 lb × 8, 8, 7", any other set (and cardio) on its own, and 🏆 after a PR. "" when there are no working sets.
+ */
+export function setsText(sets: WorkoutSet[], prs = new Set<WorkoutSet>()): string {
+  // Runs of one weight in a row. Cardio has no weight, so each cardio set is a run of its own.
+  const runs: WorkoutSet[][] = []
+  for (const set of sets.filter((s) => !isWarmup(s))) {
+    const run = runs.at(-1)
+    if (run && !isCardioSet(set) && !isCardioSet(run[0]) && run[0].weight === set.weight) run.push(set)
+    else runs.push([set])
+  }
+  return runs.map((run) => `${runText(run)}${run.some((s) => prs.has(s)) ? ' 🏆' : ''}`).join(', ')
+}
+
+/** Sets of one weight: "3×5 @ 185 lb" or "185 lb × 5, 5, 3" (for bodyweight, "3×10" or "10, 8 reps"). */
+function runText(run: WorkoutSet[]): string {
+  if (run.length === 1) return formatSet(run[0])
+  const { weight, reps } = run[0]
+  if (run.every((s) => s.reps === reps)) return weight > 0 ? `${run.length}×${reps} @ ${showWeight(weight)}` : `${run.length}×${reps}`
+  const allReps = run.map((s) => s.reps).join(', ')
+  return weight > 0 ? `${showWeight(weight)} × ${allReps}` : `${allReps} reps`
+}
+
+/** A finished workout: its name, day, and length, a line for each exercise (setsText), its totals and PRs, and Forge's name. */
+export function workoutText(workout: Workout, names: Map<number, string>, prs: Set<WorkoutSet>): string {
+  const exercises = groupSets(workout.sets).flatMap((group) => {
+    const sets = setsText(group.sets, prs)
+    return sets ? `${names.get(group.exerciseId) ?? 'Exercise'}: ${sets}` : []
+  })
+  const totals = [workoutTotals(workout), prs.size > 0 && plural(prs.size, 'PR')].filter(Boolean).join(' · ')
+  return [`${workout.name} · ${formatDay(workout.startedAt)} · ${formatDuration(workoutLength(workout))}`, ...exercises, totals, '— Forge'].filter(Boolean).join('\n')
+}
+
+/** One lift: its last 5 sessions, oldest first ("Dec 11: 3×5 @ 185 lb"), then your best set and estimated 1-rep max. */
+export function liftText(workouts: Workout[], exerciseId: number, name: string, tested: TestedMax[]): string {
+  // `workouts` are newest first, as the API returns them. A session of only warm-ups has nothing to show.
+  const sessions = workouts.flatMap((w) => {
+    const sets = setsText(w.sets.filter((s) => s.exerciseId === exerciseId))
+    return sets ? `${shortDate(workoutDay(w))}: ${sets}` : []
+  })
+  const best = bestSet(workouts, exerciseId)
+  const max = estimatedMax(workouts, tested, exerciseId)
+  const records = [best && `Best ${formatSet(best.set)}`, max && `Est. 1RM ${showWeight(max.value, true)}`].filter(Boolean).join(' · ')
+  return [name, ...sessions.slice(0, 5).reverse(), records, '— Forge'].filter(Boolean).join('\n')
+}
+
+/**
+ * Text to the share sheet: the iPhone's, or the browser's where it has one; anywhere else it's copied, and this returns
+ * true so the page can say so. Closing the share sheet without sharing isn't an error, as in shareFiles.
+ */
+export async function shareText(text: string): Promise<boolean> {
+  try {
+    if (Capacitor.isNativePlatform()) await Share.share({ text })
+    else if (typeof navigator.share === 'function') await navigator.share({ text }) // missing in Firefox and older browsers
+    else {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch (error) {
+    const { name, message } = error as Error
+    if (message !== 'Share canceled' && name !== 'AbortError') throw new Error("Couldn't share this. Please try again.")
+  }
+  return false
 }
