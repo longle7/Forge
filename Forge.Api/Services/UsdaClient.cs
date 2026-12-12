@@ -292,10 +292,11 @@ namespace Forge.Api.Services
     /// label data typed in by brands or Open Food Facts' contributors isn't.
     /// Grams: grams (or ml) in the serving, when known, so the app can log any amount by weight. Portions: the household
     /// measures a generic food comes in ("1 cup", 240 g), its serving first.
+    /// Source: where the numbers came from, when the app has to say so: "fatsecret" for FatSecret's foods.
     /// </summary>
     public record FoodResult(string Name, string? Brand, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
         decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null, [property: JsonIgnore] bool Generic = false,
-        bool Verified = false, decimal? Grams = null, IReadOnlyList<FoodPortion>? Portions = null);
+        bool Verified = false, decimal? Grams = null, IReadOnlyList<FoodPortion>? Portions = null, bool Ai = false, string? Source = null);
 
     /// <summary>A household measure of a food: "1 cup", and how many grams that is.</summary>
     public record FoodPortion(string Label, decimal Grams);

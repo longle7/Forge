@@ -11,8 +11,8 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Forge.Api.Controllers
 {
     /// <summary>
-    /// Food search for logging: USDA FoodData Central and Open Food Facts together (see UsdaClient, OpenFoodFactsClient),
-    /// and Forge's own catalog of the foods people logged from them (see CatalogFood).
+    /// Food search for logging: USDA FoodData Central, Open Food Facts, and FatSecret together (see UsdaClient,
+    /// OpenFoodFactsClient, FatSecretClient), and Forge's own catalog of the foods people logged from them (see CatalogFood).
     /// </summary>
     [ApiController]
     [Route("foods")]
@@ -25,13 +25,15 @@ namespace Forge.Api.Controllers
 
         private readonly UsdaClient _usda;
         private readonly OpenFoodFactsClient _openFoodFacts;
+        private readonly FatSecretClient _fatSecret;
         private readonly ForgeDbContext _db;
         private readonly IMemoryCache _cache;
 
-        public FoodsController(UsdaClient usda, OpenFoodFactsClient openFoodFacts, ForgeDbContext db, IMemoryCache cache)
+        public FoodsController(UsdaClient usda, OpenFoodFactsClient openFoodFacts, FatSecretClient fatSecret, ForgeDbContext db, IMemoryCache cache)
         {
             _usda = usda;
             _openFoodFacts = openFoodFacts;
+            _fatSecret = fatSecret;
             _db = db;
             _cache = cache;
         }
@@ -48,10 +50,12 @@ namespace Forge.Api.Controllers
                 return Ok(Served([ToResult(known)], barcode));
             }
 
-            // Both at once; one that's down, slow, or rate-limited leaves the other's foods, and the catalog's.
+            // All at once; one that's down, slow, or rate-limited leaves the others' foods, and the catalog's. FatSecret,
+            // when switched off or for a barcode, counts as down.
             var searches = Task.WhenAll(
                 UnlessDown(_usda.SearchAsync(q, cancellationToken), cancellationToken),
-                UnlessDown(_openFoodFacts.SearchAsync(q, cancellationToken), cancellationToken));
+                UnlessDown(_openFoodFacts.SearchAsync(q, cancellationToken), cancellationToken),
+                _fatSecret.On && barcode is null ? UnlessDown(_fatSecret.SearchAsync(q, cancellationToken), cancellationToken) : Task.FromResult<IReadOnlyList<FoodResult>?>(null));
             var catalog = barcode is null ? await CatalogAsync(q, cancellationToken) : [];
             var answers = await searches;
             if (answers.All(foods => foods is null) && catalog.Count == 0)
@@ -149,7 +153,8 @@ namespace Forge.Api.Controllers
         // ponytail: in this server's memory: fine for one instance; share it (e.g. Redis) if the API scales out.
         private List<FoodResult> Served(List<FoodResult> foods, string? barcode)
         {
-            foreach (var food in foods)
+            // FatSecret's terms let apps store only a food's id, so its foods are never remembered, and Used saves none.
+            foreach (var food in foods.Where(f => f.Source != "fatsecret"))
             {
                 _cache.Set(ServedKey(CatalogKey(food.Name, food.Brand)), new ServedFood(food, barcode), TimeSpan.FromDays(1));
             }
