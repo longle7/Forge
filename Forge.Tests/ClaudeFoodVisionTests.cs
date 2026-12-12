@@ -50,6 +50,7 @@ public class ClaudeFoodVisionTests
         var output = request.GetProperty("output_config");
         Assert.Equal("low", output.GetProperty("effort").GetString());
         Assert.Equal("json_schema", output.GetProperty("format").GetProperty("type").GetString());
+        Assert.False(request.TryGetProperty("tools", out _)); // no web search for a label
         Assert.False(output.GetProperty("format").GetProperty("schema").GetProperty("additionalProperties").GetBoolean());
         Assert.Contains("sodium", output.GetProperty("format").GetProperty("schema").GetProperty("required").EnumerateArray().Select(r => r.GetString()));
         var image = request.GetProperty("messages")[0].GetProperty("content")[0];
@@ -86,39 +87,56 @@ public class ClaudeFoodVisionTests
         Assert.Contains("items", request.GetProperty("output_config").GetProperty("format").GetProperty("schema").GetProperty("required").EnumerateArray().Select(r => r.GetString()));
     }
 
-    private const string BigMac = """{"foods":[{"name":"Big Mac","brand":"McDonald's","serving":"1 sandwich (219 g)","grams":219,"calories":590,"protein":25,"carbs":46,"fat":34,"fiber":3,"sugar":9,"sodium":1050,"source":"mcdonalds.com"}]}""";
+    // AI search's answer: a report_foods call with the foods.
+    private static readonly object Report = new
+    {
+        type = "tool_use",
+        id = "toolu_1",
+        name = "report_foods",
+        input = JsonDocument.Parse("""{"foods":[{"name":"Big Mac","brand":"McDonald's","serving":"1 sandwich (219 g)","grams":219,"calories":590,"protein":25,"carbs":46,"fat":34,"fiber":3,"sugar":9,"sodium":1050,"source":"mcdonalds.com"}]}""").RootElement,
+    };
+
+    private static readonly object Search = new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "big mac nutrition" } };
 
     [Fact]
-    public async Task SearchFoods_SendsTheQueryWithWebSearchAndTheSchema_AndReadsTheFoods()
+    public async Task SearchFoods_OffersWebSearchAndReportFoods_AndReadsTheReport()
     {
-        var api = new FakeAnthropic(Answer("end_turn",
-            new { type = "text", text = "I'll look up McDonald's nutrition." }, // before the search: not the answer
-            new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "big mac nutrition" } },
+        var api = new FakeAnthropic(Answer("tool_use",
+            new { type = "text", text = "I'll look up McDonald's nutrition." },
+            Search,
             new { type = "web_search_tool_result", tool_use_id = "srvtoolu_1", content = Array.Empty<object>() },
-            new { type = "text", text = BigMac }));
+            Report));
         var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
 
         var reading = await vision.SearchFoodsAsync("big mac", CancellationToken.None);
 
         Assert.Equal(new SearchedFood("Big Mac", "McDonald's", "1 sandwich (219 g)", 219, 590, 25, 46, 34, 3, 9, 1050, "mcdonalds.com"), Assert.Single(reading.Foods));
         var request = JsonDocument.Parse(api.Body!).RootElement;
-        var tool = Assert.Single(request.GetProperty("tools").EnumerateArray());
-        Assert.Equal("web_search_20260318", tool.GetProperty("type").GetString());
-        Assert.Equal(3, tool.GetProperty("max_uses").GetInt32());
+        var tools = request.GetProperty("tools");
+        Assert.Equal(2, tools.GetArrayLength());
+        Assert.Equal("web_search_20260318", tools[0].GetProperty("type").GetString());
+        Assert.Equal(3, tools[0].GetProperty("max_uses").GetInt32());
+        Assert.Equal("report_foods", tools[1].GetProperty("name").GetString());
+        Assert.True(tools[1].GetProperty("strict").GetBoolean());
+        var schema = tools[1].GetProperty("input_schema");
+        Assert.Equal("object", schema.GetProperty("type").GetString());
+        Assert.False(schema.GetProperty("additionalProperties").GetBoolean());
+        Assert.Contains("source", schema.GetProperty("properties").GetProperty("foods").GetProperty("items").GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal("auto", request.GetProperty("tool_choice").GetProperty("type").GetString());
         Assert.Equal("default", request.GetProperty("fallbacks").GetString());
         Assert.Contains("server-side-fallback-2026-07-01", api.Betas);
         var output = request.GetProperty("output_config");
         Assert.Equal("low", output.GetProperty("effort").GetString());
-        Assert.Contains("source", output.GetProperty("format").GetProperty("schema").GetProperty("properties").GetProperty("foods")
-            .GetProperty("items").GetProperty("required").EnumerateArray().Select(r => r.GetString()));
-        Assert.Equal("big mac", request.GetProperty("messages")[0].GetProperty("content")[0].GetProperty("text").GetString());
+        Assert.False(output.TryGetProperty("format", out _)); // the answer comes as report_foods' input instead
+        var content = request.GetProperty("messages")[0].GetProperty("content");
+        Assert.Equal("big mac", content[0].GetProperty("text").GetString());
+        Assert.Contains("report_foods", content[1].GetProperty("text").GetString());
     }
 
     [Fact]
     public async Task SearchFoods_WhenTheApiPausesTheTurn_SendsItBackUnchangedToCarryOn()
     {
-        var paused = Answer("pause_turn", new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "big mac nutrition" } });
-        var api = new FakeAnthropic(paused, Answer(BigMac));
+        var api = new FakeAnthropic(Answer("pause_turn", Search), Answer("tool_use", Report));
         var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
 
         var reading = await vision.SearchFoodsAsync("big mac", CancellationToken.None);
@@ -135,12 +153,22 @@ public class ClaudeFoodVisionTests
     [Fact]
     public async Task SearchFoods_StillPausedAfterTwoResumes_IsUnreadable()
     {
-        var paused = Answer("pause_turn", new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "big mac" } });
-        var api = new FakeAnthropic(paused, paused, paused, Answer(BigMac));
+        var paused = Answer("pause_turn", Search);
+        var api = new FakeAnthropic(paused, paused, paused, Answer("tool_use", Report));
         var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
 
         await Assert.ThrowsAsync<ScanUnreadableException>(() => vision.SearchFoodsAsync("big mac", CancellationToken.None));
         Assert.Equal(3, api.Bodies.Count); // the first try and two resumes
+    }
+
+    [Fact]
+    public async Task SearchFoods_WithoutAReportFoodsCall_OrCutOff_IsUnreadable()
+    {
+        var words = new ClaudeFoodVision(Config(), new HttpClient(new FakeAnthropic(Answer("end_turn", new { type = "text", text = """{"foods":[]}""" }))));
+        var cutOff = new ClaudeFoodVision(Config(), new HttpClient(new FakeAnthropic(Answer("max_tokens", Report))));
+
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => words.SearchFoodsAsync("big mac", CancellationToken.None));
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => cutOff.SearchFoodsAsync("big mac", CancellationToken.None));
     }
 
     [Fact]

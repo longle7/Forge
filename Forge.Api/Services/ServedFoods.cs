@@ -15,12 +15,22 @@ namespace Forge.Api.Services
         {
             foreach (var food in foods)
             {
-                cache.Set(Key(FoodsController.CatalogKey(food.Name, food.Brand)), new ServedFood(food, barcode), TimeSpan.FromDays(1));
+                var key = Key(FoodsController.CatalogKey(food.Name, food.Brand, food.Ai));
+                if (food.Source == "fatsecret")
+                {
+                    // FatSecret's terms let apps store only a food's id, so its foods are never remembered, and Used saves
+                    // none: not even another source's copy an earlier search remembered under the same name.
+                    cache.Remove(key);
+                }
+                else
+                {
+                    cache.Set(key, new ServedFood(food, barcode), TimeSpan.FromDays(1));
+                }
             }
             return foods;
         }
 
-        /// <summary>The food with this catalog key that a search showed in the last day, if one did.</summary>
+        /// <summary>The food with this catalog key (see FoodsController.CatalogKey) that a search showed in the last day, if one did.</summary>
         public ServedFood? Find(string catalogKey) => cache.Get<ServedFood>(Key(catalogKey));
 
         private static string Key(string catalogKey) => "served:" + catalogKey;

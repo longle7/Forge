@@ -142,6 +142,20 @@ public class ScanEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Search_CutsWordyAnswers_ToWhatAFoodLogEntryHolds()
+    {
+        _vision.Search = new FoodSearchReading([new(new string('n', 250), new string('b', 150), new string('s', 150), 100, 100, 1, 1, 1, null, null, null, new string('w', 150))]);
+        using var alice = _factory.ClientFor("alice");
+
+        var food = Assert.Single((await (await alice.PostAsJsonAsync("/scan/search", new { query = "something wordy" })).Content.ReadFromJsonAsync<List<FoodResult>>())!);
+
+        Assert.Equal((200, 100, 100, 100), (food.Name.Length, food.Serving.Length, food.Brand!.Length, food.Source!.Length));
+        // So it logs.
+        var logged = await alice.PutAsJsonAsync($"/food-log/{Guid.NewGuid()}", new { date = "2026-12-12", meal = "lunch", name = food.Name, serving = food.Serving, servings = 1, calories = food.Calories, protein = food.Protein, carbs = food.Carbs, fat = food.Fat });
+        Assert.True(logged.IsSuccessStatusCode);
+    }
+
+    [Fact]
     public async Task Search_FindingNothing_Returns422_ButCounts_AndAOneLetterQuery_400()
     {
         _vision.Search = new FoodSearchReading([]);

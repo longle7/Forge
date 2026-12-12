@@ -174,7 +174,8 @@ export type FoodEntryInput = Omit<FoodEntry, 'id'>
 /**
  * A food from search, per one serving. `grams`: grams (or ml) in that serving, when known, so it can be logged by
  * weight; `portions`: the household measures a generic food comes in, its serving first. `ai`: found by AI search, so
- * an estimate; `source`: where an AI food's numbers came from (a website, or "estimate").
+ * an estimate. `source`: where the numbers came from, when the app has to say so: an AI food's website (or
+ * "estimate"), or "fatsecret".
  */
 export interface FoodResult extends Nutrition, Micros {
   name: string
@@ -395,7 +396,7 @@ export const deleteRoutine = (id: string) => api<void>(`/routines/${id}`, { meth
 export const searchFoods = (query: string, signal?: AbortSignal) => api<FoodResult[]>(`/foods?q=${encodeURIComponent(query)}`, { signal })
 /** A food from search was logged: Forge's food catalog keeps it, so search finds it sooner, for everyone. */
 export const markFoodUsed = (food: FoodResult) =>
-  api<void>('/foods/used', { method: 'POST', body: JSON.stringify({ name: food.name, brand: food.brand }) })
+  api<void>('/foods/used', { method: 'POST', body: JSON.stringify({ name: food.name, brand: food.brand, ai: food.ai }) })
 
 /** A food read from a photo, per one serving, for you to check before logging. */
 export interface ScannedFood extends Nutrition, Micros {

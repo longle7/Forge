@@ -292,8 +292,9 @@ namespace Forge.Api.Services
     /// label data typed in by brands or Open Food Facts' contributors isn't.
     /// Grams: grams (or ml) in the serving, when known, so the app can log any amount by weight. Portions: the household
     /// measures a generic food comes in ("1 cup", 240 g), its serving first.
-    /// Ai: found by AI search (Claude, see ClaudeFoodVision.SearchFoodsAsync), so an estimate, never verified. Source: where
-    /// the numbers came from (the website an AI food was looked up on, or "estimate"), when that's worth showing.
+    /// Ai: found by AI search (Claude, see ClaudeFoodVision.SearchFoodsAsync), so an estimate, never verified.
+    /// Source: where the numbers came from, when the app has to say so: the website an AI food was looked up on (or
+    /// "estimate"), or "fatsecret" for FatSecret's foods.
     /// </summary>
     public record FoodResult(string Name, string? Brand, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
         decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null, [property: JsonIgnore] bool Generic = false,

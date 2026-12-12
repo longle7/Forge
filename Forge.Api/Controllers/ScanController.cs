@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Diagnostics.CodeAnalysis;
 using Anthropic.Exceptions;
 using Forge.Api.Data;
 using Forge.Api.Domain;
@@ -74,9 +75,11 @@ namespace Forge.Api.Controllers
                 var foods = (await _vision.SearchFoodsAsync(request.Query.Trim(), cancellationToken)).Foods
                     .Where(f => !string.IsNullOrWhiteSpace(f.Name) && f.Calories <= MaxCalories
                         && new decimal?[] { f.Grams, f.Calories, f.Protein, f.Carbs, f.Fat, f.Fiber, f.Sugar, f.Sodium }.All(n => n is not < 0))
-                    .Select(f => new FoodResult(f.Name.Trim(), UsdaClient.Tidy(f.Brand), string.IsNullOrWhiteSpace(f.Serving) ? $"{Round(f.Grams, 0)} g" : f.Serving.Trim(),
+                    // Cut to what a food log entry holds (FoodEntryRequest), so a wordy answer still logs.
+                    .Select(f => new FoodResult(Cut(f.Name.Trim(), 200), Cut(UsdaClient.Tidy(f.Brand), 100),
+                        Cut(string.IsNullOrWhiteSpace(f.Serving) ? $"{Round(f.Grams, 0)} g" : f.Serving.Trim(), 100),
                         Round(f.Calories, 0), Round(f.Protein), Round(f.Carbs), Round(f.Fat), Optional(f.Fiber), Optional(f.Sugar), Optional(f.Sodium, 0),
-                        Grams: f.Grams > 0 ? Round(f.Grams) : null, Ai: true, Source: UsdaClient.Tidy(f.Source)))
+                        Grams: f.Grams > 0 ? Round(f.Grams) : null, Ai: true, Source: Cut(UsdaClient.Tidy(f.Source), 100)))
                     .ToList();
                 return foods.Count > 0
                     ? Ok(_served.Remember(foods))
@@ -175,6 +178,10 @@ namespace Forge.Api.Controllers
 
         private static decimal Round(decimal value, int decimals = 1) => Math.Round(Math.Max(0, value), decimals);
         private static decimal? Optional(decimal? value, int decimals = 1) => value is { } v ? Round(v, decimals) : null;
+
+        // At most `max` characters.
+        [return: NotNullIfNotNull(nameof(text))]
+        private static string? Cut(string? text, int max) => text is { } t && t.Length > max ? t[..max].TrimEnd() : text;
     }
 
     /// <summary>What you said you ate, in words: typed, or spoken and turned into text on the phone.</summary>

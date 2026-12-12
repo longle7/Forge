@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Forge.Api.Controllers
 {
     /// <summary>
-    /// Food search for logging: USDA FoodData Central and Open Food Facts together (see UsdaClient, OpenFoodFactsClient),
-    /// and Forge's own catalog of the foods people logged from them (see CatalogFood).
+    /// Food search for logging: USDA FoodData Central, Open Food Facts, and FatSecret together (see UsdaClient,
+    /// OpenFoodFactsClient, FatSecretClient), and Forge's own catalog of the foods people logged from them (see CatalogFood).
     /// </summary>
     [ApiController]
     [Route("foods")]
@@ -24,13 +24,15 @@ namespace Forge.Api.Controllers
 
         private readonly UsdaClient _usda;
         private readonly OpenFoodFactsClient _openFoodFacts;
+        private readonly FatSecretClient _fatSecret;
         private readonly ForgeDbContext _db;
         private readonly ServedFoods _served;
 
-        public FoodsController(UsdaClient usda, OpenFoodFactsClient openFoodFacts, ForgeDbContext db, ServedFoods served)
+        public FoodsController(UsdaClient usda, OpenFoodFactsClient openFoodFacts, FatSecretClient fatSecret, ForgeDbContext db, ServedFoods served)
         {
             _usda = usda;
             _openFoodFacts = openFoodFacts;
+            _fatSecret = fatSecret;
             _db = db;
             _served = served;
         }
@@ -47,10 +49,12 @@ namespace Forge.Api.Controllers
                 return Ok(_served.Remember([ToResult(known)], barcode));
             }
 
-            // Both at once; one that's down, slow, or rate-limited leaves the other's foods, and the catalog's.
+            // All at once; one that's down, slow, or rate-limited leaves the others' foods, and the catalog's. FatSecret,
+            // when switched off or for a barcode, counts as down.
             var searches = Task.WhenAll(
                 UnlessDown(_usda.SearchAsync(q, cancellationToken), cancellationToken),
-                UnlessDown(_openFoodFacts.SearchAsync(q, cancellationToken), cancellationToken));
+                UnlessDown(_openFoodFacts.SearchAsync(q, cancellationToken), cancellationToken),
+                _fatSecret.On && barcode is null ? UnlessDown(_fatSecret.SearchAsync(q, cancellationToken), cancellationToken) : Task.FromResult<IReadOnlyList<FoodResult>?>(null));
             var catalog = barcode is null ? await CatalogAsync(q, cancellationToken) : [];
             var answers = await searches;
             if (answers.All(foods => foods is null) && catalog.Count == 0)
@@ -68,10 +72,10 @@ namespace Forge.Api.Controllers
 
             // The same food twice keeps its better-ranked one (USDA's, if generic; of equal matches, one that isn't an AI
             // estimate). A catalog food USDA or Open Food Facts found again keeps their fresh copy, ranked with the
-            // catalog's count, so logging it saves what they say now.
-            var uses = catalog.ToDictionary(f => CatalogKey(f.Food.Name, f.Food.Brand), f => f.Uses);
+            // catalog's count (never an AI copy's), so logging it saves what they say now.
+            var uses = catalog.ToDictionary(f => CatalogKey(f.Food.Name, f.Food.Brand, f.Food.Ai), f => f.Uses);
             return Ok(_served.Remember(found
-                .Select(food => (Food: food, Uses: uses.GetValueOrDefault(CatalogKey(food.Name, food.Brand))))
+                .Select(food => (Food: food, Uses: uses.GetValueOrDefault(CatalogKey(food.Name, food.Brand, food.Ai))))
                 .Concat(catalog)
                 .OrderByDescending(f => FoodRanking.Score(q, f.Food))
                 .ThenBy(f => f.Food.Ai)
@@ -82,15 +86,16 @@ namespace Forge.Api.Controllers
                 .ToList()));
         }
 
-        public record UsedFood([Required, MaxLength(CatalogFood.MaxKeyLength)] string Name, [MaxLength(CatalogFood.MaxKeyLength)] string? Brand);
+        public record UsedFood([Required, MaxLength(CatalogFood.MaxKeyLength)] string Name, [MaxLength(CatalogFood.MaxKeyLength)] string? Brand, bool Ai = false);
 
-        // POST /foods/used { name, brand }: a food from search was logged, so it goes in the catalog, or counts once more.
+        // POST /foods/used { name, brand, ai }: a food from search (or AI search, `ai`) was logged, so it goes in the
+        // catalog, or counts once more.
         [HttpPost("used")]
         public async Task<IActionResult> Used(UsedFood used, CancellationToken cancellationToken)
         {
             // The catalog is shared, so it saves the food as search showed it (see ServedFoods), never numbers an app sends.
             // One search hasn't shown in the last day, or since the API started, isn't saved.
-            var key = CatalogKey(used.Name, used.Brand);
+            var key = CatalogKey(used.Name, used.Brand, used.Ai);
             if (key.Length > CatalogFood.MaxKeyLength || _served.Find(key) is not { } served)
             {
                 return NoContent();
@@ -142,8 +147,9 @@ namespace Forge.Api.Controllers
         private static FoodResult ToResult(CatalogFood food) =>
             JsonSerializer.Deserialize<FoodResult>(food.Json, JsonSerializerOptions.Web)! with { Generic = food.Generic };
 
-        // One catalog row per name and brand, as search dedupes them.
-        internal static string CatalogKey(string name, string? brand) => $"{name.Trim()}|{brand?.Trim()}".ToLowerInvariant();
+        // One catalog row per name and brand, as search dedupes them. AI foods have rows of their own ("ai:"), so an AI
+        // answer, which a search's words can steer, never replaces what USDA or Open Food Facts said about a food.
+        internal static string CatalogKey(string name, string? brand, bool ai = false) => $"{(ai ? "ai:" : "")}{name.Trim()}|{brand?.Trim()}".ToLowerInvariant();
 
         // A search's foods, or null when its service couldn't answer.
         private static async Task<IReadOnlyList<FoodResult>?> UnlessDown(Task<IReadOnlyList<FoodResult>> search, CancellationToken cancellationToken)

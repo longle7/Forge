@@ -213,10 +213,10 @@ export function measuredFood<T extends Nutrition & Micros & { serving: string; g
   }
 }
 
-/** "1 cup", or "2 × 1 cup" */
 /** What a search result's row says under its name: its brand and serving, and for an AI food, where its numbers came from. */
 export const foodDetail = (food: FoodResult) => [food.brand, food.serving, food.ai && food.source].filter(Boolean).join(' · ')
 
+/** "1 cup", or "2 × 1 cup" */
 export const servingLabel = (food: { serving: string; servings: number }) => (food.servings === 1 ? food.serving : `${food.servings} × ${food.serving}`)
 
 const DAY_MS = 86_400_000

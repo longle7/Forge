@@ -180,8 +180,8 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
       (error: Error) => answer({ query: asked, error: error.message }),
     )
   }
-  // Once a name search has answered, and before AI has been asked about it.
-  const canAskAi = !!current && !isBarcode(q) && !ai
+  // Once a name search has answered, and before AI has been asked about it, or again after it failed.
+  const canAskAi = !!current && !isBarcode(q) && (!ai || !!ai.error)
   const aiButtonLabel = `Search with AI for “${q}”`
   // 8 at most, so the search results stay in sight.
   const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, q))).slice(0, 8) : []
@@ -195,6 +195,8 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
   // A barcode finds a packaged food, never a verified one, so Verified only doesn't apply to it.
   const canFilter = !isBarcode(q) && !!current?.foods?.length
   const shown = canFilter && verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
+  // FatSecret's free plan asks for this credit wherever its foods show.
+  const fromFatSecret = shown?.some((food) => food.source === 'fatsecret')
   return (
     <>
       <div className="flex gap-2">
@@ -256,7 +258,15 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
         </p>
       )}
       {shown && shown.length > 0 && (
-        <Group>
+        <Group
+          footer={
+            fromFatSecret && (
+              <a href="https://www.fatsecret.com" target="_blank" rel="noreferrer" className="text-coral-ink underline">
+                Powered by fatsecret
+              </a>
+            )
+          }
+        >
           {shown.map((food, i) => (
             <FoodRow key={i} name={food.name} verified={food.verified} ai={food.ai} detail={foodDetail(food)} calories={food.calories} onClick={() => onChoose(food)} />
           ))}
