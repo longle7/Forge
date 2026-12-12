@@ -42,6 +42,8 @@ builder.Services.AddHttpClient<OpenFoodFactsClient>(client =>
 
 // Photo scanning: Claude reads nutrition labels and plates (see ClaudeFoodVision; needs Anthropic:ApiKey).
 builder.Services.AddSingleton<IFoodVision, ClaudeFoodVision>();
+// What search showed (food search and AI search), so logging one saves it to the catalog (see ServedFoods).
+builder.Services.AddSingleton<ServedFoods>();
 
 // Sign in with Apple, and Forge's own token after it (see AuthController and the sign-in middleware below).
 builder.Services.AddHttpClient<IAppleSignIn, AppleSignIn>(client => client.Timeout = TimeSpan.FromSeconds(10));

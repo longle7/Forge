@@ -6,7 +6,6 @@ using Forge.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Forge.Api.Controllers
 {
@@ -26,14 +25,14 @@ namespace Forge.Api.Controllers
         private readonly UsdaClient _usda;
         private readonly OpenFoodFactsClient _openFoodFacts;
         private readonly ForgeDbContext _db;
-        private readonly IMemoryCache _cache;
+        private readonly ServedFoods _served;
 
-        public FoodsController(UsdaClient usda, OpenFoodFactsClient openFoodFacts, ForgeDbContext db, IMemoryCache cache)
+        public FoodsController(UsdaClient usda, OpenFoodFactsClient openFoodFacts, ForgeDbContext db, ServedFoods served)
         {
             _usda = usda;
             _openFoodFacts = openFoodFacts;
             _db = db;
-            _cache = cache;
+            _served = served;
         }
 
         // GET /foods?q=greek yogurt: up to 80 foods, each per one serving, best match first (see FoodRanking), and of
@@ -45,7 +44,7 @@ namespace Forge.Api.Controllers
             if (barcode is not null && await _db.Foods.FirstOrDefaultAsync(f => f.Barcode == barcode, cancellationToken) is { } known)
             {
                 // Logged before: found without spending USDA's or Open Food Facts' rate limit.
-                return Ok(Served([ToResult(known)], barcode));
+                return Ok(_served.Remember([ToResult(known)], barcode));
             }
 
             // Both at once; one that's down, slow, or rate-limited leaves the other's foods, and the catalog's.
@@ -64,21 +63,23 @@ namespace Forge.Api.Controllers
             if (barcode is not null)
             {
                 // One product: USDA's if it has it, else Open Food Facts', so a scanned food still opens by itself.
-                return Ok(Served(found.Take(1).ToList(), barcode));
+                return Ok(_served.Remember(found.Take(1).ToList(), barcode));
             }
 
-            // The same food twice keeps its better-ranked one (USDA's, if generic). A catalog food USDA or Open Food Facts
-            // found again keeps their fresh copy, ranked with the catalog's count, so logging it saves what they say now.
+            // The same food twice keeps its better-ranked one (USDA's, if generic; of equal matches, one that isn't an AI
+            // estimate). A catalog food USDA or Open Food Facts found again keeps their fresh copy, ranked with the
+            // catalog's count, so logging it saves what they say now.
             var uses = catalog.ToDictionary(f => CatalogKey(f.Food.Name, f.Food.Brand), f => f.Uses);
-            return Ok(Served(found
+            return Ok(_served.Remember(found
                 .Select(food => (Food: food, Uses: uses.GetValueOrDefault(CatalogKey(food.Name, food.Brand))))
                 .Concat(catalog)
                 .OrderByDescending(f => FoodRanking.Score(q, f.Food))
+                .ThenBy(f => f.Food.Ai)
                 .ThenByDescending(f => f.Uses)
                 .Select(f => f.Food)
                 .DistinctBy(food => CatalogKey(food.Name, food.Brand))
                 .Take(MaxResults)
-                .ToList(), barcode: null));
+                .ToList()));
         }
 
         public record UsedFood([Required, MaxLength(CatalogFood.MaxKeyLength)] string Name, [MaxLength(CatalogFood.MaxKeyLength)] string? Brand);
@@ -87,10 +88,10 @@ namespace Forge.Api.Controllers
         [HttpPost("used")]
         public async Task<IActionResult> Used(UsedFood used, CancellationToken cancellationToken)
         {
-            // The catalog is shared, so it saves the food as search showed it (see Served), never numbers an app sends.
+            // The catalog is shared, so it saves the food as search showed it (see ServedFoods), never numbers an app sends.
             // One search hasn't shown in the last day, or since the API started, isn't saved.
             var key = CatalogKey(used.Name, used.Brand);
-            if (key.Length > CatalogFood.MaxKeyLength || !_cache.TryGetValue<ServedFood>(ServedKey(key), out var served) || served is null)
+            if (key.Length > CatalogFood.MaxKeyLength || _served.Find(key) is not { } served)
             {
                 return NoContent();
             }
@@ -142,23 +143,7 @@ namespace Forge.Api.Controllers
             JsonSerializer.Deserialize<FoodResult>(food.Json, JsonSerializerOptions.Web)! with { Generic = food.Generic };
 
         // One catalog row per name and brand, as search dedupes them.
-        private static string CatalogKey(string name, string? brand) => $"{name.Trim()}|{brand?.Trim()}".ToLowerInvariant();
-
-        // The foods search showed are remembered for a day, so Used saves the one logged as it came from USDA or Open
-        // Food Facts, with the barcode it was looked up by, if it was.
-        // ponytail: in this server's memory: fine for one instance; share it (e.g. Redis) if the API scales out.
-        private List<FoodResult> Served(List<FoodResult> foods, string? barcode)
-        {
-            foreach (var food in foods)
-            {
-                _cache.Set(ServedKey(CatalogKey(food.Name, food.Brand)), new ServedFood(food, barcode), TimeSpan.FromDays(1));
-            }
-            return foods;
-        }
-
-        private static string ServedKey(string catalogKey) => "served:" + catalogKey;
-
-        private record ServedFood(FoodResult Food, string? Barcode);
+        internal static string CatalogKey(string name, string? brand) => $"{name.Trim()}|{brand?.Trim()}".ToLowerInvariant();
 
         // A search's foods, or null when its service couldn't answer.
         private static async Task<IReadOnlyList<FoodResult>?> UnlessDown(Task<IReadOnlyList<FoodResult>> search, CancellationToken cancellationToken)

@@ -1,4 +1,4 @@
-import type { Activity, DayTotals, FoodEntry, FoodPortion, Goal, Meal, Micros, Nutrition, PlanDay, Profile, Sex, WeighIn, Workout } from './api'
+import type { Activity, DayTotals, FoodEntry, FoodPortion, FoodResult, Goal, Meal, Micros, Nutrition, PlanDay, Profile, Sex, WeighIn, Workout } from './api'
 import { addDays, parseDate } from './dates'
 import { isRestDay } from './plan'
 import { isCardioSet } from './workouts'
@@ -214,6 +214,9 @@ export function measuredFood<T extends Nutrition & Micros & { serving: string; g
 }
 
 /** "1 cup", or "2 × 1 cup" */
+/** What a search result's row says under its name: its brand and serving, and for an AI food, where its numbers came from. */
+export const foodDetail = (food: FoodResult) => [food.brand, food.serving, food.ai && food.source].filter(Boolean).join(' · ')
+
 export const servingLabel = (food: { serving: string; servings: number }) => (food.servings === 1 ? food.serving : `${food.servings} × ${food.serving}`)
 
 const DAY_MS = 86_400_000

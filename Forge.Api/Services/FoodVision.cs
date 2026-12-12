@@ -13,6 +13,7 @@ namespace Forge.Api.Services
         Task<LabelReading> ReadLabelAsync(byte[] jpeg, CancellationToken cancellationToken);
         Task<MealReading> ReadMealAsync(byte[] jpeg, CancellationToken cancellationToken);
         Task<MealReading> ReadDescriptionAsync(string description, CancellationToken cancellationToken);
+        Task<FoodSearchReading> SearchFoodsAsync(string query, CancellationToken cancellationToken);
     }
 
     /// <summary>What a nutrition label says, per serving as printed. Found is false when there's no readable label.</summary>
@@ -24,6 +25,16 @@ namespace Forge.Api.Services
 
     public record MealItem(string Name, decimal Grams, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
         decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null);
+
+    /// <summary>Foods matching what someone typed into food search, the best match first, each per one serving. Empty for non-food.</summary>
+    public record FoodSearchReading(List<SearchedFood> Foods);
+
+    /// <summary>
+    /// One food AI search found: Brand is the restaurant or brand (empty if none), Serving the menu or label portion
+    /// ("1 bowl (510 g)") and Grams its weight, Source the site the numbers came from, or "estimate".
+    /// </summary>
+    public record SearchedFood(string Name, string Brand, string Serving, decimal Grams, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
+        decimal? Fiber, decimal? Sugar, decimal? Sodium, string Source);
 
     /// <summary>Scanning isn't set up: no Anthropic:ApiKey is configured.</summary>
     public class ScanNotConfiguredException() : Exception("Scanning isn't set up: set Anthropic:ApiKey.");
@@ -65,6 +76,16 @@ namespace Forge.Api.Services
             + "each item plainly, with how it was prepared when they said so (for example: scrambled eggs, buttered toast). "
             + "If they didn't describe any food or drink, return no items.";
 
+        private const string SearchInstructions =
+            "Above is what someone typed into a food search: a food, a dish, a packaged product, or a restaurant item. "
+            + "List 1 to 6 foods that match it, the best match first, then close variants (other sizes or styles). For "
+            + "restaurant and brand items, look up the official nutrition on the chain's or brand's own site and prefer it "
+            + "over other sites; otherwise estimate from typical recipes. Give each food's values for its stated serving: "
+            + "the serving as the menu or label names it (for example \"1 bowl (510 g)\"), its weight in grams, calories, "
+            + "grams of protein, carbohydrate, fat, fiber, and sugar, and milligrams of sodium. brand is the restaurant or "
+            + "brand, or an empty string. source is the website the numbers came from (for example \"chipotle.com\"), or "
+            + "\"estimate\". If what they typed isn't a food or drink, return no foods.";
+
         private static readonly Dictionary<string, JsonElement> LabelSchema = Schema("""
             {"type": "object", "additionalProperties": false,
              "required": ["found", "name", "serving", "calories", "protein", "carbs", "fat", "fiber", "sugar", "sodium"],
@@ -82,6 +103,20 @@ namespace Forge.Api.Services
                               "protein": {"type": "number"}, "carbs": {"type": "number"}, "fat": {"type": "number"},
                               "fiber": {"type": "number"}, "sugar": {"type": "number"}, "sodium": {"type": "number"}}}}}}
             """);
+
+        private static readonly Dictionary<string, JsonElement> SearchSchema = Schema("""
+            {"type": "object", "additionalProperties": false, "required": ["foods"],
+             "properties": {"foods": {"type": "array", "items": {
+               "type": "object", "additionalProperties": false,
+               "required": ["name", "brand", "serving", "grams", "calories", "protein", "carbs", "fat", "fiber", "sugar", "sodium", "source"],
+               "properties": {"name": {"type": "string"}, "brand": {"type": "string"}, "serving": {"type": "string"},
+                              "grams": {"type": "number"}, "calories": {"type": "number"}, "protein": {"type": "number"},
+                              "carbs": {"type": "number"}, "fat": {"type": "number"}, "fiber": {"type": "number"},
+                              "sugar": {"type": "number"}, "sodium": {"type": "number"}, "source": {"type": "string"}}}}}}
+            """);
+
+        // A turn the API paused mid-search (pause_turn) is sent back to carry on, this many times at most.
+        private const int MaxResumes = 2;
 
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -107,51 +142,78 @@ namespace Forge.Api.Services
         public Task<MealReading> ReadDescriptionAsync(string description, CancellationToken cancellationToken) =>
             AskAsync<MealReading>(new BetaTextBlockParam { Text = description }, DescriptionInstructions, MealSchema, "that", cancellationToken);
 
+        // Searches the web (3 searches at most) for official nutrition, so a chain's bowl comes with the chain's numbers.
+        public Task<FoodSearchReading> SearchFoodsAsync(string query, CancellationToken cancellationToken) =>
+            AskAsync<FoodSearchReading>(new BetaTextBlockParam { Text = query }, SearchInstructions, SearchSchema, "that", cancellationToken,
+                tools: [new BetaToolUnion(new BetaWebSearchTool20260318 { MaxUses = 3 })]);
+
         private static BetaImageBlockParam Image(byte[] jpeg) =>
             new() { Source = new BetaBase64ImageSource { Data = Convert.ToBase64String(jpeg), MediaType = MediaType.ImageJpeg } };
 
         // `food` (a photo, or the words) comes first, then the instructions for it. `what` names it in error messages.
-        private async Task<T> AskAsync<T>(BetaContentBlockParam food, string instructions, Dictionary<string, JsonElement> schema, string what, CancellationToken cancellationToken)
+        // `tools` are server tools (web search) the API runs itself; a turn it pauses is resent as it came, to carry on.
+        private async Task<T> AskAsync<T>(BetaContentBlockParam food, string instructions, Dictionary<string, JsonElement> schema, string what,
+            CancellationToken cancellationToken, List<BetaToolUnion>? tools = null)
         {
             if (_client is null)
             {
                 throw new ScanNotConfiguredException();
             }
 
-            var response = await _client.Beta.Messages.Create(new MessageCreateParams
-            {
-                Model = _model,
-                MaxTokens = 16000,
-                // A safety decline (very unlikely for food photos) is retried by a fallback model within this call.
-                Betas = ["server-side-fallback-2026-07-01"],
-                Fallbacks = new Default(), // "default": the API picks the fallback by refusal category
-                System = SystemPrompt,
-                // Reading a label is quick work: low effort keeps each scan fast and inexpensive.
-                OutputConfig = new BetaOutputConfig
+            List<BetaMessageParam> messages =
+            [
+                new BetaMessageParam
                 {
-                    Effort = Effort.Low,
-                    Format = new BetaJsonOutputFormat { Schema = schema },
-                },
-                Messages =
-                [
-                    new BetaMessageParam
+                    Role = Role.User,
+                    Content = new List<BetaContentBlockParam>
                     {
-                        Role = Role.User,
-                        Content = new List<BetaContentBlockParam>
-                        {
-                            food,
-                            new BetaTextBlockParam { Text = instructions },
-                        },
+                        food,
+                        new BetaTextBlockParam { Text = instructions },
                     },
-                ],
-            }, cancellationToken);
+                },
+            ];
+            Container? container = null;
+            BetaMessage response;
+            for (var resumes = 0; ; resumes++)
+            {
+                response = await _client.Beta.Messages.Create(new MessageCreateParams
+                {
+                    Model = _model,
+                    MaxTokens = 16000,
+                    // A safety decline (very unlikely for food photos) is retried by a fallback model within this call.
+                    Betas = ["server-side-fallback-2026-07-01"],
+                    Fallbacks = new Default(), // "default": the API picks the fallback by refusal category
+                    System = SystemPrompt,
+                    // Reading a label or looking up a food is quick work: low effort keeps each scan fast and inexpensive.
+                    OutputConfig = new BetaOutputConfig
+                    {
+                        Effort = Effort.Low,
+                        Format = new BetaJsonOutputFormat { Schema = schema },
+                    },
+                    Tools = tools,
+                    // Web search can filter results in a container; a resumed turn goes on in the same one.
+                    Container = container,
+                    Messages = messages,
+                }, cancellationToken);
+                if (response.Container is { } live)
+                {
+                    container = live.ID;
+                }
+                if (response.StopReason != BetaStopReason.PauseTurn || resumes == MaxResumes)
+                {
+                    break;
+                }
+                messages.Add(new BetaMessageParam { Role = Role.Assistant, Content = response.Content.Select(b => new BetaContentBlockParam(b.Json)).ToList() });
+            }
 
             if (response.StopReason == BetaStopReason.Refusal)
             {
                 throw new ScanUnreadableException($"Couldn't read {what}. Try again, or add it another way.");
             }
 
-            var text = string.Concat(response.Content.Select(b => b.Value).OfType<BetaTextBlock>().Select(t => t.Text));
+            // The answer is the text after the last search (text before it is Claude saying what it'll look up). A turn
+            // still paused has none, so it's unreadable.
+            var text = string.Concat(response.Content.Select(b => b.Value).Reverse().TakeWhile(b => b is BetaTextBlock).Reverse().OfType<BetaTextBlock>().Select(t => t.Text));
             try
             {
                 return JsonSerializer.Deserialize<T>(text, Json) ?? throw new ScanUnreadableException($"Couldn't read {what}. Try again.");

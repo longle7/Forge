@@ -11,7 +11,8 @@ namespace Forge.Api.Controllers
     /// <summary>
     /// Photo and voice logging: a nutrition label (POST /scan/label) or a plate of food (POST /scan/meal), sent as a JPEG
     /// in a multipart form field named "image", or what you said you ate (POST /scan/describe). The app shows what comes
-    /// back for you to check and edit before logging it. Photos and words go to Claude (IFoodVision) and are never stored. Each scan costs money, so there's a daily cap per user
+    /// back for you to check and edit before logging it. AI search (POST /scan/search) looks up foods search didn't find.
+    /// Photos and words go to Claude (IFoodVision) and are never stored. Each scan costs money, so there's a daily cap per user
     /// (Scan:PerUserDaily) and for everyone together (Scan:GlobalDaily).
     /// </summary>
     [ApiController]
@@ -22,14 +23,16 @@ namespace Forge.Api.Controllers
 
         private readonly ForgeDbContext _db;
         private readonly IFoodVision _vision;
+        private readonly ServedFoods _served;
         private readonly ILogger<ScanController> _log;
         private readonly int _perUserDaily;
         private readonly int _globalDaily;
 
-        public ScanController(ForgeDbContext db, IFoodVision vision, IConfiguration config, ILogger<ScanController> log)
+        public ScanController(ForgeDbContext db, IFoodVision vision, ServedFoods served, IConfiguration config, ILogger<ScanController> log)
         {
             _db = db;
             _vision = vision;
+            _served = served;
             _log = log;
             _perUserDaily = config.GetValue("Scan:PerUserDaily", 30);
             _globalDaily = config.GetValue("Scan:GlobalDaily", 100);
@@ -60,6 +63,25 @@ namespace Forge.Api.Controllers
         public Task<IActionResult> Describe(DescribeRequest request, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, CancellationToken cancellationToken) =>
             ScanAsync(userId, async () =>
                 Foods(await _vision.ReadDescriptionAsync(request.Text.Trim(), cancellationToken), "Couldn't pick out any food in that. Try saying what you ate, like \"two eggs and toast\"."));
+
+        // POST /scan/search { "query": "chipotle chicken bowl" }: foods matching what was typed into food search, looked
+        // up on the web by Claude, best match first, each per one serving like GET /foods' foods. Logging one saves it to
+        // the catalog (POST /foods/used), marked as AI, so the next search finds it without asking Claude.
+        [HttpPost("search")]
+        public Task<IActionResult> Search(AiSearchRequest request, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, CancellationToken cancellationToken) =>
+            ScanAsync(userId, async () =>
+            {
+                var foods = (await _vision.SearchFoodsAsync(request.Query.Trim(), cancellationToken)).Foods
+                    .Where(f => !string.IsNullOrWhiteSpace(f.Name) && f.Calories <= MaxCalories
+                        && new decimal?[] { f.Grams, f.Calories, f.Protein, f.Carbs, f.Fat, f.Fiber, f.Sugar, f.Sodium }.All(n => n is not < 0))
+                    .Select(f => new FoodResult(f.Name.Trim(), UsdaClient.Tidy(f.Brand), string.IsNullOrWhiteSpace(f.Serving) ? $"{Round(f.Grams, 0)} g" : f.Serving.Trim(),
+                        Round(f.Calories, 0), Round(f.Protein), Round(f.Carbs), Round(f.Fat), Optional(f.Fiber), Optional(f.Sugar), Optional(f.Sodium, 0),
+                        Grams: f.Grams > 0 ? Round(f.Grams) : null, Ai: true, Source: UsdaClient.Tidy(f.Source)))
+                    .ToList();
+                return foods.Count > 0
+                    ? Ok(_served.Remember(foods))
+                    : Problem(title: "Couldn't find that food. Try other words, or use Quick Add.", statusCode: StatusCodes.Status422UnprocessableEntity);
+            });
 
         // A meal's foods, ready to check and log, or `nothingFound` (422) when there are none.
         private IActionResult Foods(MealReading meal, string nothingFound)
@@ -148,12 +170,18 @@ namespace Forge.Api.Controllers
             return result;
         }
 
+        // More than any one serving of food: an AI answer this high is a mistake, so it isn't shown.
+        private const decimal MaxCalories = 5000;
+
         private static decimal Round(decimal value, int decimals = 1) => Math.Round(Math.Max(0, value), decimals);
         private static decimal? Optional(decimal? value, int decimals = 1) => value is { } v ? Round(v, decimals) : null;
     }
 
     /// <summary>What you said you ate, in words: typed, or spoken and turned into text on the phone.</summary>
     public record DescribeRequest([Required, MaxLength(1000)] string Text);
+
+    /// <summary>What someone typed into food search, for AI search to look up.</summary>
+    public record AiSearchRequest([Required, MinLength(2), MaxLength(100)] string Query);
 
     /// <summary>A food read from a photo or a description, per one serving: ready to check, edit, and log.</summary>
     public record ScannedFood(string Name, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,

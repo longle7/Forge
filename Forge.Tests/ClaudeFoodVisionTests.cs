@@ -18,17 +18,16 @@ public class ClaudeFoodVisionTests
         new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Anthropic:ApiKey"] = apiKey }).Build();
 
     // A Messages API answer: an (omitted) thinking block, then the structured output as text.
-    private static string Answer(string json, string stopReason = "end_turn") => JsonSerializer.Serialize(new
+    private static string Answer(string json, string stopReason = "end_turn") =>
+        Answer(stopReason, new { type = "thinking", thinking = "", signature = "sig" }, new { type = "text", text = json });
+
+    private static string Answer(string stopReason, params object[] content) => JsonSerializer.Serialize(new
     {
         id = "msg_test",
         type = "message",
         role = "assistant",
         model = "claude-opus-5-5",
-        content = new object[]
-        {
-            new { type = "thinking", thinking = "", signature = "sig" },
-            new { type = "text", text = json },
-        },
+        content,
         stop_reason = stopReason,
         stop_sequence = (string?)null,
         usage = new { input_tokens = 1200, output_tokens = 80 },
@@ -87,6 +86,63 @@ public class ClaudeFoodVisionTests
         Assert.Contains("items", request.GetProperty("output_config").GetProperty("format").GetProperty("schema").GetProperty("required").EnumerateArray().Select(r => r.GetString()));
     }
 
+    private const string BigMac = """{"foods":[{"name":"Big Mac","brand":"McDonald's","serving":"1 sandwich (219 g)","grams":219,"calories":590,"protein":25,"carbs":46,"fat":34,"fiber":3,"sugar":9,"sodium":1050,"source":"mcdonalds.com"}]}""";
+
+    [Fact]
+    public async Task SearchFoods_SendsTheQueryWithWebSearchAndTheSchema_AndReadsTheFoods()
+    {
+        var api = new FakeAnthropic(Answer("end_turn",
+            new { type = "text", text = "I'll look up McDonald's nutrition." }, // before the search: not the answer
+            new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "big mac nutrition" } },
+            new { type = "web_search_tool_result", tool_use_id = "srvtoolu_1", content = Array.Empty<object>() },
+            new { type = "text", text = BigMac }));
+        var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
+
+        var reading = await vision.SearchFoodsAsync("big mac", CancellationToken.None);
+
+        Assert.Equal(new SearchedFood("Big Mac", "McDonald's", "1 sandwich (219 g)", 219, 590, 25, 46, 34, 3, 9, 1050, "mcdonalds.com"), Assert.Single(reading.Foods));
+        var request = JsonDocument.Parse(api.Body!).RootElement;
+        var tool = Assert.Single(request.GetProperty("tools").EnumerateArray());
+        Assert.Equal("web_search_20260318", tool.GetProperty("type").GetString());
+        Assert.Equal(3, tool.GetProperty("max_uses").GetInt32());
+        Assert.Equal("default", request.GetProperty("fallbacks").GetString());
+        Assert.Contains("server-side-fallback-2026-07-01", api.Betas);
+        var output = request.GetProperty("output_config");
+        Assert.Equal("low", output.GetProperty("effort").GetString());
+        Assert.Contains("source", output.GetProperty("format").GetProperty("schema").GetProperty("properties").GetProperty("foods")
+            .GetProperty("items").GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+        Assert.Equal("big mac", request.GetProperty("messages")[0].GetProperty("content")[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task SearchFoods_WhenTheApiPausesTheTurn_SendsItBackUnchangedToCarryOn()
+    {
+        var paused = Answer("pause_turn", new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "big mac nutrition" } });
+        var api = new FakeAnthropic(paused, Answer(BigMac));
+        var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
+
+        var reading = await vision.SearchFoodsAsync("big mac", CancellationToken.None);
+
+        Assert.Equal("Big Mac", Assert.Single(reading.Foods).Name);
+        Assert.Equal(2, api.Bodies.Count);
+        var messages = JsonDocument.Parse(api.Bodies[1]).RootElement.GetProperty("messages");
+        Assert.Equal(["user", "assistant"], messages.EnumerateArray().Select(m => m.GetProperty("role").GetString()));
+        var resent = Assert.Single(messages[1].GetProperty("content").EnumerateArray());
+        Assert.Equal("server_tool_use", resent.GetProperty("type").GetString());
+        Assert.Equal("srvtoolu_1", resent.GetProperty("id").GetString());
+    }
+
+    [Fact]
+    public async Task SearchFoods_StillPausedAfterTwoResumes_IsUnreadable()
+    {
+        var paused = Answer("pause_turn", new { type = "server_tool_use", id = "srvtoolu_1", name = "web_search", input = new { query = "big mac" } });
+        var api = new FakeAnthropic(paused, paused, paused, Answer(BigMac));
+        var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
+
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => vision.SearchFoodsAsync("big mac", CancellationToken.None));
+        Assert.Equal(3, api.Bodies.Count); // the first try and two resumes
+    }
+
     [Fact]
     public async Task ARefusal_OrAnUnreadableAnswer_IsUnreadable()
     {
@@ -95,6 +151,7 @@ public class ClaudeFoodVisionTests
 
         await Assert.ThrowsAsync<ScanUnreadableException>(() => refused.ReadLabelAsync(Photo, CancellationToken.None));
         await Assert.ThrowsAsync<ScanUnreadableException>(() => garbled.ReadLabelAsync(Photo, CancellationToken.None));
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => refused.SearchFoodsAsync("big mac", CancellationToken.None));
     }
 
     [Fact]
@@ -105,14 +162,17 @@ public class ClaudeFoodVisionTests
         await Assert.ThrowsAsync<ScanNotConfiguredException>(() => vision.ReadLabelAsync(Photo, CancellationToken.None));
     }
 
-    private class FakeAnthropic(string answer) : HttpMessageHandler
+    // Answers each request with the next of `answers`, the last one again once they run out.
+    private class FakeAnthropic(params string[] answers) : HttpMessageHandler
     {
-        public string? Body { get; private set; }
+        public List<string> Bodies { get; } = [];
+        public string? Body => Bodies.LastOrDefault();
         public List<string> Betas { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            var answer = answers[Math.Min(Bodies.Count, answers.Length) - 1];
             if (request.Headers.TryGetValues("anthropic-beta", out var betas))
                 Betas.AddRange(betas.SelectMany(b => b.Split(',', StringSplitOptions.TrimEntries)));
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };

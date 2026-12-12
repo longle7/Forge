@@ -402,6 +402,37 @@ public class FoodsEndpointTests
         Assert.Null(food.Barcode);
     }
 
+    [Fact]
+    public async Task Used_AnAiSearchFood_SavesItAsAiSearchShowedIt_AndSearchFindsItThere()
+    {
+        using var factory = FactoryAnswering(HttpStatusCode.TooManyRequests, "{}", offStatus: HttpStatusCode.ServiceUnavailable)
+            .WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IFoodVision>(new ScanEndpointTests.FakeVision())));
+        using var client = factory.ClientFor("alice");
+        var bigMac = Assert.Single((await (await client.PostAsJsonAsync("/scan/search", new { query = "big mac" })).Content.ReadFromJsonAsync<List<FoodResult>>())!);
+
+        await client.PostAsJsonAsync("/foods/used", new { name = "Big Mac", brand = "McDonald's" });
+
+        using var db = TestDb.Open();
+        var food = Assert.Single(db.Foods);
+        Assert.Equal(bigMac, JsonSerializer.Deserialize<FoodResult>(food.Json, JsonSerializerOptions.Web));
+        Assert.True(bigMac.Ai);
+        Assert.False(food.Generic);
+        Assert.Equal([bigMac], await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=big%20mac")); // no Claude call this time
+    }
+
+    [Fact]
+    public async Task Search_OfEqualMatches_PutsAiFoodsLast()
+    {
+        AddToCatalog(Yogurt("Fage") with { Ai = true }, uses: 9);
+        AddToCatalog(Yogurt("Chobani"), uses: 1);
+        using var factory = FactoryAnswering(HttpStatusCode.TooManyRequests, "{}", offStatus: HttpStatusCode.ServiceUnavailable);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=greek%20yogurt");
+
+        Assert.Equal([Yogurt("Chobani"), Yogurt("Fage") with { Ai = true }], foods);
+    }
+
     private static FoodResult Yogurt(string brand) => new("Greek Yogurt, Plain", brand, "1 cup (227 g)", 150m, 20m, 8m, 4m);
 
     private static void AddToCatalog(FoodResult food, int uses)
