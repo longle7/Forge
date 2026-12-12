@@ -166,6 +166,8 @@ function FoodSearch({ meal, onChoose, onChooseRecent }: { meal: Meal; onChoose: 
   // A barcode finds a packaged food, never a verified one, so Verified only doesn't apply to it.
   const canFilter = !isBarcode(q) && !!current?.foods?.length
   const shown = canFilter && verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
+  // FatSecret's free plan asks for this credit wherever its foods show.
+  const fromFatSecret = shown?.some((food) => food.source === 'fatsecret')
   return (
     <>
       <div className="flex gap-2">
@@ -215,7 +217,15 @@ function FoodSearch({ meal, onChoose, onChooseRecent }: { meal: Meal; onChoose: 
         </p>
       )}
       {shown && shown.length > 0 && (
-        <Group>
+        <Group
+          footer={
+            fromFatSecret && (
+              <a href="https://www.fatsecret.com" target="_blank" rel="noreferrer" className="text-coral-ink underline">
+                Powered by fatsecret
+              </a>
+            )
+          }
+        >
           {shown.map((food, i) => (
             <FoodRow key={i} name={food.name} verified={food.verified} detail={`${food.brand ? `${food.brand} · ` : ''}${food.serving}`} calories={food.calories} onClick={() => onChoose(food)} />
           ))}

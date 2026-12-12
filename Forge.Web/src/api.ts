@@ -173,7 +173,8 @@ export type FoodEntryInput = Omit<FoodEntry, 'id'>
 
 /**
  * A food from search, per one serving. `grams`: grams (or ml) in that serving, when known, so it can be logged by
- * weight; `portions`: the household measures a generic food comes in, its serving first.
+ * weight; `portions`: the household measures a generic food comes in, its serving first. `source`: where the numbers
+ * came from, when the app has to say so ("fatsecret").
  */
 export interface FoodResult extends Nutrition, Micros {
   name: string
@@ -182,6 +183,8 @@ export interface FoodResult extends Nutrition, Micros {
   verified: boolean // one of USDA's own measured foods
   grams?: number | null
   portions?: FoodPortion[] | null
+  ai?: boolean
+  source?: string
 }
 
 /** A household measure of a food: "1 cup", and how many grams that is. */

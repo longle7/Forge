@@ -101,7 +101,7 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Food searches.</strong> The words you search for are sent from our server to the US Department of
-            Agriculture's FoodData Central database. The USDA receives the search, not anything about you.
+            Agriculture's FoodData Central database and to FatSecret. They receive the search, not anything about you.
           </li>
           <li>
             <strong>On your device.</strong> Forge keeps the workout in progress, the data it last loaded (so it works with
@@ -144,6 +144,10 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>USDA FoodData Central</strong> answers food searches, which our server sends without anything about you.
+          </li>
+          <li>
+            <strong>FatSecret</strong> answers food searches too, the same way; foods from it say "Powered by fatsecret".{' '}
+            <External href="https://www.fatsecret.com">fatsecret.com</External>
           </li>
         </ul>
       </Section>
@@ -247,8 +251,8 @@ export function TermsPage() {
 
       <Section title="Other services">
         <p>
-          Forge uses services from other companies: Anthropic reads photos you scan and meals you describe, and the USDA's FoodData Central answers
-          food searches. If you got the app from Apple's App Store, Apple's{' '}
+          Forge uses services from other companies: Anthropic reads photos you scan and meals you describe, and the USDA's FoodData Central and
+          FatSecret answer food searches. If you got the app from Apple's App Store, Apple's{' '}
           <External href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Licensed Application End User License Agreement</External>{' '}
           also applies. We're not responsible for other companies' services or websites we link to.
         </p>

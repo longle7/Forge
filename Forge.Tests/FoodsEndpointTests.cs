@@ -402,6 +402,95 @@ public class FoodsEndpointTests
         Assert.Null(food.Barcode);
     }
 
+    // FatSecret's foods.search: a brand food, whose details give its servings, and a generic one whose details fail.
+    private const string FatSecretAnswer = """
+        { "foods": { "food": [
+          { "food_id": "1", "food_name": "Chicken Burrito", "brand_name": "Chipotle", "food_type": "Brand",
+            "food_description": "Per 1 burrito - Calories: 1070kcal | Fat: 40.00g | Carbs: 129.00g | Protein: 49.00g" },
+          { "food_id": "2", "food_name": "Bean Burrito", "food_type": "Generic",
+            "food_description": "Per 100g - Calories: 180kcal | Fat: 7.00g | Carbs: 19.00g | Protein: 10.00g" }
+        ], "max_results": "50", "total_results": "2" } }
+        """;
+
+    // food/v6 for food 1: the serving its search described, then FatSecret's default one.
+    private const string FatSecretBurrito = """
+        { "food": { "food_id": "1", "servings": { "serving": [
+          { "serving_description": "100 g", "metric_serving_amount": "100.000", "metric_serving_unit": "g", "is_default": "1",
+            "calories": "210", "protein": "9.6", "carbohydrate": "25.3", "fat": "7.8" },
+          { "serving_description": "1 burrito", "metric_serving_amount": "510.000", "metric_serving_unit": "g",
+            "calories": "1070", "protein": "49", "carbohydrate": "129", "fat": "40", "fiber": "15", "sugar": "8", "sodium": "2440" }
+        ] } } }
+        """;
+
+    private static WebApplicationFactory<Program> FactoryWithFatSecret(string search, Dictionary<string, string> details, List<HttpRequestMessage> requests, bool configured = true) =>
+        FactoryAnswering(HttpStatusCode.TooManyRequests, "{}").WithWebHostBuilder(b =>
+        {
+            if (configured)
+            {
+                b.UseSetting("FatSecret:ClientId", "id");
+                b.UseSetting("FatSecret:ClientSecret", "secret");
+            }
+            b.ConfigureTestServices(services => services.AddHttpClient<FatSecretClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeFatSecret(search, details, requests)));
+        });
+
+    [Fact]
+    public async Task Search_FindsFatSecretFoods_WithServingsFromTheirDetails()
+    {
+        var requests = new List<HttpRequestMessage>();
+        using var factory = FactoryWithFatSecret(FatSecretAnswer, new() { ["1"] = FatSecretBurrito }, requests);
+        using var client = factory.CreateClient();
+
+        var foods = (await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=burrito"))!;
+
+        // The serving its search described, with grams, fiber, sugar, and sodium from the details, and every serving a portion.
+        var chipotle = foods.Single(f => f.Name == "Chicken Burrito");
+        Assert.Equal(new FoodResult("Chicken Burrito", "Chipotle", "1 burrito (510 g)", 1070m, 49m, 129m, 40m, 15m, 8m, 2440m, Grams: 510m, Source: "fatsecret"),
+            chipotle with { Portions = null });
+        Assert.Equal([new("1 burrito", 510m), new("100 g", 100m)], chipotle.Portions!);
+        // No details: the search description's numbers. Not verified: FatSecret's data isn't measured by USDA.
+        Assert.Equal(new FoodResult("Bean Burrito", null, "100 g", 180m, 10m, 19m, 7m, Grams: 100m, Source: "fatsecret"), foods.Single(f => f.Name == "Bean Burrito"));
+
+        var token = requests[0];
+        Assert.Equal("https://oauth.fatsecret.com/connect/token", token.RequestUri!.ToString());
+        Assert.Equal("Basic", token.Headers.Authorization!.Scheme);
+        Assert.Contains("search_expression=burrito", requests[1].RequestUri!.Query);
+        Assert.Equal("Bearer", requests[1].Headers.Authorization!.Scheme);
+        Assert.Equal(4, requests.Count); // the token, the search, and both foods' details
+
+        await client.GetAsync("/foods?q=Burrito"); // a day's cache, and the token with it
+        Assert.Equal(4, requests.Count);
+    }
+
+    [Fact]
+    public async Task Search_ReadsFatSecretsOneFoodAnswer()
+    {
+        // One food, and its one serving, come as objects instead of arrays.
+        var requests = new List<HttpRequestMessage>();
+        using var factory = FactoryWithFatSecret(
+            """{ "foods": { "food": { "food_id": "7", "food_name": "Panera Mac & Cheese", "food_type": "Brand", "food_description": "Per 1 bowl - Calories: 980kcal | Fat: 60.00g | Carbs: 70.00g | Protein: 38.00g" } } }""",
+            new() { ["7"] = """{ "food": { "servings": { "serving": { "serving_description": "1 bowl", "calories": "980", "protein": "38", "carbohydrate": "70", "fat": "60" } } } }""" },
+            requests);
+        using var client = factory.CreateClient();
+
+        var food = Assert.Single((await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=panera"))!);
+
+        // A serving without its weight: logged by servings only.
+        Assert.Equal(new FoodResult("Panera Mac & Cheese", null, "1 bowl", 980m, 38m, 70m, 60m, Source: "fatsecret"), food with { Portions = null });
+        Assert.Empty(food.Portions!);
+    }
+
+    [Fact]
+    public async Task Search_WithoutFatSecretKeys_NeverAsksIt()
+    {
+        var requests = new List<HttpRequestMessage>();
+        using var factory = FactoryWithFatSecret(FatSecretAnswer, [], requests, configured: false);
+        using var client = factory.CreateClient();
+
+        // USDA is down and Open Food Facts finds nothing, so there's nothing at all, as before FatSecret.
+        Assert.Empty((await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=burrito"))!);
+        Assert.Empty(requests);
+    }
+
     private static FoodResult Yogurt(string brand) => new("Greek Yogurt, Plain", brand, "1 cup (227 g)", 150m, 20m, 8m, 4m);
 
     private static void AddToCatalog(FoodResult food, int uses)
@@ -444,6 +533,22 @@ public class FoodsEndpointTests
         {
             requests.Add(request);
             return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        }
+    }
+
+    // FatSecret: a token for anyone, `search` for every search, and a food's details from `details` (else a 500).
+    private class FakeFatSecret(string search, Dictionary<string, string> details, List<HttpRequestMessage> requests) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            requests.Add(request);
+            var uri = request.RequestUri!;
+            var answer = uri.Host == "oauth.fatsecret.com" ? """{ "access_token": "token", "expires_in": 86400 }"""
+                : uri.AbsolutePath.Contains("/foods/search/") ? search
+                : details.GetValueOrDefault(System.Web.HttpUtility.ParseQueryString(uri.Query)["food_id"]!);
+            return Task.FromResult(answer is null
+                ? new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer, Encoding.UTF8, "application/json") });
         }
     }
 }
