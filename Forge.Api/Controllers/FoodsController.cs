@@ -11,13 +11,14 @@ namespace Forge.Api.Controllers
 {
     /// <summary>
     /// Food search for logging: USDA FoodData Central, Open Food Facts, and FatSecret together (see UsdaClient,
-    /// OpenFoodFactsClient, FatSecretClient), and Forge's own catalog of the foods people logged from them (see CatalogFood).
+    /// OpenFoodFactsClient, FatSecretClient), Forge's own catalog of the foods people logged from them (see CatalogFood), and
+    /// everyday foods first (see CommonFoods).
     /// </summary>
     [ApiController]
     [Route("foods")]
     public class FoodsController : ControllerBase
     {
-        private const int MaxResults = 80;
+        private const int MaxResults = 200;
 
         // The most catalog rows a search reads before keeping those with every word in the name.
         private const int MaxCatalogRows = 500;
@@ -27,18 +28,22 @@ namespace Forge.Api.Controllers
         private readonly FatSecretClient _fatSecret;
         private readonly ForgeDbContext _db;
         private readonly ServedFoods _served;
+        private readonly CommonFoods _common;
 
-        public FoodsController(UsdaClient usda, OpenFoodFactsClient openFoodFacts, FatSecretClient fatSecret, ForgeDbContext db, ServedFoods served)
+        public FoodsController(UsdaClient usda, OpenFoodFactsClient openFoodFacts, FatSecretClient fatSecret, ForgeDbContext db, ServedFoods served,
+            CommonFoods common)
         {
             _usda = usda;
             _openFoodFacts = openFoodFacts;
             _fatSecret = fatSecret;
             _db = db;
             _served = served;
+            _common = common;
         }
 
-        // GET /foods?q=greek yogurt: up to 80 foods, each per one serving, best match first (see FoodRanking), and of
-        // equal matches the ones logged most. A barcode (q=00689544083016) finds its food.
+        // GET /foods?q=greek yogurt: up to 200 foods, each per one serving: everyday foods that match first (see
+        // CommonFoods), then the best match first (see FoodRanking), and of equal matches the ones logged most. A barcode
+        // (q=00689544083016) finds its food.
         [HttpGet]
         public async Task<ActionResult<IReadOnlyList<FoodResult>>> Search([FromQuery, Required, MinLength(2), MaxLength(100)] string q, CancellationToken cancellationToken)
         {
@@ -56,8 +61,9 @@ namespace Forge.Api.Controllers
                 UnlessDown(_openFoodFacts.SearchAsync(q, cancellationToken), cancellationToken),
                 _fatSecret.On && barcode is null ? UnlessDown(_fatSecret.SearchAsync(q, cancellationToken), cancellationToken) : Task.FromResult<IReadOnlyList<FoodResult>?>(null));
             var catalog = barcode is null ? await CatalogAsync(q, cancellationToken) : [];
+            var everyday = barcode is null ? _common.Match(q) : [];
             var answers = await searches;
-            if (answers.All(foods => foods is null) && catalog.Count == 0)
+            if (answers.All(foods => foods is null) && catalog.Count == 0 && everyday.Count == 0)
             {
                 // Say so plainly; Quick Add still works.
                 return Problem(title: "Food search isn't available right now. Try again in a minute, or use Quick Add.", statusCode: StatusCodes.Status503ServiceUnavailable);
@@ -72,15 +78,18 @@ namespace Forge.Api.Controllers
 
             // The same food twice keeps its better-ranked one (USDA's, if generic; of equal matches, one that isn't an AI
             // estimate). A catalog food USDA or Open Food Facts found again keeps their fresh copy, ranked with the
-            // catalog's count (never an AI copy's), so logging it saves what they say now.
+            // catalog's count (never an AI copy's), so logging it saves what they say now. Everyday foods go first, and
+            // USDA's copy of one ("Bananas, raw" for "Banana") is left out.
             var uses = catalog.ToDictionary(f => CatalogKey(f.Food.Name, f.Food.Brand, f.Food.Ai), f => f.Uses);
-            return Ok(_served.Remember(found
+            var shown = everyday.Select(food => food.FdcId).ToHashSet();
+            return Ok(_served.Remember(everyday.Concat(found
+                .Where(food => !shown.Contains(food.FdcId))
                 .Select(food => (Food: food, Uses: uses.GetValueOrDefault(CatalogKey(food.Name, food.Brand, food.Ai))))
                 .Concat(catalog)
                 .OrderByDescending(f => FoodRanking.Score(q, f.Food))
                 .ThenBy(f => f.Food.Ai)
                 .ThenByDescending(f => f.Uses)
-                .Select(f => f.Food)
+                .Select(f => f.Food))
                 .DistinctBy(food => CatalogKey(food.Name, food.Brand))
                 .Take(MaxResults)
                 .ToList()));

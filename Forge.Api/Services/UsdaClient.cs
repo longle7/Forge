@@ -44,13 +44,13 @@ namespace Forge.Api.Services
             {
                 // Every word must match, or "boneless wings" ranks winged bean leaves first; a search that then finds
                 // nothing (a typo, an odd plural) asks again for any word.
-                return FetchAsync(q.ToLowerInvariant(), q, "Foundation,SR%20Legacy,Survey%20%28FNDDS%29,Branded", _ => true, cancellationToken, allWords: true);
+                return FetchAsync(q.ToLowerInvariant(), q, ["Foundation", "SR Legacy", "Survey (FNDDS)", "Branded"], _ => true, cancellationToken, allWords: true);
             }
 
             // USDA only matches a barcode written exactly as it stored it, which is 12, 13, or 14 digits with leading
             // zeros, so one search asks for every way of writing it, and only exact matches are kept.
             var codes = BarcodeForms(q);
-            return FetchAsync("barcode:" + q, string.Join(" OR ", codes), "Branded",
+            return FetchAsync("barcode:" + q, string.Join(" OR ", codes), ["Branded"],
                 food => food.GtinUpc is { } gtin && codes.Contains(gtin.TrimStart('0').PadLeft(12, '0')), cancellationToken);
         }
 
@@ -82,7 +82,7 @@ namespace Forge.Api.Services
             return $"{system}{middle}{check}";
         }
 
-        private async Task<IReadOnlyList<FoodResult>> FetchAsync(string cacheKey, string query, string dataTypes, Func<UsdaFood, bool> keep,
+        private async Task<IReadOnlyList<FoodResult>> FetchAsync(string cacheKey, string query, string[] dataTypes, Func<UsdaFood, bool> keep,
             CancellationToken cancellationToken, bool allWords = false)
         {
             // A failed search throws before anything is cached, so the next try asks USDA again.
@@ -106,15 +106,16 @@ namespace Forge.Api.Services
                 .ToList();
         }
 
-        private async Task<List<UsdaFood>> SearchUsdaAsync(string query, string dataTypes, bool allWords, CancellationToken cancellationToken)
+        // A POST with the search in its body: USDA's server sporadically turns away the same search sent as a GET with
+        // several data types in the query string ("400 Bad Request" from nginx).
+        private async Task<List<UsdaFood>> SearchUsdaAsync(string query, string[] dataTypes, bool allWords, CancellationToken cancellationToken)
         {
-            var url = "https://api.nal.usda.gov/fdc/v1/foods/search"
-                + $"?api_key={Uri.EscapeDataString(_apiKey)}&query={Uri.EscapeDataString(query)}"
-                + $"&pageSize=80&dataType={dataTypes}&requireAllWords={(allWords ? "true" : "false")}";
+            var url = $"https://api.nal.usda.gov/fdc/v1/foods/search?api_key={Uri.EscapeDataString(_apiKey)}";
             // Someone is waiting on a search: 10 s, then the controller goes on without USDA.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
-            using var response = await _http.GetAsync(url, timeout.Token);
+            // 200 is the most USDA sends at once.
+            using var response = await _http.PostAsJsonAsync(url, new { query, pageSize = 200, dataType = dataTypes, requireAllWords = allWords }, timeout.Token);
             response.EnsureSuccessStatusCode();
             return (await response.Content.ReadFromJsonAsync<UsdaSearch>(timeout.Token))?.Foods ?? [];
         }
@@ -242,7 +243,8 @@ namespace Forge.Api.Services
                 Generic: food.DataType != "Branded",
                 Verified: food.DataType is "Foundation" or "SR Legacy" or "Survey (FNDDS)",
                 Grams: size ?? 100,
-                Portions: portions?.Select(p => new FoodPortion(Label(p)!, p.GramWeight!.Value)).ToList());
+                Portions: portions?.Select(p => new FoodPortion(Label(p)!, p.GramWeight!.Value)).ToList(),
+                FdcId: food.FdcId);
         }
 
         // A label's serving as typed into USDA ("3 ONZ", "4 PIECES | ABOUT"): "3 oz", "4 pieces".
@@ -298,7 +300,8 @@ namespace Forge.Api.Services
     /// </summary>
     public record FoodResult(string Name, string? Brand, string Serving, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
         decimal? Fiber = null, decimal? Sugar = null, decimal? Sodium = null, [property: JsonIgnore] bool Generic = false,
-        bool Verified = false, decimal? Grams = null, IReadOnlyList<FoodPortion>? Portions = null, bool Ai = false, string? Source = null);
+        bool Verified = false, decimal? Grams = null, IReadOnlyList<FoodPortion>? Portions = null, bool Ai = false, string? Source = null,
+        [property: JsonIgnore] int? FdcId = null);
 
     /// <summary>A household measure of a food: "1 cup", and how many grams that is.</summary>
     public record FoodPortion(string Label, decimal Grams);

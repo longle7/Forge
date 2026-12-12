@@ -54,21 +54,23 @@ public class FoodsEndpointTests
                 "sequenceNumber": 1, "measureUnit": { "name": "undetermined" } } ] } ]
         """;
 
-    // USDA answers with `body`; Open Food Facts with `offBody`, which by default finds nothing.
-    private static WebApplicationFactory<Program> FactoryAnswering(HttpStatusCode status, string body, List<Uri>? requests = null,
+    // USDA answers with `body`; Open Food Facts with `offBody`, which by default finds nothing. Without `everydayFoods`,
+    // there are none, so these tests see only what USDA and Open Food Facts send.
+    private static WebApplicationFactory<Program> FactoryAnswering(HttpStatusCode status, string body, List<UsdaRequest>? requests = null,
         string portions = UsdaPortions, string? anyWordBody = null,
         HttpStatusCode offStatus = HttpStatusCode.OK, string offBody = "{}", List<HttpRequestMessage>? offRequests = null,
-        Task? portionsReady = null) =>
+        Task? portionsReady = null, bool everydayFoods = false) =>
         TestDb.Factory().WithWebHostBuilder(b => b.ConfigureTestServices(services =>
         {
             services.AddHttpClient<UsdaClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeUsda(status, body, requests ?? [], portions, anyWordBody, portionsReady));
             services.AddHttpClient<OpenFoodFactsClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeOff(offStatus, offBody, offRequests ?? []));
+            services.AddSingleton(everydayFoods ? CommonFoods.Load() : new CommonFoods([]));
         }));
 
     [Fact]
     public async Task Search_NormalizesToOneServing_AndCachesTheAnswer()
     {
-        var requests = new List<Uri>();
+        var requests = new List<UsdaRequest>();
         using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaAnswer, requests);
         using var client = factory.CreateClient();
 
@@ -86,11 +88,14 @@ public class FoodsEndpointTests
                 new("Chicken breast tenders, breaded, uncooked", null, "3 oz (85 g)", 170m, 0m, 0m, 0m, Verified: true, Grams: 85m),
             ],
             foods!.Select(f => f with { Portions = null })); // a list compares by reference; Search_KeepsEveryPortion checks them
-        var search = requests.First().Query;
-        Assert.Contains("query=greek%20yogurt", search);
-        Assert.Contains("requireAllWords=true", search);
-        Assert.Contains("api_key=DEMO_KEY", search); // no key configured
-        Assert.Contains("fdcIds=171474,2646170,171515", Uri.UnescapeDataString(requests.Last().Query)); // in the order search shows them
+        // A POST with the search in its body (USDA sporadically turns the same GET away).
+        var search = requests.First();
+        Assert.Equal(HttpMethod.Post, search.Method);
+        Assert.Contains("""
+            "query":"greek yogurt","pageSize":200,"dataType":["Foundation","SR Legacy","Survey (FNDDS)","Branded"],"requireAllWords":true
+            """, search.Body);
+        Assert.Contains("api_key=DEMO_KEY", search.Uri.Query); // no key configured
+        Assert.Contains("fdcIds=171474,2646170,171515", Uri.UnescapeDataString(requests.Last().Uri.Query)); // in the order search shows them
         Assert.Equal(2, requests.Count);
 
         await client.GetAsync("/foods?q=Greek%20Yogurt%20"); // same search, other case and spacing
@@ -167,7 +172,7 @@ public class FoodsEndpointTests
     [Fact]
     public async Task Search_FindsSurveyDishes_WithTheirPortions_Verified()
     {
-        var requests = new List<Uri>();
+        var requests = new List<UsdaRequest>();
         using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaSurveyAnswer, requests, portions: UsdaSurveyPortions);
         using var client = factory.CreateClient();
 
@@ -177,20 +182,19 @@ public class FoodsEndpointTests
         Assert.Equal(new FoodResult("Burrito with chicken", null, "1 small burrito (180 g)", 342m, 18m, 0m, 0m, Verified: true, Grams: 180m),
             burrito with { Portions = null });
         Assert.Equal([new FoodPortion("1 small burrito", 180m), new FoodPortion("1 serving", 219m)], burrito.Portions!);
-        Assert.Contains("dataType=Foundation,SR Legacy,Survey (FNDDS),Branded", Uri.UnescapeDataString(requests.First().Query));
     }
 
     [Fact]
     public async Task Search_FindingNothingWithEveryWord_AsksForAnyWord()
     {
-        var requests = new List<Uri>();
+        var requests = new List<UsdaRequest>();
         using var factory = FactoryAnswering(HttpStatusCode.OK, """{ "foods": [] }""", requests, anyWordBody: UsdaAnswer);
         using var client = factory.CreateClient();
 
         var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=greek%20yoghurt");
 
         Assert.Equal(4, foods!.Count);
-        Assert.Contains("requireAllWords=false", requests[1].Query);
+        Assert.Contains("\"requireAllWords\":false", requests[1].Body);
     }
 
     [Fact]
@@ -308,6 +312,60 @@ public class FoodsEndpointTests
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/foods?q=a")).StatusCode);
     }
 
+    // USDA's generic banana (the everyday Banana's own food, 173944) and a branded banana snack.
+    private const string UsdaBananaAnswer = """
+        { "foods": [
+          { "fdcId": 173944, "description": "Bananas, raw", "dataType": "SR Legacy",
+            "foodNutrients": [ { "nutrientNumber": "208", "unitName": "KCAL", "value": 89 } ] },
+          { "description": "BANANA CHIPS", "dataType": "Branded", "brandOwner": "SNACKS INC", "servingSize": 30, "servingSizeUnit": "g",
+            "foodNutrients": [ { "nutrientNumber": "208", "unitName": "KCAL", "value": 520 } ] }
+        ] }
+        """;
+
+    [Fact]
+    public async Task Search_PutsEverydayFoodsFirst_WithoutUsdasCopyOfThem()
+    {
+        using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaBananaAnswer, portions: "[]", everydayFoods: true);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=banana");
+
+        // In a household portion, verified, with every portion for the unit picker.
+        var banana = foods![0];
+        Assert.Equal(("Banana", "1 medium (118 g)", 105m, 118m, true), (banana.Name, banana.Serving, banana.Calories, banana.Grams, banana.Verified));
+        Assert.Contains(new FoodPortion("1 large", 136m), banana.Portions!);
+        Assert.DoesNotContain(foods, f => f.Name == "Bananas, raw");
+        Assert.Contains(foods, f => f.Name == "Banana Chips");
+
+        // Logging it catalogs it as usual.
+        await client.PostAsJsonAsync("/foods/used", new { name = "Banana", brand = (string?)null });
+        using var db = TestDb.Open();
+        Assert.Equal("banana|", Assert.Single(db.Foods).Key);
+    }
+
+    [Fact]
+    public async Task Search_WhenEverythingIsDown_StillFindsEverydayFoods()
+    {
+        using var factory = FactoryAnswering(HttpStatusCode.TooManyRequests, "{}", offStatus: HttpStatusCode.ServiceUnavailable, everydayFoods: true);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=eggs");
+
+        Assert.Equal(("Egg", "1 large (50 g)"), (foods![0].Name, foods[0].Serving));
+    }
+
+    [Fact]
+    public async Task Search_SendsAtMost200Foods()
+    {
+        var many = string.Join(",", Enumerable.Range(1, 250).Select(i => $$"""
+            { "description": "Snack {{i}}", "dataType": "Branded", "foodNutrients": [ { "nutrientNumber": "208", "unitName": "KCAL", "value": 100 } ] }
+            """));
+        using var factory = FactoryAnswering(HttpStatusCode.OK, $$"""{ "foods": [ {{many}} ] }""");
+        using var client = factory.CreateClient();
+
+        Assert.Equal(200, (await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=snack"))!.Count);
+    }
+
     // A barcode search can also match a food whose name or ingredients happen to hold those digits: only the food with
     // that exact barcode counts.
     private const string UsdaBarcodeAnswer = """
@@ -322,7 +380,7 @@ public class FoodsEndpointTests
     [Fact]
     public async Task Search_ByBarcode_AsksForEveryWayOfWritingIt_AndKeepsOnlyThatFood()
     {
-        var requests = new List<Uri>();
+        var requests = new List<UsdaRequest>();
         using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaBarcodeAnswer, requests);
         using var client = factory.CreateClient();
 
@@ -330,22 +388,22 @@ public class FoodsEndpointTests
         var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=0689544083016");
 
         Assert.Equal("Fage Total 0%", Assert.Single(foods!).Name);
-        var query = Uri.UnescapeDataString(requests.Single().Query);
-        Assert.Contains("query=689544083016 OR 0689544083016 OR 00689544083016", query);
-        Assert.Contains("dataType=Branded", query);
-        Assert.Contains("requireAllWords=false", query); // any of the ways of writing it
+        var search = requests.Single().Body;
+        Assert.Contains("\"query\":\"689544083016 OR 0689544083016 OR 00689544083016\"", search);
+        Assert.Contains("\"dataType\":[\"Branded\"]", search);
+        Assert.Contains("\"requireAllWords\":false", search); // any of the ways of writing it
     }
 
     [Fact]
     public async Task Search_ByUpcE_AlsoAsksForTheUpcAItStandsFor()
     {
-        var requests = new List<Uri>();
+        var requests = new List<UsdaRequest>();
         using var factory = FactoryAnswering(HttpStatusCode.OK, """{ "foods": [] }""", requests);
         using var client = factory.CreateClient();
 
         await client.GetAsync("/foods?q=04963406"); // a can of Coca-Cola: UPC-A 049000006346
 
-        Assert.Contains("049000006346", Uri.UnescapeDataString(requests.Single().Query));
+        Assert.Contains("049000006346", requests.Single().Body);
     }
 
     [Fact]
@@ -411,7 +469,7 @@ public class FoodsEndpointTests
         }
 
         // Scanned again, written as 12 digits this time.
-        var requests = new List<Uri>();
+        var requests = new List<UsdaRequest>();
         var offRequests = new List<HttpRequestMessage>();
         using (var factory = FactoryAnswering(HttpStatusCode.OK, UsdaBarcodeAnswer, requests, offRequests: offRequests))
         using (var client = factory.CreateClient())
@@ -634,21 +692,25 @@ public class FoodsEndpointTests
         db.SaveChanges();
     }
 
+    // A request to USDA, with its body read before the request is gone.
+    private record UsdaRequest(HttpMethod Method, Uri Uri, string Body);
+
     // Answers a search with `body` (or `anyWordBody` when not every word is required), and the portions request with `portions`.
     // The portions answer waits for `portionsReady`, if given, like USDA on foods it hasn't been asked about lately.
-    private class FakeUsda(HttpStatusCode status, string body, List<Uri> requests, string portions, string? anyWordBody, Task? portionsReady) : HttpMessageHandler
+    private class FakeUsda(HttpStatusCode status, string body, List<UsdaRequest> requests, string portions, string? anyWordBody, Task? portionsReady) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!;
-            requests.Add(uri);
+            var sent = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            requests.Add(new UsdaRequest(request.Method, uri, sent));
             var search = uri.AbsolutePath.EndsWith("/search");
             if (!search && portionsReady is not null)
             {
                 await portionsReady;
             }
             var answer = !search ? portions
-                : anyWordBody is not null && uri.Query.Contains("requireAllWords=false") ? anyWordBody
+                : anyWordBody is not null && sent.Contains("\"requireAllWords\":false") ? anyWordBody
                 : body;
             return new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
         }
