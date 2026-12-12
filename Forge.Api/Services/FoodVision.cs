@@ -6,14 +6,17 @@ namespace Forge.Api.Services
 {
     /// <summary>
     /// Reads food from a photo (a nutrition label, or a plate of food) or from what you said you ate (ClaudeFoodVision;
-    /// faked in tests).
+    /// faked in tests). `apiKey` is the user's own Anthropic API key, for that call only; null uses the server's.
     /// </summary>
     public interface IFoodVision
     {
-        Task<LabelReading> ReadLabelAsync(byte[] jpeg, CancellationToken cancellationToken);
-        Task<MealReading> ReadMealAsync(byte[] jpeg, CancellationToken cancellationToken);
-        Task<MealReading> ReadDescriptionAsync(string description, CancellationToken cancellationToken);
-        Task<FoodSearchReading> SearchFoodsAsync(string query, CancellationToken cancellationToken);
+        Task<LabelReading> ReadLabelAsync(byte[] jpeg, string? apiKey, CancellationToken cancellationToken);
+        Task<MealReading> ReadMealAsync(byte[] jpeg, string? apiKey, CancellationToken cancellationToken);
+        Task<MealReading> ReadDescriptionAsync(string description, string? apiKey, CancellationToken cancellationToken);
+        Task<FoodSearchReading> SearchFoodsAsync(string query, string? apiKey, CancellationToken cancellationToken);
+
+        /// <summary>Throws AnthropicUnauthorizedException if Anthropic doesn't take `apiKey`. Free: it lists the models.</summary>
+        Task CheckKeyAsync(string apiKey, CancellationToken cancellationToken);
     }
 
     /// <summary>What a nutrition label says, per serving as printed. Found is false when there's no readable label.</summary>
@@ -36,17 +39,17 @@ namespace Forge.Api.Services
     public record SearchedFood(string Name, string Brand, string Serving, decimal Grams, decimal Calories, decimal Protein, decimal Carbs, decimal Fat,
         decimal? Fiber, decimal? Sugar, decimal? Sodium, string Source);
 
-    /// <summary>Scanning isn't set up: no Anthropic:ApiKey is configured.</summary>
-    public class ScanNotConfiguredException() : Exception("Scanning isn't set up: set Anthropic:ApiKey.");
+    /// <summary>Scanning isn't set up: the user sent no API key of their own, and no Anthropic:ApiKey is configured.</summary>
+    public class ScanNotConfiguredException() : Exception("No Anthropic API key: the user's own, or Anthropic:ApiKey.");
 
     /// <summary>Claude answered, but not with a reading (it declined, or the answer didn't parse).</summary>
     public class ScanUnreadableException(string message) : Exception(message);
 
     /// <summary>
     /// Reads food photos and descriptions with Claude: the photo (or the words) and an instruction go in, and structured output (a JSON schema)
-    /// guarantees the answer's shape. Anthropic:ApiKey is required (user-secrets locally, a Container App secret in
-    /// production); Anthropic:Model picks the model (default claude-opus-5-5; claude-haiku-5-5 costs far less per
-    /// scan). Server-side refusal fallback is on, so a rare safety decline is answered by another model in the same call.
+    /// guarantees the answer's shape. Each call uses the user's own API key when they sent one, otherwise Anthropic:ApiKey
+    /// (user-secrets locally; production has none, so users bring their own); Anthropic:Model picks the model (default
+    /// claude-opus-5-5; claude-haiku-5-5 costs far less per scan). Server-side refusal fallback is on, so a rare safety decline is answered by another model in the same call.
     /// </summary>
     public class ClaudeFoodVision : IFoodVision
     {
@@ -131,31 +134,45 @@ namespace Forge.Api.Services
 
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-        private readonly AnthropicClient? _client;
+        // One connection pool for every call's client; the SDK times each request itself.
+        private static readonly HttpClient SharedHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
+
+        private readonly string? _serverKey;
+        private readonly HttpClient? _http;
         private readonly string _model;
 
         // `http` lets tests see the request and answer it; the app leaves it to the SDK.
         public ClaudeFoodVision(IConfiguration config, HttpClient? http = null)
         {
-            var apiKey = config["Anthropic:ApiKey"];
-            _client = string.IsNullOrWhiteSpace(apiKey) ? null
-                : http is null ? new AnthropicClient { ApiKey = apiKey }
-                : new AnthropicClient { ApiKey = apiKey, HttpClient = http, MaxRetries = 0 };
+            _serverKey = config["Anthropic:ApiKey"] is { } key && !string.IsNullOrWhiteSpace(key) ? key : null;
+            _http = http;
             _model = config["Anthropic:Model"] is { Length: > 0 } model ? model : "claude-opus-5-5";
         }
 
-        public Task<LabelReading> ReadLabelAsync(byte[] jpeg, CancellationToken cancellationToken) =>
-            AskAsync<LabelReading>(Image(jpeg), LabelInstructions, LabelSchema, "that photo", cancellationToken);
+        public Task<LabelReading> ReadLabelAsync(byte[] jpeg, string? apiKey, CancellationToken cancellationToken) =>
+            AskAsync<LabelReading>(Image(jpeg), LabelInstructions, LabelSchema, "that photo", apiKey, cancellationToken);
 
-        public Task<MealReading> ReadMealAsync(byte[] jpeg, CancellationToken cancellationToken) =>
-            AskAsync<MealReading>(Image(jpeg), MealInstructions, MealSchema, "that photo", cancellationToken);
+        public Task<MealReading> ReadMealAsync(byte[] jpeg, string? apiKey, CancellationToken cancellationToken) =>
+            AskAsync<MealReading>(Image(jpeg), MealInstructions, MealSchema, "that photo", apiKey, cancellationToken);
 
-        public Task<MealReading> ReadDescriptionAsync(string description, CancellationToken cancellationToken) =>
-            AskAsync<MealReading>(new BetaTextBlockParam { Text = description }, DescriptionInstructions, MealSchema, "that", cancellationToken);
+        public Task<MealReading> ReadDescriptionAsync(string description, string? apiKey, CancellationToken cancellationToken) =>
+            AskAsync<MealReading>(new BetaTextBlockParam { Text = description }, DescriptionInstructions, MealSchema, "that", apiKey, cancellationToken);
 
         // Searches the web (3 searches at most) for official nutrition, so a chain's bowl comes with the chain's numbers.
-        public Task<FoodSearchReading> SearchFoodsAsync(string query, CancellationToken cancellationToken) =>
-            AskAsync<FoodSearchReading>(new BetaTextBlockParam { Text = query }, SearchInstructions, SearchSchema, "that", cancellationToken, searchTheWeb: true);
+        public Task<FoodSearchReading> SearchFoodsAsync(string query, string? apiKey, CancellationToken cancellationToken) =>
+            AskAsync<FoodSearchReading>(new BetaTextBlockParam { Text = query }, SearchInstructions, SearchSchema, "that", apiKey, cancellationToken, searchTheWeb: true);
+
+        public Task CheckKeyAsync(string apiKey, CancellationToken cancellationToken) =>
+            Client(apiKey).Models.List(cancellationToken: cancellationToken);
+
+        // A client for one call, with the user's key if they sent one, else the server's (neither: not configured).
+        private AnthropicClient Client(string? apiKey)
+        {
+            var key = apiKey ?? _serverKey ?? throw new ScanNotConfiguredException();
+            return _http is null
+                ? new AnthropicClient { ApiKey = key, HttpClient = SharedHttp }
+                : new AnthropicClient { ApiKey = key, HttpClient = _http, MaxRetries = 0 };
+        }
 
         private static BetaImageBlockParam Image(byte[] jpeg) =>
             new() { Source = new BetaBase64ImageSource { Data = Convert.ToBase64String(jpeg), MediaType = MediaType.ImageJpeg } };
@@ -164,12 +181,9 @@ namespace Forge.Api.Services
         // With `searchTheWeb`, Claude may search the web (the API runs the searches; a turn it pauses is resent as it came,
         // to carry on) and answers by calling report_foods; otherwise it answers with structured output.
         private async Task<T> AskAsync<T>(BetaContentBlockParam food, string instructions, Dictionary<string, JsonElement> schema, string what,
-            CancellationToken cancellationToken, bool searchTheWeb = false)
+            string? apiKey, CancellationToken cancellationToken, bool searchTheWeb = false)
         {
-            if (_client is null)
-            {
-                throw new ScanNotConfiguredException();
-            }
+            var client = Client(apiKey);
 
             List<BetaMessageParam> messages =
             [
@@ -211,7 +225,7 @@ namespace Forge.Api.Services
                         Container = container,
                     };
                 }
-                response = await _client.Beta.Messages.Create(request, cancellationToken);
+                response = await client.Beta.Messages.Create(request, cancellationToken);
                 if (response.Container is { } live)
                 {
                     container = live.ID;

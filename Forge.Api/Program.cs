@@ -43,7 +43,7 @@ builder.Services.AddHttpClient<OpenFoodFactsClient>(client =>
 // Off until FatSecret:ClientId and FatSecret:ClientSecret are set (see FatSecretClient).
 builder.Services.AddHttpClient<FatSecretClient>(client => client.Timeout = TimeSpan.FromSeconds(10));
 
-// Photo scanning: Claude reads nutrition labels and plates (see ClaudeFoodVision; needs Anthropic:ApiKey).
+// Photo scanning: Claude reads nutrition labels and plates (see ClaudeFoodVision; with the user's own key, or Anthropic:ApiKey).
 builder.Services.AddSingleton<IFoodVision, ClaudeFoodVision>();
 // What search showed (food search and AI search), so logging one saves it to the catalog (see ServedFoods).
 builder.Services.AddSingleton<ServedFoods>();

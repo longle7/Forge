@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { describeMeal, MEALS, randomId, saveFoodEntry, scanLabel, scanMeal, type Meal, type ScannedFood } from './api'
-import { field, Notice, plainButton, primaryButton, Sheet, tintedButton } from './components'
+import { AiErrorNotice, field, Notice, plainButton, primaryButton, Sheet, tintedButton } from './components'
 import { Icon, type IconName } from './icons'
 import { haptic } from './notify'
 import { formatKcal, MICROS, optionalNumber } from './nutrition'
@@ -77,7 +77,7 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
           <span className="block text-[13px] text-muted">Tell Forge what you ate</span>
         </span>
       </button>
-      {error && step?.at !== 'speaking' && <Notice tone="error">{error}</Notice>}
+      {error && step?.at !== 'speaking' && <AiErrorNotice error={error} />}
 
       {step?.at === 'speaking' && <SayMeal initial={step.input as string} error={error} onDone={(text) => readOrAsk('voice', text)} onClose={close} />}
 
@@ -186,6 +186,7 @@ function useDictation(onHeard: (text: string) => void) {
 function SayMeal({ initial, error, onDone, onClose }: { initial: string; error?: string; onDone: (text: string) => void; onClose: () => void }) {
   const [text, setText] = useState(initial)
   const dictation = useDictation(setText)
+  const problem = dictation.failed ?? error
   const done = () => {
     if (dictation.listening) dictation.toggle(text)
     onDone(text.trim())
@@ -211,7 +212,7 @@ function SayMeal({ initial, error, onDone, onClose }: { initial: string; error?:
       ) : (
         <p className="text-[13px] text-muted">Tap the mic on your keyboard to speak.</p>
       )}
-      {(dictation.failed ?? error) && <Notice tone="error">{dictation.failed ?? error}</Notice>}
+      {problem && <AiErrorNotice error={problem} />}
       <button onClick={done} disabled={!text.trim()} className={primaryButton}>
         <Icon name="sparkles" className="size-5" />
         Work Out Calories

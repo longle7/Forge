@@ -1,0 +1,11 @@
+{
+  "name": "forge-secure-key",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Keeps your Claude API key in the iPhone's Keychain, on this device only.",
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  }
+}

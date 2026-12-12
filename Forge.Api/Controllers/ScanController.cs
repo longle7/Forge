@@ -14,13 +14,17 @@ namespace Forge.Api.Controllers
     /// in a multipart form field named "image", or what you said you ate (POST /scan/describe). The app shows what comes
     /// back for you to check and edit before logging it. AI search (POST /scan/search) looks up foods search didn't find.
     /// Photos and words go to Claude (IFoodVision) and are never stored. Each scan costs money, so there's a daily cap per user
-    /// (Scan:PerUserDaily) and for everyone together (Scan:GlobalDaily).
+    /// (Scan:PerUserDaily) and for everyone together (Scan:GlobalDaily), unless the user sends their own Anthropic API key
+    /// (the X-Anthropic-Key header, kept on their phone): then Anthropic bills them, nothing's capped or counted, and the
+    /// key is used for that call only, never stored or logged. POST /scan/key-check checks a key before the app saves it.
     /// </summary>
     [ApiController]
     [Route("scan")]
     public class ScanController : ControllerBase
     {
         public const long MaxImageBytes = 5 * 1024 * 1024; // the app sends ~200 KB; this leaves room for a full photo
+        public const string KeyHeader = "X-Anthropic-Key";
+        private const string KeyRejected = "Your Claude API key was rejected. Check it in Settings.";
 
         private readonly ForgeDbContext _db;
         private readonly IFoodVision _vision;
@@ -42,10 +46,10 @@ namespace Forge.Api.Controllers
         // POST /scan/label: what one serving of a packaged food is, read from its Nutrition Facts label.
         [HttpPost("label")]
         [RequestSizeLimit(MaxImageBytes + 64 * 1024)]
-        public Task<IActionResult> Label(IFormFile image, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, CancellationToken cancellationToken) =>
-            ScanPhotoAsync(image, userId, async jpeg =>
+        public Task<IActionResult> Label(IFormFile image, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, [FromHeader(Name = KeyHeader), MaxLength(200)] string? apiKey, CancellationToken cancellationToken) =>
+            ScanPhotoAsync(image, userId, apiKey, async (jpeg, key) =>
             {
-                var label = await _vision.ReadLabelAsync(jpeg, cancellationToken);
+                var label = await _vision.ReadLabelAsync(jpeg, key, cancellationToken);
                 return label.Found
                     ? Ok(new ScannedFood(label.Name.Trim(), string.IsNullOrWhiteSpace(label.Serving) ? "1 serving" : label.Serving.Trim(), Round(label.Calories, 0), Round(label.Protein), Round(label.Carbs), Round(label.Fat), Optional(label.Fiber), Optional(label.Sugar), Optional(label.Sodium, 0)))
                     : Problem(title: "Couldn't find a nutrition label in that photo. Try again with the whole label in view.", statusCode: StatusCodes.Status422UnprocessableEntity);
@@ -54,25 +58,25 @@ namespace Forge.Api.Controllers
         // POST /scan/meal: the foods on a plate, each with an estimated portion and its nutrition.
         [HttpPost("meal")]
         [RequestSizeLimit(MaxImageBytes + 64 * 1024)]
-        public Task<IActionResult> Meal(IFormFile image, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, CancellationToken cancellationToken) =>
-            ScanPhotoAsync(image, userId, async jpeg =>
-                Foods(await _vision.ReadMealAsync(jpeg, cancellationToken), "Couldn't spot any food in that photo. Try again with the plate in view."));
+        public Task<IActionResult> Meal(IFormFile image, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, [FromHeader(Name = KeyHeader), MaxLength(200)] string? apiKey, CancellationToken cancellationToken) =>
+            ScanPhotoAsync(image, userId, apiKey, async (jpeg, key) =>
+                Foods(await _vision.ReadMealAsync(jpeg, key, cancellationToken), "Couldn't spot any food in that photo. Try again with the plate in view."));
 
         // POST /scan/describe: the foods in what you said you ate ({ "text": "two eggs and toast" }), each with an
         // estimated portion and its nutrition. The app turns speech into this text on the phone.
         [HttpPost("describe")]
-        public Task<IActionResult> Describe(DescribeRequest request, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, CancellationToken cancellationToken) =>
-            ScanAsync(userId, async () =>
-                Foods(await _vision.ReadDescriptionAsync(request.Text.Trim(), cancellationToken), "Couldn't pick out any food in that. Try saying what you ate, like \"two eggs and toast\"."));
+        public Task<IActionResult> Describe(DescribeRequest request, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, [FromHeader(Name = KeyHeader), MaxLength(200)] string? apiKey, CancellationToken cancellationToken) =>
+            ScanAsync(userId, apiKey, async key =>
+                Foods(await _vision.ReadDescriptionAsync(request.Text.Trim(), key, cancellationToken), "Couldn't pick out any food in that. Try saying what you ate, like \"two eggs and toast\"."));
 
         // POST /scan/search { "query": "chipotle chicken bowl" }: foods matching what was typed into food search, looked
         // up on the web by Claude, best match first, each per one serving like GET /foods' foods. Logging one saves it to
         // the catalog (POST /foods/used), marked as AI, so the next search finds it without asking Claude.
         [HttpPost("search")]
-        public Task<IActionResult> Search(AiSearchRequest request, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, CancellationToken cancellationToken) =>
-            ScanAsync(userId, async () =>
+        public Task<IActionResult> Search(AiSearchRequest request, [FromHeader(Name = "X-User-Id"), Required, MaxLength(100)] string userId, [FromHeader(Name = KeyHeader), MaxLength(200)] string? apiKey, CancellationToken cancellationToken) =>
+            ScanAsync(userId, apiKey, async key =>
             {
-                var foods = (await _vision.SearchFoodsAsync(request.Query.Trim(), cancellationToken)).Foods
+                var foods = (await _vision.SearchFoodsAsync(request.Query.Trim(), key, cancellationToken)).Foods
                     .Where(f => !string.IsNullOrWhiteSpace(f.Name) && f.Calories <= MaxCalories
                         && new decimal?[] { f.Grams, f.Calories, f.Protein, f.Carbs, f.Fat, f.Fiber, f.Sugar, f.Sodium }.All(n => n is not < 0))
                     // Cut to what a food log entry holds (FoodEntryRequest), so a wordy answer still logs.
@@ -86,6 +90,25 @@ namespace Forge.Api.Controllers
                     : Problem(title: "Couldn't find that food. Try other words, or use Quick Add.", statusCode: StatusCodes.Status422UnprocessableEntity);
             });
 
+        // POST /scan/key-check: 204 if Anthropic takes the X-Anthropic-Key key, 422 if not. Free, so not capped or counted.
+        [HttpPost("key-check")]
+        public async Task<IActionResult> KeyCheck([FromHeader(Name = KeyHeader), Required, MaxLength(200)] string apiKey, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await _vision.CheckKeyAsync(apiKey.Trim(), cancellationToken);
+                return NoContent();
+            }
+            catch (AnthropicUnauthorizedException)
+            {
+                return Problem(title: KeyRejected, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (Exception e) when (e is AnthropicApiException or AnthropicIOException or TaskCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                return Problem(title: "Couldn't reach Anthropic to check your key. Try again in a minute.", statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+        }
+
         // A meal's foods, ready to check and log, or `nothingFound` (422) when there are none.
         private IActionResult Foods(MealReading meal, string nothingFound)
         {
@@ -97,7 +120,7 @@ namespace Forge.Api.Controllers
         }
 
         // Checks the photo, then scans it (ScanAsync).
-        private async Task<IActionResult> ScanPhotoAsync(IFormFile? image, string userId, Func<byte[], Task<IActionResult>> read)
+        private async Task<IActionResult> ScanPhotoAsync(IFormFile? image, string userId, string? apiKey, Func<byte[], string?, Task<IActionResult>> read)
         {
             if (image is null || image.Length == 0 || !image.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
             {
@@ -113,19 +136,22 @@ namespace Forge.Api.Controllers
             using var buffer = new MemoryStream();
             await image.CopyToAsync(buffer);
             var jpeg = buffer.ToArray();
-            return await ScanAsync(userId, () => read(jpeg));
+            return await ScanAsync(userId, apiKey, key => read(jpeg, key));
         }
 
-        // Checks today's caps, runs the scan, and counts it once Claude has answered (that's when it costs).
-        private async Task<IActionResult> ScanAsync(string userId, Func<Task<IActionResult>> read)
+        // Checks today's caps, runs the scan with the user's own key (`read` gets it; null when they sent none), and counts
+        // it once Claude has answered (that's when it costs). With their own key it's on their Anthropic bill: no caps, not
+        // counted.
+        private async Task<IActionResult> ScanAsync(string userId, string? apiKey, Func<string?, Task<IActionResult>> read)
         {
+            var ownKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim();
             var today = DateOnly.FromDateTime(DateTime.UtcNow);
-            var usage = await _db.ScanUsage.FindAsync(userId, today);
-            if ((usage?.Count ?? 0) >= _perUserDaily)
+            var usage = ownKey is null ? await _db.ScanUsage.FindAsync(userId, today) : null;
+            if (ownKey is null && (usage?.Count ?? 0) >= _perUserDaily)
             {
                 return Problem(title: $"You've used today's {_perUserDaily} scans. They reset tomorrow; search and Quick Add still work.", statusCode: StatusCodes.Status429TooManyRequests);
             }
-            if (await _db.ScanUsage.Where(u => u.Day == today).SumAsync(u => u.Count) >= _globalDaily)
+            if (ownKey is null && await _db.ScanUsage.Where(u => u.Day == today).SumAsync(u => u.Count) >= _globalDaily)
             {
                 return Problem(title: "Scanning has reached today's limit. Try again tomorrow; search and Quick Add still work.", statusCode: StatusCodes.Status429TooManyRequests);
             }
@@ -133,15 +159,24 @@ namespace Forge.Api.Controllers
             IActionResult result;
             try
             {
-                result = await read();
+                result = await read(ownKey);
             }
             catch (ScanNotConfiguredException)
             {
-                return Problem(title: "Scanning isn't set up yet. Search and Quick Add still work.", statusCode: StatusCodes.Status503ServiceUnavailable);
+                return Problem(title: "Add your Claude API key in Settings to use AI features.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
             catch (ScanUnreadableException e)
             {
                 result = Problem(title: e.Message, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (AnthropicUnauthorizedException) when (ownKey is not null)
+            {
+                // 422, not 401: a 401 tells the app your sign-in stopped working.
+                return Problem(title: KeyRejected, statusCode: StatusCodes.Status422UnprocessableEntity);
+            }
+            catch (AnthropicBadRequestException e) when (ownKey is not null && e.Message.Contains("credit balance", StringComparison.OrdinalIgnoreCase))
+            {
+                return Problem(title: "Your Anthropic account is out of credits. Add credits at console.anthropic.com.", statusCode: StatusCodes.Status422UnprocessableEntity);
             }
             catch (AnthropicUnauthorizedException e)
             {
@@ -160,7 +195,11 @@ namespace Forge.Api.Controllers
                 return Problem(title: "Scanning isn't available right now. Try again in a minute.", statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
-            // Claude answered (paid for, read or not): count it.
+            // Claude answered (paid for, read or not): count it, unless the user paid.
+            if (ownKey is not null)
+            {
+                return result;
+            }
             if (usage is null)
             {
                 _db.ScanUsage.Add(new ScanUsage { UserId = userId, Day = today, Count = 1 });

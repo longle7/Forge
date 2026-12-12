@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { forgetRemembered, read, readJson, write } from './cache'
+import { getKey } from './claudeKey'
 import { enqueue, type PendingWrite } from './outbox'
 
 // Types mirror the Forge API responses (camelCase JSON).
@@ -407,6 +408,16 @@ export interface ScannedFood extends Nutrition, Micros {
 // Claude takes a few seconds to read a photo or a description, and up to ~20 to look a food up on the web: allow
 // longer than ordinary requests.
 const SCAN_TIMEOUT_MS = 60_000
+
+// The header with your own Claude API key (claudeKey.ts), sent on AI requests and nowhere else.
+const claudeKeyHeader = (key: string) => ({ 'X-Anthropic-Key': key })
+
+// An AI request (/scan/*), with your own Claude API key when one is saved, so Anthropic bills your account.
+async function askClaude<T>(path: string, init: RequestInit): Promise<T> {
+  const key = await getKey()
+  return api<T>(path, key ? { ...init, headers: claudeKeyHeader(key) } : init)
+}
+
 const photoForm = (photo: Blob) => {
   const form = new FormData()
   form.append('image', photo, 'photo.jpg')
@@ -414,18 +425,21 @@ const photoForm = (photo: Blob) => {
 }
 
 /** One serving of a packaged food, read from a photo of its Nutrition Facts label. */
-export const scanLabel = (photo: Blob) => api<ScannedFood>('/scan/label', photoForm(photo))
+export const scanLabel = (photo: Blob) => askClaude<ScannedFood>('/scan/label', photoForm(photo))
 
 /** Each food on a plate, with an estimated portion, read from a photo. */
-export const scanMeal = (photo: Blob) => api<ScannedFood[]>('/scan/meal', photoForm(photo))
+export const scanMeal = (photo: Blob) => askClaude<ScannedFood[]>('/scan/meal', photoForm(photo))
 
 /** Each food in what you said you ate ("two eggs and toast"), with an estimated portion. */
 export const describeMeal = (text: string) =>
-  api<ScannedFood[]>('/scan/describe', { method: 'POST', body: JSON.stringify({ text }), signal: AbortSignal.timeout(SCAN_TIMEOUT_MS) })
+  askClaude<ScannedFood[]>('/scan/describe', { method: 'POST', body: JSON.stringify({ text }), signal: AbortSignal.timeout(SCAN_TIMEOUT_MS) })
 
 /** Foods matching what was typed into search, looked up on the web by Claude, for when search doesn't have it. Counts as a scan. */
 export const aiSearchFoods = (query: string) =>
-  api<FoodResult[]>('/scan/search', { method: 'POST', body: JSON.stringify({ query }), signal: AbortSignal.timeout(SCAN_TIMEOUT_MS) })
+  askClaude<FoodResult[]>('/scan/search', { method: 'POST', body: JSON.stringify({ query }), signal: AbortSignal.timeout(SCAN_TIMEOUT_MS) })
+
+/** Resolves if Anthropic takes `key` (a free call); rejects with what to show if not. */
+export const checkClaudeKey = (key: string) => api<void>('/scan/key-check', { method: 'POST', headers: claudeKeyHeader(key) })
 
 // Who you are. On the iPhone: Sign in with Apple, traded for Forge's token for your account (sent as "Authorization:
 // Bearer"), so your data follows you to a new phone, or back after deleting the app. In a browser (development only):
