@@ -454,6 +454,67 @@ public class FoodsEndpointTests
         Assert.Null(food.Barcode);
     }
 
+    [Fact]
+    public async Task Used_AnAiSearchFood_SavesItAsAiSearchShowedIt_AndSearchFindsItThere()
+    {
+        using var factory = FactoryAnswering(HttpStatusCode.TooManyRequests, "{}", offStatus: HttpStatusCode.ServiceUnavailable)
+            .WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IFoodVision>(new ScanEndpointTests.FakeVision())));
+        using var client = factory.ClientFor("alice");
+        var bigMac = Assert.Single((await (await client.PostAsJsonAsync("/scan/search", new { query = "big mac" })).Content.ReadFromJsonAsync<List<FoodResult>>())!);
+
+        await client.PostAsJsonAsync("/foods/used", new { name = "Big Mac", brand = "McDonald's", ai = true });
+
+        using var db = TestDb.Open();
+        var food = Assert.Single(db.Foods);
+        Assert.Equal("ai:big mac|mcdonald's", food.Key);
+        Assert.Equal(bigMac, JsonSerializer.Deserialize<FoodResult>(food.Json, JsonSerializerOptions.Web));
+        Assert.True(bigMac.Ai);
+        Assert.False(food.Generic);
+        Assert.Equal([bigMac], await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=big%20mac")); // no Claude call this time
+    }
+
+    [Fact]
+    public async Task AnAiFood_NamedLikeASearchFood_NeverReplacesIt()
+    {
+        var vision = new ScanEndpointTests.FakeVision
+        {
+            Search = new([new("Greek Yogurt, Plain", "Fage Usa Dairy Industry", "1 cup", 227, 999, 1, 1, 1, null, null, null, "estimate")]),
+        };
+        using var factory = FactoryAnswering(HttpStatusCode.OK, UsdaAnswer)
+            .WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IFoodVision>(vision)));
+        using var client = factory.ClientFor("alice");
+        await client.GetAsync("/foods?q=greek%20yogurt");
+        await client.PostAsJsonAsync("/scan/search", new { query = "greek yogurt" });
+
+        // The search's row, then the AI one: each saves its own copy, in its own catalog row.
+        await client.PostAsJsonAsync("/foods/used", new { name = "Greek Yogurt, Plain", brand = "Fage Usa Dairy Industry" });
+        await client.PostAsJsonAsync("/foods/used", new { name = "Greek Yogurt, Plain", brand = "Fage Usa Dairy Industry", ai = true });
+
+        using (var db = TestDb.Open())
+        {
+            var foods = db.Foods.ToDictionary(f => f.Key, f => JsonSerializer.Deserialize<FoodResult>(f.Json, JsonSerializerOptions.Web)!);
+            Assert.Equal(100m, foods["greek yogurt, plain|fage usa dairy industry"].Calories);
+            Assert.False(foods["greek yogurt, plain|fage usa dairy industry"].Ai);
+            Assert.Equal(999m, foods["ai:greek yogurt, plain|fage usa dairy industry"].Calories);
+        }
+        // Both in the catalog, and USDA finds it again: one row, USDA's.
+        var found = (await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=greek%20yogurt"))!;
+        Assert.Equal(100m, Assert.Single(found, f => f.Name == "Greek Yogurt, Plain").Calories);
+    }
+
+    [Fact]
+    public async Task Search_OfEqualMatches_PutsAiFoodsLast()
+    {
+        AddToCatalog(Yogurt("Fage") with { Ai = true }, uses: 9);
+        AddToCatalog(Yogurt("Chobani"), uses: 1);
+        using var factory = FactoryAnswering(HttpStatusCode.TooManyRequests, "{}", offStatus: HttpStatusCode.ServiceUnavailable);
+        using var client = factory.CreateClient();
+
+        var foods = await client.GetFromJsonAsync<List<FoodResult>>("/foods?q=greek%20yogurt");
+
+        Assert.Equal([Yogurt("Chobani"), Yogurt("Fage") with { Ai = true }], foods);
+    }
+
     // FatSecret's foods.search: a brand food, whose details give its servings, and a generic one whose details fail.
     private const string FatSecretAnswer = """
         { "foods": { "food": [
@@ -565,7 +626,7 @@ public class FoodsEndpointTests
         using var db = TestDb.Open();
         db.Foods.Add(new CatalogFood
         {
-            Key = $"{food.Name}|{food.Brand}".ToLowerInvariant(),
+            Key = $"{(food.Ai ? "ai:" : "")}{food.Name}|{food.Brand}".ToLowerInvariant(),
             Json = JsonSerializer.Serialize(food, JsonSerializerOptions.Web),
             Uses = uses,
             LastUsedUtc = DateTime.UtcNow,

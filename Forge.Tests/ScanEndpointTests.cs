@@ -116,6 +116,63 @@ public class ScanEndpointTests : IDisposable
     }
 
     [Fact]
+    public async Task Search_ReturnsAiFoods_AsSearchResults_DroppingBadOnes_AndCountsAsAScan()
+    {
+        _vision.Search = new FoodSearchReading(
+        [
+            new(" Chicken Burrito Bowl ", "CHIPOTLE", "1 bowl (510 g)", 510.4m, 650.4m, 51.04m, 64, 22.5m, 12, 5, 1810.6m, "chipotle.com"),
+            new("Chicken Bowl, light rice", "", "", 400, 500, 45, 40, 18, null, null, null, "estimate"),
+            new(" ", "", "1 bowl", 400, 500, 45, 40, 18, null, null, null, "estimate"), // no name
+            new("Mystery bowl", "", "1 bowl", 400, 500, -1, 40, 18, null, null, null, "estimate"), // negative protein
+            new("Family tray", "", "1 tray", 4000, 9000, 300, 900, 400, null, null, null, "estimate"), // more than one serving could be
+        ]);
+        using var alice = _factory.ClientFor("alice");
+
+        var response = await alice.PostAsJsonAsync("/scan/search", new { query = "  chipotle chicken bowl " });
+
+        Assert.Equal(
+            [
+                new("Chicken Burrito Bowl", "Chipotle", "1 bowl (510 g)", 650m, 51m, 64m, 22.5m, 12m, 5m, 1811m, Grams: 510.4m, Ai: true, Source: "chipotle.com"),
+                new("Chicken Bowl, light rice", null, "400 g", 500m, 45m, 40m, 18m, Grams: 400m, Ai: true, Source: "estimate"),
+            ],
+            await response.Content.ReadFromJsonAsync<List<FoodResult>>());
+        Assert.Equal("chipotle chicken bowl", _vision.Query);
+        using var db = TestDb.Open();
+        Assert.Equal(1, db.ScanUsage.Single().Count); // a Claude call like a scan, so it shares the daily caps
+    }
+
+    [Fact]
+    public async Task Search_CutsWordyAnswers_ToWhatAFoodLogEntryHolds()
+    {
+        _vision.Search = new FoodSearchReading([new(new string('n', 250), new string('b', 150), new string('s', 150), 100, 100, 1, 1, 1, null, null, null, new string('w', 150))]);
+        using var alice = _factory.ClientFor("alice");
+
+        var food = Assert.Single((await (await alice.PostAsJsonAsync("/scan/search", new { query = "something wordy" })).Content.ReadFromJsonAsync<List<FoodResult>>())!);
+
+        Assert.Equal((200, 100, 100, 100), (food.Name.Length, food.Serving.Length, food.Brand!.Length, food.Source!.Length));
+        // So it logs.
+        var logged = await alice.PutAsJsonAsync($"/food-log/{Guid.NewGuid()}", new { date = "2026-12-12", meal = "lunch", name = food.Name, serving = food.Serving, servings = 1, calories = food.Calories, protein = food.Protein, carbs = food.Carbs, fat = food.Fat });
+        Assert.True(logged.IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task Search_FindingNothing_Returns422_ButCounts_AndAOneLetterQuery_400()
+    {
+        _vision.Search = new FoodSearchReading([]);
+        using var alice = _factory.ClientFor("alice");
+
+        var nothing = await alice.PostAsJsonAsync("/scan/search", new { query = "asdfgh" });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, nothing.StatusCode);
+        Assert.Contains("Couldn't find that food", await nothing.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.PostAsJsonAsync("/scan/search", new { query = "a" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await alice.PostAsJsonAsync("/scan/search", new { query = new string('a', 101) })).StatusCode);
+        Assert.Equal(1, _vision.Calls);
+        using var db = TestDb.Open();
+        Assert.Equal(1, db.ScanUsage.Single().Count);
+    }
+
+    [Fact]
     public async Task EachUser_HasADailyCap_AndEveryoneTogetherToo()
     {
         using var alice = _factory.ClientFor("alice");
@@ -145,6 +202,7 @@ public class ScanEndpointTests : IDisposable
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Contains("isn't set up yet", await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await alice.PostAsJsonAsync("/scan/search", new { query = "big mac" })).StatusCode);
         using var db = TestDb.Open();
         Assert.Empty(db.ScanUsage);
     }
@@ -161,7 +219,8 @@ public class ScanEndpointTests : IDisposable
         Assert.Equal(0, _vision.Calls);
     }
 
-    private class FakeVision : IFoodVision
+    // Used by FoodsEndpointTests too, to log an AI search's food.
+    internal class FakeVision : IFoodVision
     {
         public LabelReading Label { get; set; } = new(true, "Oats", "1/2 cup (40 g)", 150, 5, 27, 3);
         public MealReading Meal { get; set; } = new([new("Apple", 180, 95, 0.5m, 25, 0.3m)]);
@@ -186,6 +245,16 @@ public class ScanEndpointTests : IDisposable
             Calls++;
             Description = description;
             return Task.FromResult(Meal);
+        }
+
+        public FoodSearchReading Search { get; set; } = new([new("Big Mac", "McDonald's", "1 sandwich (219 g)", 219, 590, 25, 46, 34, 3, 9, 1050, "mcdonalds.com")]);
+        public string? Query { get; private set; }
+
+        public Task<FoodSearchReading> SearchFoodsAsync(string query, CancellationToken cancellationToken)
+        {
+            Calls++;
+            Query = query;
+            return Task.FromResult(Search);
         }
     }
 }

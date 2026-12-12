@@ -519,7 +519,7 @@ export function NotFound({
 }
 
 /** A food in a list: its name (checked when USDA measured it), a detail line (brand, serving), and its calories. */
-export function FoodRow({ name, verified, detail, calories, onClick }: { name: string; verified?: boolean; detail: ReactNode; calories: number; onClick: () => void }) {
+export function FoodRow({ name, verified, ai, detail, calories, onClick }: { name: string; verified?: boolean; ai?: boolean; detail: ReactNode; calories: number; onClick: () => void }) {
   return (
     <button onClick={onClick} className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left active:bg-fill">
       <span className="min-w-0 flex-1">
@@ -528,6 +528,11 @@ export function FoodRow({ name, verified, detail, calories, onClick }: { name: s
           {verified && (
             <span role="img" aria-label="Verified: USDA" title="Verified: USDA" className="grid size-4 shrink-0 place-items-center rounded-full bg-green-strong text-white">
               <Icon name="check" className="size-3" />
+            </span>
+          )}
+          {ai && (
+            <span role="img" aria-label="AI estimate" title="AI estimate" className="shrink-0 rounded bg-fill px-1 text-[11px] font-semibold text-muted">
+              AI
             </span>
           )}
         </span>

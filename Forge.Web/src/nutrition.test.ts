@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { DayTotals, FoodEntry, PlanDay, Profile, Workout, WorkoutSet } from './api'
+import type { DayTotals, FoodEntry, FoodResult, PlanDay, Profile, Workout, WorkoutSet } from './api'
 import { addDays } from './dates'
 import {
   adaptiveCalories,
@@ -8,6 +8,7 @@ import {
   dayBudget,
   dayGoals,
   exerciseCalories,
+  foodDetail,
   foodUnits,
   goalEta,
   measuredFood,
@@ -26,6 +27,17 @@ import {
 } from './nutrition'
 
 const him: GoalInputs = { sex: 'male', birthYear: 1994, heightIn: 70, weight: 185.4, activity: 'light', goal: 'lose', pace: 1 }
+
+describe('foodDetail', () => {
+  const food: FoodResult = { name: 'Chicken Burrito Bowl', brand: 'Chipotle', serving: '1 bowl (510 g)', verified: false, calories: 650, protein: 51, carbs: 64, fat: 22.5 }
+
+  it('shows the brand and serving, and where an AI food’s numbers came from', () => {
+    expect(foodDetail(food)).toBe('Chipotle · 1 bowl (510 g)')
+    expect(foodDetail({ ...food, brand: null })).toBe('1 bowl (510 g)')
+    expect(foodDetail({ ...food, ai: true, source: 'chipotle.com' })).toBe('Chipotle · 1 bowl (510 g) · chipotle.com')
+    expect(foodDetail({ ...food, source: 'fatsecret' })).toBe('Chipotle · 1 bowl (510 g)') // only AI foods say it
+  })
+})
 
 describe('mostLogged', () => {
   const food = (name: string, timesLogged: FoodEntry['timesLogged']) => ({ name, timesLogged }) as FoodEntry

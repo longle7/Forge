@@ -173,8 +173,9 @@ export type FoodEntryInput = Omit<FoodEntry, 'id'>
 
 /**
  * A food from search, per one serving. `grams`: grams (or ml) in that serving, when known, so it can be logged by
- * weight; `portions`: the household measures a generic food comes in, its serving first. `source`: where the numbers
- * came from, when the app has to say so ("fatsecret").
+ * weight; `portions`: the household measures a generic food comes in, its serving first. `ai`: found by AI search, so
+ * an estimate. `source`: where the numbers came from, when the app has to say so: an AI food's website (or
+ * "estimate"), or "fatsecret".
  */
 export interface FoodResult extends Nutrition, Micros {
   name: string
@@ -395,7 +396,7 @@ export const deleteRoutine = (id: string) => api<void>(`/routines/${id}`, { meth
 export const searchFoods = (query: string, signal?: AbortSignal) => api<FoodResult[]>(`/foods?q=${encodeURIComponent(query)}`, { signal })
 /** A food from search was logged: Forge's food catalog keeps it, so search finds it sooner, for everyone. */
 export const markFoodUsed = (food: FoodResult) =>
-  api<void>('/foods/used', { method: 'POST', body: JSON.stringify({ name: food.name, brand: food.brand }) })
+  api<void>('/foods/used', { method: 'POST', body: JSON.stringify({ name: food.name, brand: food.brand, ai: food.ai }) })
 
 /** A food read from a photo, per one serving, for you to check before logging. */
 export interface ScannedFood extends Nutrition, Micros {
@@ -403,7 +404,8 @@ export interface ScannedFood extends Nutrition, Micros {
   serving: string // "1/2 cup (40 g)", or "150 g" for a food on a plate
 }
 
-// Claude takes a few seconds to read a photo or a description: allow longer than ordinary requests.
+// Claude takes a few seconds to read a photo or a description, and up to ~20 to look a food up on the web: allow
+// longer than ordinary requests.
 const SCAN_TIMEOUT_MS = 60_000
 const photoForm = (photo: Blob) => {
   const form = new FormData()
@@ -420,6 +422,10 @@ export const scanMeal = (photo: Blob) => api<ScannedFood[]>('/scan/meal', photoF
 /** Each food in what you said you ate ("two eggs and toast"), with an estimated portion. */
 export const describeMeal = (text: string) =>
   api<ScannedFood[]>('/scan/describe', { method: 'POST', body: JSON.stringify({ text }), signal: AbortSignal.timeout(SCAN_TIMEOUT_MS) })
+
+/** Foods matching what was typed into search, looked up on the web by Claude, for when search doesn't have it. Counts as a scan. */
+export const aiSearchFoods = (query: string) =>
+  api<FoodResult[]>('/scan/search', { method: 'POST', body: JSON.stringify({ query }), signal: AbortSignal.timeout(SCAN_TIMEOUT_MS) })
 
 // Who you are. On the iPhone: Sign in with Apple, traded for Forge's token for your account (sent as "Authorization:
 // Bearer"), so your data follows you to a new phone, or back after deleting the app. In a browser (development only):

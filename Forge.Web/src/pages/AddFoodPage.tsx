@@ -2,6 +2,7 @@ import { registerPlugin } from '@capacitor/core'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
+  aiSearchFoods,
   deleteSavedMeal,
   getRecentFoods,
   getSavedMeals,
@@ -23,7 +24,7 @@ import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { ScanFlow } from '../ScanFlow'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
-import { MICROS, mostLogged, nameMatches, optionalNumber, servingLabel, timesLogged, totals } from '../nutrition'
+import { foodDetail, MICROS, mostLogged, nameMatches, optionalNumber, servingLabel, timesLogged, totals } from '../nutrition'
 
 type Tab = 'search' | 'recent' | 'meals' | 'quick'
 const TABS: { value: Tab; label: string }[] = [
@@ -76,7 +77,14 @@ export default function AddFoodPage() {
       <ScanFlow date={date} meal={meal} onLogged={() => navigate(back, { replace: true })} />
       <Segmented label="How to add" options={TABS} value={tab} onChange={chooseTab} />
 
-      {tab === 'search' && <FoodSearch meal={meal} onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search', found: food })} onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })} />}
+      {tab === 'search' && (
+        <FoodSearch
+          meal={meal}
+          onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search', found: food })}
+          onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })}
+          onQuickAdd={() => chooseTab('quick')}
+        />
+      )}
       {tab === 'recent' && <RecentFoods onChoose={(entry) => setChosen({ ...entry, source: entry.source })} />}
       {tab === 'meals' && <SavedMeals onLog={logMeal} />}
       {tab === 'quick' && <QuickAdd onAdd={(food) => log(food, 1, meal, 'manual')} />}
@@ -109,12 +117,19 @@ const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
 /**
  * Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. Your recent foods
  * that match show first, at once, the ones you log most on top: they're what you actually eat. Before you type, the
- * foods you log most at this meal.
+ * foods you log most at this meal. When search doesn't have a food, Search with AI asks Claude to look it up on the web.
  */
-function FoodSearch({ meal, onChoose, onChooseRecent }: { meal: Meal; onChoose: (food: FoodResult) => void; onChooseRecent: (entry: FoodEntry) => void }) {
+function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
+  meal: Meal
+  onChoose: (food: FoodResult) => void
+  onChooseRecent: (entry: FoodEntry) => void
+  onQuickAdd: () => void
+}) {
   const recent = usePolling(getRecentFoods, '/food-log/recent')
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
+  // AI search's answer, for the query it was asked for (no foods or error yet: still looking).
+  const [aiFound, setAiFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
   const [scanError, setScanError] = useState<string>()
   const [verifiedOnly, setVerifiedOnly] = useState(() => read(VERIFIED_KEY) === 'true')
   const chooseVerifiedOnly = (on: boolean) => {
@@ -154,6 +169,20 @@ function FoodSearch({ meal, onChoose, onChooseRecent }: { meal: Meal; onChoose: 
   }, [q])
 
   const current = found?.query === q ? found : undefined
+  const ai = aiFound?.query === q ? aiFound : undefined
+  // Only when tapped: each AI search costs money and counts as a scan. An answer for an older query is dropped.
+  const askAi = () => {
+    const asked = q
+    const answer = (next: NonNullable<typeof aiFound>) => setAiFound((last) => (last?.query === asked ? next : last))
+    setAiFound({ query: asked })
+    aiSearchFoods(asked).then(
+      (foods) => answer({ query: asked, foods }),
+      (error: Error) => answer({ query: asked, error: error.message }),
+    )
+  }
+  // Once a name search has answered, and before AI has been asked about it, or again after it failed.
+  const canAskAi = !!current && !isBarcode(q) && (!ai || !!ai.error)
+  const aiButtonLabel = `Search with AI for “${q}”`
   // 8 at most, so the search results stay in sight.
   const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, q))).slice(0, 8) : []
   const often = q.length < 2 ? mostLogged(recent.data ?? [], meal).filter((entry) => timesLogged(entry, meal) > 0).slice(0, 8) : []
@@ -197,11 +226,23 @@ function FoodSearch({ meal, onChoose, onChooseRecent }: { meal: Meal; onChoose: 
       )}
       {q.length >= 2 && !current && <Status loading rows={3} />}
       {current?.error && <Notice tone="error">{current.error}</Notice>}
-      {current?.foods?.length === 0 && (
-        <p className="px-1 text-muted">
-          {isBarcode(q) ? `No food with barcode ${q} in USDA or Open Food Facts. Search by its name, or Scan a Label.` : `Nothing found for “${q}”. Try other words, or use Quick Add.`}
-        </p>
-      )}
+      {current?.foods?.length === 0 &&
+        (isBarcode(q) ? (
+          <p className="px-1 text-muted">{`No food with barcode ${q} in USDA or Open Food Facts. Search by its name, or Scan a Label.`}</p>
+        ) : (
+          <div className="space-y-2">
+            <p className="px-1 text-muted">Nothing found for “{q}”.</p>
+            {canAskAi && (
+              <button onClick={askAi} className={primaryButton}>
+                <Icon name="sparkles" className="size-5" />
+                {aiButtonLabel}
+              </button>
+            )}
+            <button onClick={onQuickAdd} className={plainButton}>
+              Use Quick Add
+            </button>
+          </div>
+        ))}
       {canFilter && (
         <div className="flex min-h-11 items-center justify-between px-1">
           <span>Verified only</span>
@@ -227,7 +268,26 @@ function FoodSearch({ meal, onChoose, onChooseRecent }: { meal: Meal; onChoose: 
           }
         >
           {shown.map((food, i) => (
-            <FoodRow key={i} name={food.name} verified={food.verified} detail={`${food.brand ? `${food.brand} · ` : ''}${food.serving}`} calories={food.calories} onClick={() => onChoose(food)} />
+            <FoodRow key={i} name={food.name} verified={food.verified} ai={food.ai} detail={foodDetail(food)} calories={food.calories} onClick={() => onChoose(food)} />
+          ))}
+        </Group>
+      )}
+      {canAskAi && current.foods?.length !== 0 && (
+        <button onClick={askAi} className={plainButton}>
+          <Icon name="sparkles" className="size-5" />
+          {aiButtonLabel}
+        </button>
+      )}
+      {ai && !ai.foods && !ai.error && (
+        <p role="status" className="px-1 text-muted">
+          Looking it up… this can take a few seconds.
+        </p>
+      )}
+      {ai?.error && <Notice tone="error">{ai.error}</Notice>}
+      {ai?.foods && (
+        <Group title="AI results">
+          {ai.foods.map((food, i) => (
+            <FoodRow key={i} name={food.name} ai detail={foodDetail(food)} calories={food.calories} onClick={() => onChoose(food)} />
           ))}
         </Group>
       )}
