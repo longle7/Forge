@@ -15,7 +15,7 @@ namespace Forge.Api.Services
     /// </summary>
     public class OpenFoodFactsClient
     {
-        private const string Fields = "product_name,serving_size,serving_quantity,serving_quantity_unit,nutriments";
+        private const string Fields = "product_name,serving_size,serving_quantity,serving_quantity_unit,nutriments,countries_tags";
 
         // OFF's fields are snake_case (product_name).
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
@@ -41,7 +41,9 @@ namespace Forge.Api.Services
             {
                 entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1);
                 var products = UsdaClient.IsBarcode(q) ? await ProductAsync(q, cancellationToken) : await SearchOffAsync(q, cancellationToken);
-                return products.Select(ToResult).OfType<FoodResult>().ToList();
+                // Products sold in the US first, otherwise in OFF's order, so US shoppers see their brands among its
+                // many European ones. FoodsController ranks them by name, and keeps this order among equal matches.
+                return products.OrderByDescending(p => p.CountriesTags?.Contains("en:united-states") == true).Select(ToResult).OfType<FoodResult>().ToList();
             }))!;
         }
 
@@ -128,6 +130,7 @@ namespace Forge.Api.Services
             string? ServingSize,
             decimal? ServingQuantity,
             string? ServingQuantityUnit,
-            Dictionary<string, JsonElement>? Nutriments);
+            Dictionary<string, JsonElement>? Nutriments,
+            List<string>? CountriesTags);
     }
 }
