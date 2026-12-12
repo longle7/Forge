@@ -21,6 +21,7 @@
     "forge-apple-sign-in": "file:plugins/apple-sign-in",
     "forge-barcode-scanner": "file:plugins/barcode-scanner",
     "forge-health": "file:plugins/health",
+    "forge-secure-key": "file:plugins/secure-key",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router": "^8.4.0"

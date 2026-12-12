@@ -39,7 +39,7 @@ public class ClaudeFoodVisionTests
         var api = new FakeAnthropic(Answer("""{"found":true,"name":"Rolled Oats","serving":"1/2 cup (40 g)","calories":150,"protein":5,"carbs":27,"fat":3,"fiber":4,"sugar":1,"sodium":0}"""));
         var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
 
-        var label = await vision.ReadLabelAsync(Photo, CancellationToken.None);
+        var label = await vision.ReadLabelAsync(Photo, null, CancellationToken.None);
 
         Assert.Equal(new LabelReading(true, "Rolled Oats", "1/2 cup (40 g)", 150, 5, 27, 3, 4, 1, 0), label);
 
@@ -65,7 +65,7 @@ public class ClaudeFoodVisionTests
         var api = new FakeAnthropic(Answer("""{"items":[{"name":"Grilled chicken breast","grams":150,"calories":248,"protein":46,"carbs":0,"fat":5.4},{"name":"White rice","grams":180,"calories":234,"protein":4.3,"carbs":51,"fat":0.5}]}"""));
         var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
 
-        var meal = await vision.ReadMealAsync(Photo, CancellationToken.None);
+        var meal = await vision.ReadMealAsync(Photo, null, CancellationToken.None);
 
         Assert.Equal(["Grilled chicken breast", "White rice"], meal.Items.Select(i => i.Name));
         Assert.Equal(150m, meal.Items[0].Grams);
@@ -77,7 +77,7 @@ public class ClaudeFoodVisionTests
         var api = new FakeAnthropic(Answer("""{"items":[{"name":"Scrambled eggs","grams":120,"calories":182,"protein":12.2,"carbs":1.9,"fat":13.6,"fiber":0,"sugar":1.6,"sodium":340}]}"""));
         var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
 
-        var meal = await vision.ReadDescriptionAsync("two scrambled eggs", CancellationToken.None);
+        var meal = await vision.ReadDescriptionAsync("two scrambled eggs", null, CancellationToken.None);
 
         Assert.Equal("Scrambled eggs", Assert.Single(meal.Items).Name);
         var request = JsonDocument.Parse(api.Body!).RootElement;
@@ -108,7 +108,7 @@ public class ClaudeFoodVisionTests
             Report));
         var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
 
-        var reading = await vision.SearchFoodsAsync("big mac", CancellationToken.None);
+        var reading = await vision.SearchFoodsAsync("big mac", null, CancellationToken.None);
 
         Assert.Equal(new SearchedFood("Big Mac", "McDonald's", "1 sandwich (219 g)", 219, 590, 25, 46, 34, 3, 9, 1050, "mcdonalds.com"), Assert.Single(reading.Foods));
         var request = JsonDocument.Parse(api.Body!).RootElement;
@@ -139,7 +139,7 @@ public class ClaudeFoodVisionTests
         var api = new FakeAnthropic(Answer("pause_turn", Search), Answer("tool_use", Report));
         var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
 
-        var reading = await vision.SearchFoodsAsync("big mac", CancellationToken.None);
+        var reading = await vision.SearchFoodsAsync("big mac", null, CancellationToken.None);
 
         Assert.Equal("Big Mac", Assert.Single(reading.Foods).Name);
         Assert.Equal(2, api.Bodies.Count);
@@ -157,7 +157,7 @@ public class ClaudeFoodVisionTests
         var api = new FakeAnthropic(paused, paused, paused, Answer("tool_use", Report));
         var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
 
-        await Assert.ThrowsAsync<ScanUnreadableException>(() => vision.SearchFoodsAsync("big mac", CancellationToken.None));
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => vision.SearchFoodsAsync("big mac", null, CancellationToken.None));
         Assert.Equal(3, api.Bodies.Count); // the first try and two resumes
     }
 
@@ -167,8 +167,8 @@ public class ClaudeFoodVisionTests
         var words = new ClaudeFoodVision(Config(), new HttpClient(new FakeAnthropic(Answer("end_turn", new { type = "text", text = """{"foods":[]}""" }))));
         var cutOff = new ClaudeFoodVision(Config(), new HttpClient(new FakeAnthropic(Answer("max_tokens", Report))));
 
-        await Assert.ThrowsAsync<ScanUnreadableException>(() => words.SearchFoodsAsync("big mac", CancellationToken.None));
-        await Assert.ThrowsAsync<ScanUnreadableException>(() => cutOff.SearchFoodsAsync("big mac", CancellationToken.None));
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => words.SearchFoodsAsync("big mac", null, CancellationToken.None));
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => cutOff.SearchFoodsAsync("big mac", null, CancellationToken.None));
     }
 
     [Fact]
@@ -177,9 +177,9 @@ public class ClaudeFoodVisionTests
         var refused = new ClaudeFoodVision(Config(), new HttpClient(new FakeAnthropic(Answer("", "refusal"))));
         var garbled = new ClaudeFoodVision(Config(), new HttpClient(new FakeAnthropic(Answer("""{"found":tr"""))));
 
-        await Assert.ThrowsAsync<ScanUnreadableException>(() => refused.ReadLabelAsync(Photo, CancellationToken.None));
-        await Assert.ThrowsAsync<ScanUnreadableException>(() => garbled.ReadLabelAsync(Photo, CancellationToken.None));
-        await Assert.ThrowsAsync<ScanUnreadableException>(() => refused.SearchFoodsAsync("big mac", CancellationToken.None));
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => refused.ReadLabelAsync(Photo, null, CancellationToken.None));
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => garbled.ReadLabelAsync(Photo, null, CancellationToken.None));
+        await Assert.ThrowsAsync<ScanUnreadableException>(() => refused.SearchFoodsAsync("big mac", null, CancellationToken.None));
     }
 
     [Fact]
@@ -187,23 +187,70 @@ public class ClaudeFoodVisionTests
     {
         var vision = new ClaudeFoodVision(Config(apiKey: ""));
 
-        await Assert.ThrowsAsync<ScanNotConfiguredException>(() => vision.ReadLabelAsync(Photo, CancellationToken.None));
+        await Assert.ThrowsAsync<ScanNotConfiguredException>(() => vision.ReadLabelAsync(Photo, null, CancellationToken.None));
     }
 
-    // Answers each request with the next of `answers`, the last one again once they run out.
-    private class FakeAnthropic(params string[] answers) : HttpMessageHandler
+    [Fact]
+    public async Task TheUsersOwnKey_IsUsedForThatCall_AndTheServersOtherwise()
     {
+        var api = new FakeAnthropic(Answer("""{"items":[]}"""));
+        var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
+
+        await vision.ReadMealAsync(Photo, "sk-ant-users-own", CancellationToken.None);
+        await vision.ReadMealAsync(Photo, null, CancellationToken.None);
+
+        Assert.Equal(["sk-ant-users-own", "sk-ant-test"], api.Keys);
+    }
+
+    [Fact]
+    public async Task WithOnlyTheUsersKey_ItStillWorks()
+    {
+        var api = new FakeAnthropic(Answer("""{"items":[]}"""));
+        var vision = new ClaudeFoodVision(Config(apiKey: null), new HttpClient(api));
+
+        await vision.ReadDescriptionAsync("an apple", "sk-ant-users-own", CancellationToken.None);
+
+        Assert.Equal(["sk-ant-users-own"], api.Keys);
+    }
+
+    [Fact]
+    public async Task CheckKey_ListsTheModelsWithThatKey_AndARejectedKeyThrows()
+    {
+        var api = new FakeAnthropic("""{"data":[],"has_more":false,"first_id":null,"last_id":null}""");
+        var vision = new ClaudeFoodVision(Config(), new HttpClient(api));
+
+        await vision.CheckKeyAsync("sk-ant-users-own", CancellationToken.None);
+
+        Assert.Equal(["sk-ant-users-own"], api.Keys);
+        Assert.EndsWith("/v1/models", api.Paths.Single());
+        var rejecting = new ClaudeFoodVision(Config(), new HttpClient(new FakeAnthropic(HttpStatusCode.Unauthorized, Error("authentication_error", "invalid x-api-key"))));
+        await Assert.ThrowsAsync<Anthropic.Exceptions.AnthropicUnauthorizedException>(() => rejecting.CheckKeyAsync("sk-ant-wrong", CancellationToken.None));
+    }
+
+    // An Anthropic API error answer.
+    internal static string Error(string type, string message) =>
+        JsonSerializer.Serialize(new { type = "error", error = new { type, message } });
+
+    // Answers each request with the next of `answers` (with `status`), the last one again once they run out.
+    internal class FakeAnthropic(HttpStatusCode status, params string[] answers) : HttpMessageHandler
+    {
+        public FakeAnthropic(params string[] answers) : this(HttpStatusCode.OK, answers) { }
+
         public List<string> Bodies { get; } = [];
         public string? Body => Bodies.LastOrDefault();
         public List<string> Betas { get; } = [];
+        public List<string> Keys { get; } = []; // each request's x-api-key
+        public List<string> Paths { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            Bodies.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken));
+            Paths.Add(request.RequestUri!.AbsolutePath);
+            Keys.AddRange(request.Headers.TryGetValues("x-api-key", out var keys) ? keys : []);
             var answer = answers[Math.Min(Bodies.Count, answers.Length) - 1];
             if (request.Headers.TryGetValues("anthropic-beta", out var betas))
                 Betas.AddRange(betas.SelectMany(b => b.Split(',', StringSplitOptions.TrimEntries)));
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
+            return new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") };
         }
     }
 }

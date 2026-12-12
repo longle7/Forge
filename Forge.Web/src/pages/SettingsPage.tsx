@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { appleSignIn, deleteMyData, forgetUserId, getProfile, isCancel, isNative, signOut } from '../api'
 import { DISMISSED_KEY } from '../AdaptiveGoalCard'
 import { forgetRemembered, write } from '../cache'
+import { removeKey } from '../claudeKey'
+import { ClaudeKeySettings } from '../ClaudeKeySettings'
 import { dangerButton, Group, Notice, Page, Row, Segmented, tintedButton } from '../components'
 import { saveDraft } from '../draft'
 import { EQUIPMENT_KEY } from '../equipment'
@@ -14,8 +16,8 @@ import { loadUnit, saveUnit, UNIT_KEY, type Unit } from '../units'
 import { usePolling } from '../usePolling'
 
 /**
- * Settings (from the person button on Home): goals, units, your equipment, your account, Delete Account, the legal pages,
- * and the version.
+ * Settings (from the person button on Home): goals, units, your equipment, your Claude API key, your account, Delete
+ * Account, the legal pages, and the version.
  */
 export default function SettingsPage() {
   const [message, setMessage] = useState<string>()
@@ -35,6 +37,7 @@ export default function SettingsPage() {
       saveDraft(undefined)
       for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY]) write(key, null)
       forgetHealth()
+      await removeKey()
       if (isNative) return signOut() // Welcome takes over; signing in again starts a new, empty account
       forgetUserId()
       setMessage('Your data was deleted. Forge starts fresh on this device.')
@@ -57,6 +60,8 @@ export default function SettingsPage() {
       <EquipmentSettings />
 
       {healthSupported() && <HealthSettings />}
+
+      <ClaudeKeySettings />
 
       {isNative && (
         <Group title="Account" footer="Signed in with Apple. Your data follows you to a new phone.">

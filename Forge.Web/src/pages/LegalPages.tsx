@@ -110,6 +110,12 @@ export function PrivacyPage() {
             from search, without anything about you.
           </li>
           <li>
+            <strong>Your Claude API key.</strong> The AI features (scans, Say a Meal, and AI search) use your own Anthropic
+            API key, which you add in Settings. It stays on your device (in the iPhone's Keychain) and is sent with each AI
+            request to our server only so the server can call Anthropic with it. We never store it on our server or record
+            it. AI use is billed to your Anthropic account, and those scans aren't counted.
+          </li>
+          <li>
             <strong>On your device.</strong> Forge keeps the workout in progress, the data it last loaded (so it works with
             no signal), and your settings on your phone or browser. It never leaves your device unless it's part of what
             you log.
@@ -260,7 +266,8 @@ export function TermsPage() {
           Forge uses services from other companies: Anthropic reads photos you scan, meals you describe, and AI searches, and the USDA's
           FoodData Central and FatSecret answer food searches. If you got the app from Apple's App Store, Apple's{' '}
           <External href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Licensed Application End User License Agreement</External>{' '}
-          also applies. We're not responsible for other companies' services or websites we link to.
+          also applies. We're not responsible for other companies' services or websites we link to. The AI features use your
+          own Anthropic API key: Anthropic bills your Anthropic account for that use, under its own terms.
         </p>
       </Section>
 
@@ -321,6 +328,7 @@ export function TermsPage() {
 const QUESTIONS: [string, ReactNode][] = [
   ['How do I get my data on a new phone?', 'Sign in with the same Apple account and everything is there. The same goes if you delete Forge and install it again.'],
   ['How are my calorie goals worked out?', 'From your details in Settings → Goals, with the Mifflin-St Jeor formula most dietitians use, adjusted for your activity and goal. You can change any number by hand. On workout days, Forge adds an estimate of what you burned.'],
+  ['How do I turn on the AI features?', 'Scan a Label, Snap a Meal, Say a Meal, and Search with AI use your own Claude API key. Create one at console.anthropic.com (Settings → API Keys), then paste it in Forge under Settings → Claude API key. Anthropic bills your account for what you use, so set a monthly spend limit there.'],
   ['A photo scan got it wrong.', 'Scans are read by AI and are estimates. Check the numbers before you log, and edit them if they look off. A clear, flat, well-lit photo of the label works best.'],
   ['Why does Time Out not lock my apps yet?', "Locking apps uses Apple's Screen Time, which only an iPhone app can use. It's coming to the Forge iPhone app; the goals and their status work today."],
   ['How do I delete my data?', 'Settings → Delete Account removes your account and everything you logged from our server right away, and clears what Forge stored on your device. Or email us.'],

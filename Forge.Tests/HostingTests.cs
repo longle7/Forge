@@ -56,7 +56,7 @@ public class HostingTests : IDisposable
         using var preflight = new HttpRequestMessage(HttpMethod.Options, $"/workouts/{Guid.NewGuid()}");
         preflight.Headers.Add("Origin", origin);
         preflight.Headers.Add("Access-Control-Request-Method", "PUT");
-        preflight.Headers.Add("Access-Control-Request-Headers", "content-type,x-user-id");
+        preflight.Headers.Add("Access-Control-Request-Headers", "content-type,x-user-id,x-anthropic-key"); // the user's own Claude key, on AI requests
 
         var response = await client.SendAsync(preflight);
 

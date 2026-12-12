@@ -18,7 +18,7 @@ import {
   type SavedMeal,
 } from '../api'
 import { read, write } from '../cache'
-import { Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
+import { AiErrorNotice, Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
 import { localDate, realDay } from '../dates'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
@@ -283,7 +283,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
           Looking it up… this can take a few seconds.
         </p>
       )}
-      {ai?.error && <Notice tone="error">{ai.error}</Notice>}
+      {ai?.error && <AiErrorNotice error={ai.error} />}
       {ai?.foods && (
         <Group title="AI results">
           {ai.foods.map((food, i) => (

@@ -404,6 +404,23 @@ export function Notice({ tone, children }: { tone?: 'error'; children: ReactNode
   )
 }
 
+/** An AI feature's error. One about your Claude API key (none saved, or rejected) links to Settings, where it's fixed. */
+export function AiErrorNotice({ error }: { error: string }) {
+  return (
+    <Notice tone="error">
+      {error}
+      {error.includes('Claude API key') && (
+        <>
+          {' '}
+          <Link to="/settings" className="font-semibold underline">
+            Open Settings
+          </Link>
+        </>
+      )}
+    </Notice>
+  )
+}
+
 /**
  * An error box with Try Again, or `rows` placeholder cards while loading. `onRetry` loads again (a page passes its
  * usePolling reload); without it, Try Again reloads the whole app.

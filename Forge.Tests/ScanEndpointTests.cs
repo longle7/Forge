@@ -5,11 +5,13 @@ using Forge.Api.Controllers;
 using Forge.Api.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using static Forge.Tests.ClaudeFoodVisionTests;
 
 namespace Forge.Tests;
 
-/// <summary>/scan with the photo reader faked: what the app gets back, the daily caps, and what's counted.</summary>
+/// <summary>/scan with the photo reader faked: what the app gets back, the daily caps, what's counted, and the user's own key.</summary>
 public class ScanEndpointTests : IDisposable
 {
     private readonly FakeVision _vision = new();
@@ -201,8 +203,83 @@ public class ScanEndpointTests : IDisposable
         var response = await alice.PostAsync("/scan/label", Photo());
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        Assert.Contains("isn't set up yet", await response.Content.ReadAsStringAsync());
+        Assert.Contains("Add your Claude API key in Settings", await response.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await alice.PostAsJsonAsync("/scan/search", new { query = "big mac" })).StatusCode);
+        using var db = TestDb.Open();
+        Assert.Empty(db.ScanUsage);
+    }
+
+    private const string OwnKey = "sk-ant-users-own-key";
+
+    private static HttpClient WithOwnKey(HttpClient client)
+    {
+        client.DefaultRequestHeaders.Add("X-Anthropic-Key", OwnKey);
+        return client;
+    }
+
+    [Fact]
+    public async Task WithTheUsersOwnKey_TheCapsDontApply_NothingsCounted_AndTheKeyIsPassedOn()
+    {
+        using var alice = WithOwnKey(_factory.ClientFor("alice"));
+
+        for (var i = 0; i < 6; i++) // past both caps (3 for alice, 5 for everyone)
+            Assert.Equal(HttpStatusCode.OK, (await alice.PostAsync("/scan/label", Photo())).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await alice.PostAsJsonAsync("/scan/search", new { query = "big mac" })).StatusCode);
+
+        Assert.Equal(7, _vision.Calls);
+        Assert.All(_vision.Keys, k => Assert.Equal(OwnKey, k));
+        using var db = TestDb.Open();
+        Assert.Empty(db.ScanUsage);
+    }
+
+    // The real reader with Anthropic answering `status` and `answer`, and no server key.
+    private static WebApplicationFactory<Program> RealReader(HttpStatusCode status, string answer) =>
+        Factory(new ClaudeFoodVision(new ConfigurationBuilder().Build(), new HttpClient(new FakeAnthropic(status, answer))));
+
+    [Fact]
+    public async Task ARejectedOwnKey_Returns422_SayingSo_WithoutEchoingTheKey()
+    {
+        using var factory = RealReader(HttpStatusCode.Unauthorized, Error("authentication_error", "invalid x-api-key"));
+        using var alice = WithOwnKey(factory.ClientFor("alice"));
+
+        var response = await alice.PostAsync("/scan/meal", Photo());
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("Your Claude API key was rejected", body);
+        Assert.DoesNotContain(OwnKey, body);
+        using var db = TestDb.Open();
+        Assert.Empty(db.ScanUsage);
+    }
+
+    [Fact]
+    public async Task AnOwnKeyOutOfCredits_Returns422_SayingSo()
+    {
+        using var factory = RealReader(HttpStatusCode.BadRequest,
+            Error("invalid_request_error", "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."));
+        using var alice = WithOwnKey(factory.ClientFor("alice"));
+
+        var response = await alice.PostAsJsonAsync("/scan/describe", new { text = "two eggs" });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.Contains("out of credits", body);
+        Assert.DoesNotContain(OwnKey, body);
+    }
+
+    [Fact]
+    public async Task KeyCheck_Returns204ForAGoodKey_422ForARejectedOne_400WithoutOne_AndCountsNothing()
+    {
+        using var good = RealReader(HttpStatusCode.OK, """{"data":[],"has_more":false,"first_id":null,"last_id":null}""");
+        using var bad = RealReader(HttpStatusCode.Unauthorized, Error("authentication_error", "invalid x-api-key"));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await WithOwnKey(good.ClientFor("alice")).PostAsync("/scan/key-check", null)).StatusCode);
+        var rejected = await WithOwnKey(bad.ClientFor("alice")).PostAsync("/scan/key-check", null);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        var body = await rejected.Content.ReadAsStringAsync();
+        Assert.Contains("Your Claude API key was rejected", body);
+        Assert.DoesNotContain(OwnKey, body);
+        Assert.Equal(HttpStatusCode.BadRequest, (await good.ClientFor("alice").PostAsync("/scan/key-check", null)).StatusCode);
         using var db = TestDb.Open();
         Assert.Empty(db.ScanUsage);
     }
@@ -224,25 +301,26 @@ public class ScanEndpointTests : IDisposable
     {
         public LabelReading Label { get; set; } = new(true, "Oats", "1/2 cup (40 g)", 150, 5, 27, 3);
         public MealReading Meal { get; set; } = new([new("Apple", 180, 95, 0.5m, 25, 0.3m)]);
-        public int Calls { get; private set; }
+        public int Calls => Keys.Count;
+        public List<string?> Keys { get; } = []; // each call's user key
 
-        public Task<LabelReading> ReadLabelAsync(byte[] jpeg, CancellationToken cancellationToken)
+        public Task<LabelReading> ReadLabelAsync(byte[] jpeg, string? apiKey, CancellationToken cancellationToken)
         {
-            Calls++;
+            Keys.Add(apiKey);
             return Task.FromResult(Label);
         }
 
-        public Task<MealReading> ReadMealAsync(byte[] jpeg, CancellationToken cancellationToken)
+        public Task<MealReading> ReadMealAsync(byte[] jpeg, string? apiKey, CancellationToken cancellationToken)
         {
-            Calls++;
+            Keys.Add(apiKey);
             return Task.FromResult(Meal);
         }
 
         public string? Description { get; private set; }
 
-        public Task<MealReading> ReadDescriptionAsync(string description, CancellationToken cancellationToken)
+        public Task<MealReading> ReadDescriptionAsync(string description, string? apiKey, CancellationToken cancellationToken)
         {
-            Calls++;
+            Keys.Add(apiKey);
             Description = description;
             return Task.FromResult(Meal);
         }
@@ -250,11 +328,13 @@ public class ScanEndpointTests : IDisposable
         public FoodSearchReading Search { get; set; } = new([new("Big Mac", "McDonald's", "1 sandwich (219 g)", 219, 590, 25, 46, 34, 3, 9, 1050, "mcdonalds.com")]);
         public string? Query { get; private set; }
 
-        public Task<FoodSearchReading> SearchFoodsAsync(string query, CancellationToken cancellationToken)
+        public Task<FoodSearchReading> SearchFoodsAsync(string query, string? apiKey, CancellationToken cancellationToken)
         {
-            Calls++;
+            Keys.Add(apiKey);
             Query = query;
             return Task.FromResult(Search);
         }
+
+        public Task CheckKeyAsync(string apiKey, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 }

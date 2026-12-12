@@ -18,7 +18,8 @@ let package = Package(
         .package(name: "CapacitorShare", path: "../../../node_modules/@capacitor/share"),
         .package(name: "ForgeAppleSignIn", path: "../../../plugins/apple-sign-in"),
         .package(name: "ForgeBarcodeScanner", path: "../../../plugins/barcode-scanner"),
-        .package(name: "ForgeHealth", path: "../../../plugins/health")
+        .package(name: "ForgeHealth", path: "../../../plugins/health"),
+        .package(name: "ForgeSecureKey", path: "../../../plugins/secure-key")
     ],
     targets: [
         .target(
@@ -32,7 +33,8 @@ let package = Package(
                 .product(name: "CapacitorShare", package: "CapacitorShare"),
                 .product(name: "ForgeAppleSignIn", package: "ForgeAppleSignIn"),
                 .product(name: "ForgeBarcodeScanner", package: "ForgeBarcodeScanner"),
-                .product(name: "ForgeHealth", package: "ForgeHealth")
+                .product(name: "ForgeHealth", package: "ForgeHealth"),
+                .product(name: "ForgeSecureKey", package: "ForgeSecureKey")
             ]
         )
     ]
