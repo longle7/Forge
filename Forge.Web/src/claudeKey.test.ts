@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getKey, removeKey, saveKey } from './claudeKey'
+import { getKey, removeKey, saveKey, watchKey } from './claudeKey'
 
 describe('claudeKey in a browser', () => {
   // An empty localStorage for each test (vitest runs in Node, which has none).
@@ -10,6 +10,7 @@ describe('claudeKey in a browser', () => {
       setItem: (key: string, value: string) => void stored.set(key, value),
       removeItem: (key: string) => void stored.delete(key),
     })
+    vi.stubGlobal('window', new EventTarget()) // for the change announcements
   })
 
   it('saves, reads, replaces, and removes the key', async () => {
@@ -32,5 +33,19 @@ describe('claudeKey in a browser', () => {
     })
     await expect(saveKey('sk-ant-key')).resolves.toBeUndefined()
     expect(await getKey()).toBeNull()
+  })
+
+  it('tells a watcher whether a key is saved, now and after each save and removal', async () => {
+    const heard: boolean[] = []
+    const stop = watchKey((has) => heard.push(has))
+    await vi.waitFor(() => expect(heard).toEqual([false]))
+    await saveKey('sk-ant-key')
+    await vi.waitFor(() => expect(heard).toEqual([false, true]))
+    await removeKey()
+    await vi.waitFor(() => expect(heard).toEqual([false, true, false]))
+    stop()
+    await saveKey('sk-ant-again')
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(heard).toEqual([false, true, false]) // no longer listening
   })
 })

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { describeMeal, MEALS, randomId, saveFoodEntry, scanLabel, scanMeal, type Meal, type ScannedFood } from './api'
+import { useHasClaudeKey } from './claudeKey'
 import { AiErrorNotice, field, Notice, plainButton, primaryButton, Sheet, tintedButton } from './components'
 import { Icon, type IconName } from './icons'
 import { haptic } from './notify'
@@ -30,12 +31,14 @@ const toItem = (food: ScannedFood): Item => ({
 /**
  * Photo and voice logging on Add Food: Scan a Label, Snap a Meal, or Say a Meal. A photo (shrunk on the phone) or what
  * you said is read by Claude (the first time, after you agree to that), and comes back for you to check and edit before
- * anything is logged.
+ * anything is logged. Snap a Meal and Say a Meal show only once your Claude key is saved; Scan a Label always shows, and
+ * without a key explains how to add one.
  */
 export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; onLogged: () => void }) {
   // `input`: the photo, or for Say a Meal the words.
   const [step, setStep] = useState<{ kind: Kind; at: 'speaking' | 'consent' | 'reading' | 'review'; input?: File | string; items?: Item[] }>()
   const [error, setError] = useState<string>()
+  const hasKey = useHasClaudeKey()
 
   const read = async (kind: Kind, input: File | string) => {
     setError(undefined)
@@ -66,17 +69,19 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3">
+      <div className={`grid gap-3 ${hasKey ? 'grid-cols-2' : ''}`}>
         <ScanTile icon="camera" title="Scan a Label" detail="Reads the Nutrition Facts" onChange={choose('label')} />
-        <ScanTile icon="sparkles" title="Snap a Meal" detail="Estimates each food" onChange={choose('meal')} />
+        {hasKey && <ScanTile icon="sparkles" title="Snap a Meal" detail="Estimates each food" onChange={choose('meal')} />}
       </div>
-      <button onClick={() => setStep({ kind: 'voice', at: 'speaking', input: '' })} className={`flex w-full items-center gap-3 text-left ${tile}`}>
-        <TileIcon icon="mic" />
-        <span>
-          <span className="block font-semibold">Say a Meal</span>
-          <span className="block text-[13px] text-muted">Tell Forge what you ate</span>
-        </span>
-      </button>
+      {hasKey && (
+        <button onClick={() => setStep({ kind: 'voice', at: 'speaking', input: '' })} className={`flex w-full items-center gap-3 text-left ${tile}`}>
+          <TileIcon icon="mic" />
+          <span>
+            <span className="block font-semibold">Say a Meal</span>
+            <span className="block text-[13px] text-muted">Tell Forge what you ate</span>
+          </span>
+        </button>
+      )}
       {error && step?.at !== 'speaking' && <AiErrorNotice error={error} />}
 
       {step?.at === 'speaking' && <SayMeal initial={step.input as string} error={error} onDone={(text) => readOrAsk('voice', text)} onClose={close} />}
