@@ -18,4 +18,9 @@
     <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.23.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Everyday foods for search, carried inside the API (see Services/CommonFoods.cs). -->
+    <EmbeddedResource Include="Data\CommonFoods.json" LogicalName="CommonFoods.json" />
+  </ItemGroup>
+
 </Project>

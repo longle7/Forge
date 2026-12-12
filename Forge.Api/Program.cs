@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Net;
 using System.Threading.RateLimiting;
 using Forge.Api.Data;
 using Forge.Api.Services;
@@ -33,8 +34,10 @@ builder.Services.AddDbContext<ForgeDbContext>(options =>
 // OpenFoodFactsClient, and FatSecretClient). Each gives up after 10 seconds. OFF asks apps to name themselves in the
 // User-Agent.
 builder.Services.AddMemoryCache();
-// 30 s for portions, which carry on behind a search; a search itself gives up after 10 (see UsdaClient).
-builder.Services.AddHttpClient<UsdaClient>(client => client.Timeout = TimeSpan.FromSeconds(30));
+// 30 s for portions, which carry on behind a search; a search itself gives up after 10 (see UsdaClient). Gzipped: a
+// search's 200 foods are about 3 MB as plain JSON, too slow to arrive in time, and a tenth of that zipped.
+builder.Services.AddHttpClient<UsdaClient>(client => client.Timeout = TimeSpan.FromSeconds(30))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All });
 builder.Services.AddHttpClient<OpenFoodFactsClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(10);
@@ -45,6 +48,8 @@ builder.Services.AddHttpClient<FatSecretClient>(client => client.Timeout = TimeS
 
 // Photo scanning: Claude reads nutrition labels and plates (see ClaudeFoodVision; with the user's own key, or Anthropic:ApiKey).
 builder.Services.AddSingleton<IFoodVision, ClaudeFoodVision>();
+// Everyday foods search shows first (see CommonFoods), loaded once.
+builder.Services.AddSingleton(CommonFoods.Load());
 // What search showed (food search and AI search), so logging one saves it to the catalog (see ServedFoods).
 builder.Services.AddSingleton<ServedFoods>();
 
