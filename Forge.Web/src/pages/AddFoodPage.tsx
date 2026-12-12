@@ -18,6 +18,7 @@ import {
   type SavedMeal,
 } from '../api'
 import { read, write } from '../cache'
+import { useHasClaudeKey } from '../claudeKey'
 import { AiErrorNotice, Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
 import { localDate, realDay } from '../dates'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
@@ -131,6 +132,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
   // AI search's answer, for the query it was asked for (no foods or error yet: still looking).
   const [aiFound, setAiFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
   const [scanError, setScanError] = useState<string>()
+  const hasKey = useHasClaudeKey()
   const [verifiedOnly, setVerifiedOnly] = useState(() => read(VERIFIED_KEY) === 'true')
   const chooseVerifiedOnly = (on: boolean) => {
     setVerifiedOnly(on)
@@ -180,8 +182,8 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
       (error: Error) => answer({ query: asked, error: error.message }),
     )
   }
-  // Once a name search has answered, and before AI has been asked about it, or again after it failed.
-  const canAskAi = !!current && !isBarcode(q) && (!ai || !!ai.error)
+  // With a Claude key saved, once a name search has answered, and before AI has been asked about it, or again after it failed.
+  const canAskAi = !!hasKey && !!current && !isBarcode(q) && (!ai || !!ai.error)
   const aiButtonLabel = `Search with AI for “${q}”`
   // 8 at most, so the search results stay in sight.
   const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, q))).slice(0, 8) : []
