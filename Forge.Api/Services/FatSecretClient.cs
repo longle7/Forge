@@ -47,7 +47,8 @@ namespace Forge.Api.Services
             // A failed search throws before anything is cached, so the next try asks FatSecret again.
             return (await _cache.GetOrCreateAsync<IReadOnlyList<FoodResult>>("fatsecret:" + q.ToLowerInvariant(), async entry =>
             {
-                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromDays(1);
+                // FatSecret's terms store nothing but food ids, so this in-memory copy stays at 24 h at most.
+                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(24);
                 // Someone is waiting on a search: 10 s for all of it, then the controller goes on without FatSecret.
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));

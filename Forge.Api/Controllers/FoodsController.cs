@@ -153,7 +153,8 @@ namespace Forge.Api.Controllers
         // ponytail: in this server's memory: fine for one instance; share it (e.g. Redis) if the API scales out.
         private List<FoodResult> Served(List<FoodResult> foods, string? barcode)
         {
-            foreach (var food in foods)
+            // FatSecret's terms let apps store only a food's id, so its foods are never remembered, and Used saves none.
+            foreach (var food in foods.Where(f => f.Source != "fatsecret"))
             {
                 _cache.Set(ServedKey(CatalogKey(food.Name, food.Brand)), new ServedFood(food, barcode), TimeSpan.FromDays(1));
             }

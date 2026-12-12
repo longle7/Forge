@@ -532,6 +532,21 @@ public class FoodsEndpointTests
     }
 
     [Fact]
+    public async Task Used_NeverSavesAFatSecretFood()
+    {
+        using var factory = FactoryWithFatSecret(FatSecretAnswer, new() { ["1"] = FatSecretBurrito }, []);
+        using var client = factory.CreateClient();
+        await client.GetAsync("/foods?q=burrito");
+
+        // FatSecret's terms allow storing only its food ids.
+        var response = await client.PostAsJsonAsync("/foods/used", new { name = "Chicken Burrito", brand = "Chipotle" });
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        using var db = TestDb.Open();
+        Assert.Empty(db.Foods);
+    }
+
+    [Fact]
     public async Task Search_WithoutFatSecretKeys_NeverAsksIt()
     {
         var requests = new List<HttpRequestMessage>();
