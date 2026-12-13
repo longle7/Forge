@@ -183,6 +183,31 @@ const BUILT_IN: [number, string, string][] = [
   [177, "Stair Climber (Machine)", "Cardio"],
   [178, "Jump Rope", "Cardio"],
   [179, "Swimming", "Cardio"],
+  // Added once Forge was on the phone, from 5,000: a lift you added on the server came over with the server's ID, the
+  // next after these built-ins (180 up), and one you add now starts at 10,000.
+  [5000, "Decline Chest Press (Machine)", "Chest"],
+  [5001, "Bench Press (Smith Machine)", "Chest"],
+  [5002, "Incline Bench Press (Smith Machine)", "Chest"],
+  [5003, "Pullover (Machine)", "Chest"],
+  [5004, "T-Bar Row (Machine)", "Back"],
+  [5005, "High Row (Machine)", "Back"],
+  [5006, "Low Row (Machine)", "Back"],
+  [5007, "Chest Supported Row (Machine)", "Back"],
+  [5008, "Back Extension (Machine)", "Back"],
+  [5009, "Shrug (Machine)", "Back"],
+  [5010, "Shoulder Press (Smith Machine)", "Shoulders"],
+  [5011, "Squat (Smith Machine)", "Legs"],
+  [5012, "Split Squat (Smith Machine)", "Legs"],
+  [5013, "Romanian Deadlift (Smith Machine)", "Legs"],
+  [5014, "Pendulum Squat (Machine)", "Legs"],
+  [5015, "Belt Squat (Machine)", "Legs"],
+  [5016, "V Squat (Machine)", "Legs"],
+  [5017, "Standing Leg Curl (Machine)", "Legs"],
+  [5018, "Leg Press Calf Raise (Machine)", "Legs"],
+  [5019, "Hip Thrust (Machine)", "Legs"],
+  [5020, "Glute Kickback (Machine)", "Legs"],
+  [5021, "Seated Dip (Machine)", "Arms"],
+  [5022, "Torso Rotation (Machine)", "Core"],
 ]
 
 export const builtInExercises: Exercise[] = BUILT_IN.map(([id, name, muscleGroup]) => ({ id, name, muscleGroup, isCustom: false }))

@@ -85,6 +85,7 @@ export interface LiftInfo {
   cues: string[] // form cues, a few words each
   animation?: string // public/lifts/<animation>.gif, ExerciseDB's of this exact lift; none if it had no good match
   regions?: Region[] // the parts of its main muscles it favors, only where that's well established
+  aka?: string[] // other names gyms use for it, so a search for "deltoid fly" finds Reverse Pec Deck
 }
 
 /** Each muscle's group, one of the six on the body map (api.ts MUSCLE_GROUPS without Cardio and Other). */
@@ -209,6 +210,7 @@ export const LIFTS: Record<string, LiftInfo> = {
     cues: ['Handles level with mid-chest', 'Back flat against the pad', 'Press out, then return slowly'],
     animation: 'chest-press-machine',
     regions: ['middleChest'],
+    aka: ['hammer strength chest press', 'iso lateral bench press'],
   },
   'Chest Fly (Cable)': {
     primary: ['chest'], secondary: ['frontDelts'], equipment: 'cable', pattern: 'fly', pose: 'fly',
@@ -226,6 +228,7 @@ export const LIFTS: Record<string, LiftInfo> = {
     cues: ['Seat set so the handles are at chest height', 'Slight bend in the elbows', 'Squeeze, then open slowly'],
     animation: 'pec-deck-machine',
     regions: ['middleChest'],
+    aka: ['pec fly', 'chest fly machine', 'butterfly'],
   },
   'Push Up': {
     primary: ['chest'], secondary: ['triceps', 'frontDelts', 'abs'], equipment: 'bodyweight', pattern: 'horizontalPush', pose: 'pushUp',
@@ -239,6 +242,7 @@ export const LIFTS: Record<string, LiftInfo> = {
     cues: ['Handles level with the upper chest', 'Back flat against the pad', 'Press up and out, then return slowly'],
     animation: 'incline-chest-press-machine',
     regions: ['upperChest'],
+    aka: ['hammer strength incline press'],
   },
   'Incline Fly (Dumbbell)': {
     primary: ['chest'], secondary: ['frontDelts'], equipment: 'dumbbell', pattern: 'fly', pose: 'fly',
@@ -363,6 +367,7 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['lats'], secondary: ['biceps', 'upperBack'], equipment: 'machine', pattern: 'verticalPull', pose: 'pullUp',
     cues: ['More weight makes it easier', 'Pull the elbows down to your sides', 'Chin over the bar'],
     animation: 'assisted-pull-up-machine',
+    aka: ['gravitron'],
   },
   'Pull Up (Band)': {
     primary: ['lats'], secondary: ['biceps', 'upperBack'], equipment: 'band', pattern: 'verticalPull', pose: 'pullUp',
@@ -424,6 +429,7 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['quads'], secondary: ['glutes'], equipment: 'machine', pattern: 'squat', pose: 'squat',
     cues: ['Back and hips against the pad', 'Feet shoulder-width on the platform', 'Knees track over the toes'],
     animation: 'hack-squat-machine',
+    aka: ['sled squat'],
   },
   'Bodyweight Squat': {
     primary: ['quads', 'glutes'], secondary: ['hamstrings'], equipment: 'bodyweight', pattern: 'squat', pose: 'squat',
@@ -488,16 +494,19 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['hamstrings'], secondary: ['calves'], equipment: 'machine', pattern: 'curl', pose: 'legCurl',
     cues: ['Hips pressed into the pad', 'Curl the heels toward the glutes', 'Lower slowly'],
     animation: 'leg-curl-machine',
+    aka: ['lying leg curl', 'prone leg curl'],
   },
   'Hip Abduction (Machine)': {
     primary: ['glutes'], secondary: [], equipment: 'machine', pattern: 'raise', pose: 'hipAbduction',
     cues: ['Sit tall against the back pad', 'Push the knees out', 'Return slowly'],
     animation: 'hip-abduction-machine',
+    aka: ['outer thigh machine'],
   },
   'Calf Raise (Machine)': {
     primary: ['calves'], secondary: [], equipment: 'machine', pattern: 'calf', pose: 'calfRaise',
     cues: ['Balls of the feet on the edge', 'Full stretch at the bottom', 'Rise as high as you can and pause'],
     animation: 'calf-raise-machine',
+    aka: ['standing calf raise'],
   },
   'Seated Calf Raise (Machine)': {
     primary: ['calves'], secondary: [], equipment: 'machine', pattern: 'calf', pose: 'calfRaise',
@@ -581,6 +590,7 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['adductors'], secondary: [], equipment: 'machine', pattern: 'raise', pose: 'hipAbduction',
     cues: ['Sit tall against the back pad', 'Squeeze the knees together', 'Open slowly'],
     animation: 'hip-adduction-machine',
+    aka: ['inner thigh machine'],
   },
   'Hip Abduction (Band)': {
     primary: ['abductors'], secondary: ['glutes'], equipment: 'band', pattern: 'raise', pose: 'hipAbduction',
@@ -718,6 +728,7 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['rearDelts'], secondary: ['upperBack'], equipment: 'machine', pattern: 'fly', pose: 'lateralRaise',
     cues: ['Chest against the pad', 'Arms out wide, slight bend', 'Squeeze the shoulder blades, then return slowly'],
     animation: 'reverse-pec-deck-machine',
+    aka: ['rear delt fly', 'deltoid fly', 'rear delt machine'],
   },
   'Rear Delt Fly (Cable)': {
     primary: ['rearDelts'], secondary: ['upperBack'], equipment: 'cable', pattern: 'fly', pose: 'lateralRaise',
@@ -1017,6 +1028,7 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['abs'], secondary: ['obliques'], equipment: 'machine', pattern: 'core', pose: 'crunch',
     cues: ['Chest against the pad', 'Curl the ribs toward the hips', 'Return slowly'],
     animation: 'crunch-machine',
+    aka: ['ab crunch machine'],
   },
   'Lying Leg Raise': {
     primary: ['abs'], secondary: ['obliques'], equipment: 'bodyweight', pattern: 'core', pose: 'legRaise',
@@ -1097,6 +1109,113 @@ export const LIFTS: Record<string, LiftInfo> = {
     primary: ['lats', 'upperBack'], secondary: ['frontDelts', 'triceps', 'abs'], equipment: 'bodyweight', pattern: 'cardio', pose: 'walk',
     cues: ['Long body, face down', 'Breathe every few strokes', 'Steady kicks from the hips'],
   },
+
+  // Machines and Smith machine lifts, added once Forge was on the phone
+  'Decline Chest Press (Machine)': {
+    primary: ['chest'], secondary: ['triceps', 'frontDelts'], equipment: 'machine', pattern: 'horizontalPush', pose: 'bench',
+    cues: ['Handles level with the lower chest', 'Back flat against the pad', 'Press down and out, then return slowly'],
+    regions: ['lowerChest'],
+    aka: ['hammer strength decline press'],
+  },
+  'Bench Press (Smith Machine)': {
+    primary: ['chest'], secondary: ['triceps', 'frontDelts'], equipment: 'machine', pattern: 'horizontalPush', pose: 'bench',
+    cues: ['Bench set so the bar meets mid-chest', 'Shoulder blades pinned back', 'Twist the bar off the hooks, lower under control'],
+    regions: ['middleChest'],
+  },
+  'Incline Bench Press (Smith Machine)': {
+    primary: ['chest', 'frontDelts'], secondary: ['triceps'], equipment: 'machine', pattern: 'horizontalPush', pose: 'bench',
+    cues: ['Bench at 30 to 45 degrees', 'Bar to the upper chest', 'Shoulder blades pinned back'],
+    regions: ['upperChest'],
+  },
+  'Pullover (Machine)': {
+    primary: ['lats', 'chest'], secondary: ['triceps'], equipment: 'machine', pattern: 'fly', pose: 'tricepsExtension',
+    cues: ['Shoulders in line with the pivot', 'Drive with the elbows, not the hands', 'Let the arms go back for a full stretch'],
+    aka: ['nautilus pullover'],
+  },
+  'T-Bar Row (Machine)': {
+    primary: ['upperBack', 'lats'], secondary: ['biceps', 'rearDelts'], equipment: 'machine', pattern: 'horizontalPull', pose: 'row',
+    cues: ['Chest on the pad', 'Pull the handles to the chest', 'Squeeze the shoulder blades together'],
+    aka: ['chest supported t-bar row'],
+  },
+  'High Row (Machine)': {
+    primary: ['lats', 'upperBack'], secondary: ['biceps', 'rearDelts'], equipment: 'machine', pattern: 'horizontalPull', pose: 'pulldown',
+    cues: ['Thighs under the pads', 'Pull down and back toward the hips', 'Chest up, squeeze at the bottom'],
+    aka: ['iso lateral high row', 'hammer strength high row'],
+  },
+  'Low Row (Machine)': {
+    primary: ['lats', 'upperBack'], secondary: ['biceps', 'rearDelts'], equipment: 'machine', pattern: 'horizontalPull', pose: 'seatedRow',
+    cues: ['Chest against the pad', 'Pull the elbows back past the body', 'Stretch forward without rounding'],
+    aka: ['iso lateral low row', 'hammer strength low row'],
+  },
+  'Chest Supported Row (Machine)': {
+    primary: ['upperBack', 'lats'], secondary: ['biceps', 'rearDelts'], equipment: 'machine', pattern: 'horizontalPull', pose: 'seatedRow',
+    cues: ['Chest against the pad', 'Pull the handles to the stomach', 'Squeeze the shoulder blades together'],
+    aka: ['iso lateral row', 'hammer strength row'],
+  },
+  'Back Extension (Machine)': {
+    primary: ['lowerBack'], secondary: ['glutes', 'hamstrings'], equipment: 'machine', pattern: 'hinge', pose: 'hinge',
+    cues: ['Pad across the upper back', 'Extend until the body is straight, no further', 'Return slowly'],
+    aka: ['lower back machine'],
+  },
+  'Shrug (Machine)': {
+    primary: ['upperBack'], secondary: ['forearms'], equipment: 'machine', pattern: 'raise', pose: 'highPull',
+    cues: ['Arms straight', 'Shoulders straight up to the ears', 'Pause, then lower slowly'],
+  },
+  'Shoulder Press (Smith Machine)': {
+    primary: ['frontDelts'], secondary: ['sideDelts', 'triceps'], equipment: 'machine', pattern: 'verticalPush', pose: 'overheadPress',
+    cues: ['Bench upright, bar just in front of the face', 'Lower to the chin', 'Press straight up'],
+  },
+  'Squat (Smith Machine)': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings'], equipment: 'machine', pattern: 'squat', pose: 'squat',
+    cues: ['Feet a little in front of the bar', 'Knees track over the toes', 'Hips to just below the knees'],
+  },
+  'Split Squat (Smith Machine)': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings'], equipment: 'machine', pattern: 'lunge', pose: 'lunge',
+    cues: ['Long stance, front foot ahead of the bar', 'Back knee straight down', 'Drive through the front heel'],
+  },
+  'Romanian Deadlift (Smith Machine)': {
+    primary: ['hamstrings', 'glutes'], secondary: ['lowerBack'], equipment: 'machine', pattern: 'hinge', pose: 'hinge',
+    cues: ['Push the hips back, knees soft', 'Bar close to the legs', 'Stop when the hamstrings stretch'],
+  },
+  'Pendulum Squat (Machine)': {
+    primary: ['quads'], secondary: ['glutes'], equipment: 'machine', pattern: 'squat', pose: 'squat',
+    cues: ['Back and hips against the pad', 'Sink as deep as you can control', 'Knees travel over the toes'],
+  },
+  'Belt Squat (Machine)': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings', 'adductors'], equipment: 'machine', pattern: 'squat', pose: 'squat',
+    cues: ['Belt around the hips', 'Chest up, light hands on the rails', 'Sit straight down between the feet'],
+  },
+  'V Squat (Machine)': {
+    primary: ['quads', 'glutes'], secondary: ['hamstrings'], equipment: 'machine', pattern: 'squat', pose: 'squat',
+    cues: ['Shoulders under the pads', 'Feet shoulder-width on the platform', 'Knees track over the toes'],
+  },
+  'Standing Leg Curl (Machine)': {
+    primary: ['hamstrings'], secondary: ['calves'], equipment: 'machine', pattern: 'curl', pose: 'legCurl',
+    cues: ['Hips square, thigh against the pad', 'Curl the heel toward the glute', 'Lower slowly'],
+  },
+  'Leg Press Calf Raise (Machine)': {
+    primary: ['calves'], secondary: [], equipment: 'machine', pattern: 'calf', pose: 'legPress',
+    cues: ['Balls of the feet on the platform edge', 'Knees straight but not locked', 'Full stretch, then push through the toes'],
+  },
+  'Hip Thrust (Machine)': {
+    primary: ['glutes'], secondary: ['hamstrings', 'quads'], equipment: 'machine', pattern: 'hinge', pose: 'hipThrust',
+    cues: ['Belt or pad across the hips', 'Shins vertical at the top', 'Squeeze the glutes at the top'],
+    aka: ['glute drive'],
+  },
+  'Glute Kickback (Machine)': {
+    primary: ['glutes'], secondary: ['hamstrings'], equipment: 'machine', pattern: 'hinge', pose: 'hipThrust',
+    cues: ['Chest on the pad, hips square', 'Push the foot straight back', 'Don’t arch the lower back'],
+  },
+  'Seated Dip (Machine)': {
+    primary: ['triceps'], secondary: ['chest', 'frontDelts'], equipment: 'machine', pattern: 'verticalPush', pose: 'dip',
+    cues: ['Back against the pad', 'Press the handles down to straight arms', 'Return until the elbows reach 90 degrees'],
+    aka: ['triceps dip machine'],
+  },
+  'Torso Rotation (Machine)': {
+    primary: ['obliques'], secondary: ['abs'], equipment: 'machine', pattern: 'core', pose: 'crunch',
+    cues: ['Knees locked in, hips still', 'Turn through the torso', 'Slow both ways'],
+    aka: ['rotary torso', 'oblique twist machine'],
+  },
 }
 
 /** A lift you added: its muscle group's muscles, movement and drawing. */
@@ -1111,15 +1230,28 @@ const GROUP_DEFAULTS: Record<string, Pick<LiftInfo, 'primary' | 'secondary' | 'p
   Other: { primary: [], secondary: [], pattern: 'carry', pose: 'walk' },
 }
 
-/** The equipment in a lift's name, like the built-ins: "Squat (Barbell)" → barbell; none named → bodyweight. */
+/**
+ * The equipment in a lift's name, like the built-ins: "Squat (Barbell)" → barbell; none named → bodyweight. A Smith
+ * machine counts as a machine: it's one where your equipment is concerned.
+ */
 export const equipmentOf = (name: string): Equipment =>
-  (name.match(/\((barbell|dumbbell|cable|machine|kettlebell|band)\)/i)?.[1].toLowerCase() as Equipment | undefined) ?? 'bodyweight'
+  (name.match(/\((?:smith )?(barbell|dumbbell|cable|machine|kettlebell|band)\)/i)?.[1].toLowerCase() as Equipment | undefined) ?? 'bodyweight'
 
 /** A built-in's catalog entry, or for a lift you added, its group's defaults and the equipment in its name. */
 export function liftInfo(exercise: Pick<Exercise, 'name' | 'muscleGroup'>): LiftInfo {
   // hasOwn, so a lift you named "constructor" or "toString" isn't looked up on every object's prototype.
   if (Object.hasOwn(LIFTS, exercise.name)) return LIFTS[exercise.name]
   return { ...(GROUP_DEFAULTS[exercise.muscleGroup] ?? GROUP_DEFAULTS.Other), equipment: equipmentOf(exercise.name), cues: [] }
+}
+
+/**
+ * Whether a search matches an exercise: every word typed, in any order, starts a word of its name or of another name
+ * gyms use for it. So "delt fly machine" and "deltoid fly" both find Reverse Pec Deck (Machine).
+ */
+export function searchMatches(exercise: Pick<Exercise, 'name'>, query: string): boolean {
+  const aka = Object.hasOwn(LIFTS, exercise.name) ? (LIFTS[exercise.name].aka ?? []) : []
+  const words = [exercise.name, ...aka].join(' ').toLowerCase().split(/[^a-z0-9']+/)
+  return query.toLowerCase().split(/[^a-z0-9']+/).every((typed) => words.some((word) => word.startsWith(typed)))
 }
 
 /** A new lift's name with its equipment in parentheses, like the built-ins, unless it's bodyweight or already named. */

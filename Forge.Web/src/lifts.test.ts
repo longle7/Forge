@@ -1,8 +1,9 @@
 /// <reference types="node" />
-// Node's types, for reading the API's C# source below; the app itself never sees them.
+// Node's types, for reading public/lifts below; the app itself never sees them.
 import { readdirSync, readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { MUSCLE_GROUPS } from './api'
+import { builtInExercises } from './builtInExercises'
 import {
   equipmentOf,
   filterChips,
@@ -15,24 +16,19 @@ import {
   musclesWorked,
   nameWithEquipment,
   REGIONS,
+  searchMatches,
   tapChip,
   type Muscle,
   type MuscleFilter,
 } from './lifts'
 import { POSES } from './poses'
 
-// Every built-in's name, from the API: BuiltInExercises.cs, and the migrations that INSERT more as SQL rows like
-// (NULL, N'Running', N'Cardio') or (N'Farmer''s Carry (Dumbbell)', N'Core').
-const api = new URL('../../Forge.Api/', import.meta.url)
-const source = (path: string) => readFileSync(new URL(path, api), 'utf8')
-const migrations = readdirSync(new URL('Migrations/', api)).filter((file) => file.endsWith('.cs') && !file.endsWith('.Designer.cs'))
-const builtIns = [
-  ...[...source('Data/BuiltInExercises.cs').matchAll(/Name = "([^"]+)"/g)].map((match) => match[1]),
-  ...migrations.flatMap((file) => [...source(`Migrations/${file}`).matchAll(/\((?:NULL, )?N'((?:[^']|'')+)', N'\w+'\)/g)].map((match) => match[1].replaceAll("''", "'"))),
-]
+// Every built-in's name. The app has its own list since it moved onto the phone; the API's stops at 179.
+const builtIns = builtInExercises.map((exercise) => exercise.name)
 
 it('has a catalog entry for every built-in, and none for anything else', () => {
-  expect(builtIns).toHaveLength(179) // 35 seeded, 5 cardio, 33 from AddLiftLibrary, 106 from AddMoreLifts
+  expect(builtIns).toHaveLength(202) // the API's 179, and 23 machine and Smith machine lifts
+  expect(new Set(builtInExercises.map((exercise) => exercise.id)).size).toBe(202)
   expect(Object.keys(LIFTS).sort()).toEqual([...builtIns].sort())
 })
 
@@ -65,6 +61,7 @@ it.each([
   ['Kettlebell Swing (Kettlebell)', 'kettlebell'],
   ['Pull Apart (Band)', 'band'],
   ['zercher squat (barbell)', 'barbell'],
+  ['Squat (Smith Machine)', 'machine'],
   ['Pull Up', 'bodyweight'],
   ['Barbell Shrug', 'bodyweight'], // only equipment in parentheses counts
   ['Squat (Paused)', 'bodyweight'],
@@ -98,6 +95,18 @@ it('has a GIF in public/lifts for every lift animation, and none for a lift you 
   expect(readdirSync(folder).sort()).toEqual(named.sort())
   for (const file of named) expect(readFileSync(new URL(file, folder)).subarray(0, 6).toString()).toMatch(/^GIF8[79]a$/)
   expect(liftInfo({ name: 'Zercher Thing (Barbell)', muscleGroup: 'Legs' }).animation).toBeUndefined()
+})
+
+it.each([
+  ['deltoid fly', 'Reverse Pec Deck (Machine)', true], // by another name
+  ['delt fly machine', 'Reverse Pec Deck (Machine)', true], // words from both names, in any order
+  ['smith squat', 'Squat (Smith Machine)', true],
+  ['smith squat', 'Split Squat (Smith Machine)', true],
+  ['squat smith', 'Romanian Deadlift (Smith Machine)', false],
+  ['ench', 'Bench Press (Barbell)', false], // the start of a word, not the middle
+  ['', 'Push Up', true],
+])('searching %j finds %s: %s', (query, name, found) => {
+  expect(searchMatches({ name }, query)).toBe(found)
 })
 
 it.each([
