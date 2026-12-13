@@ -60,7 +60,7 @@ export function PrivacyPage() {
     <LegalPage title="Privacy Policy">
       <p>
         Forge tracks your workouts, food, weight, and habits. It's operated by {OPERATOR} ("we", "us") and built to know
-        nothing about you: everything you log stays on your iPhone, there's no Forge account and no Forge server, there are
+        nothing about you: everything you log stays on your iPhone (or, on the website, in your browser), there's no Forge account and no Forge server, there are
         no ads or analytics, and we never sell or share your personal information.
       </p>
 
