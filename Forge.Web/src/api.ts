@@ -268,13 +268,19 @@ const upsert = <T,>(list: T[], same: (x: T) => boolean, item: T) => (list.some(s
 
 const notFound = () => new Error("We couldn't find that. It may have been deleted.")
 
-export const getExercises = async () => byName([...builtInExercises, ...get('exercises')])
+// A built-in you'd already added under the same name yourself is left out: yours keeps its history, and it's one row.
+export async function getExercises() {
+  const yours = get('exercises')
+  const named = new Set(yours.map((e) => e.name.toLowerCase()))
+  return byName([...builtInExercises.filter((e) => !named.has(e.name.toLowerCase())), ...yours])
+}
 export async function addExercise(name: string, muscleGroup: string): Promise<Exercise> {
   const all = await getExercises()
   const trimmed = name.trim()
   if (all.some((e) => e.name.localeCompare(trimmed, undefined, { sensitivity: 'base' }) === 0)) throw new Error(`There's already an exercise called ${trimmed}.`)
   // From 10,000 up, clear of the server's IDs: one added before moveToPhone.ts brings the server's over can't clash.
-  const exercise = { id: Math.max(9_999, ...all.map((e) => e.id)) + 1, name: trimmed, muscleGroup, isCustom: true }
+  // After your own lifts only, so the built-ins numbered from 1,000,000 don't push it up.
+  const exercise = { id: Math.max(9_999, ...all.filter((e) => e.isCustom).map((e) => e.id)) + 1, name: trimmed, muscleGroup, isCustom: true }
   await update('exercises', (list) => [...list, exercise])
   return exercise
 }

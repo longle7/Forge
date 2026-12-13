@@ -105,6 +105,7 @@ it.each([
   ['squat smith', 'Romanian Deadlift (Smith Machine)', false],
   ['ench', 'Bench Press (Barbell)', false], // the start of a word, not the middle
   ['', 'Push Up', true],
+  ['жим лёжа', 'Жим лёжа (Barbell)', true], // a lift you named in another alphabet
 ])('searching %j finds %s: %s', (query, name, found) => {
   expect(searchMatches({ name }, query)).toBe(found)
 })

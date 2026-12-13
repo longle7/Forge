@@ -1250,8 +1250,8 @@ export function liftInfo(exercise: Pick<Exercise, 'name' | 'muscleGroup'>): Lift
  */
 export function searchMatches(exercise: Pick<Exercise, 'name'>, query: string): boolean {
   const aka = Object.hasOwn(LIFTS, exercise.name) ? (LIFTS[exercise.name].aka ?? []) : []
-  const words = [exercise.name, ...aka].join(' ').toLowerCase().split(/[^a-z0-9']+/)
-  return query.toLowerCase().split(/[^a-z0-9']+/).every((typed) => words.some((word) => word.startsWith(typed)))
+  const words = [exercise.name, ...aka].join(' ').toLowerCase().split(/[^\p{L}\p{N}']+/u)
+  return query.toLowerCase().split(/[^\p{L}\p{N}']+/u).every((typed) => words.some((word) => word.startsWith(typed)))
 }
 
 /** A new lift's name with its equipment in parentheses, like the built-ins, unless it's bodyweight or already named. */
