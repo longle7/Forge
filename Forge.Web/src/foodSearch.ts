@@ -16,11 +16,8 @@ const OFFLINE_MESSAGE = 'Online search needs the internet. Your foods still show
 // in Settings, or a small proxy, if that's ever hit.
 const USDA_KEY = import.meta.env.VITE_USDA_API_KEY || 'DEMO_KEY'
 
-// Someone is waiting on a search: 10 s, then it goes on without that service.
-const SEARCH_TIMEOUT_MS = 10_000
-
-// How long a search waits for USDA's household portions (see withPortions).
-const PORTIONS_WAIT_MS = 1_500
+// Someone is waiting on a search: 6 s, then it goes on without that service.
+const SEARCH_TIMEOUT_MS = 6_000
 
 // The most generic foods one request asks household portions for.
 const MAX_PORTIONS = 25
@@ -36,17 +33,34 @@ export const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
 
 /**
  * Up to 200 foods, each per one serving: everyday foods that match first, then the best match first (see score). A
- * barcode (8 to 14 digits) finds its food. Rejects with OFFLINE_MESSAGE when neither USDA nor Open Food Facts answered
- * and no everyday food matches.
+ * barcode (8 to 14 digits) finds its food. `onUpdate` gets the foods found so far, in that order: the everyday ones at
+ * once, then again as each service answers and as USDA's portions come. Resolves with the last of those once everything
+ * has; rejects with OFFLINE_MESSAGE when neither USDA nor Open Food Facts answered and no everyday food matches.
  */
-export async function searchFoods(query: string, signal?: AbortSignal): Promise<FoodResult[]> {
+export async function searchFoods(query: string, signal?: AbortSignal, onUpdate?: (foods: FoodResult[]) => void): Promise<FoodResult[]> {
   const q = query.trim()
-  // Both at once; one that's down, slow, or rate-limited leaves the other's foods.
-  const answers = await Promise.all([unlessDown(searchUsda(q, signal), signal), unlessDown(searchOpenFoodFacts(q, signal), signal)])
   const everyday = isBarcode(q) ? [] : matchEveryday(q)
+  // USDA's foods, then Open Food Facts'; null when that service couldn't answer.
+  const answers: (Found[] | null)[] = []
+  const results = () => merged(q, everyday, answers.flatMap((foods) => foods ?? []))
+  const answered = (i: number) => (foods: Found[] | null) => {
+    answers[i] = foods
+    if (!signal?.aborted) onUpdate?.(results())
+  }
+  // Everyday foods need no network, so they show before either service answers.
+  onUpdate?.(results())
+  // Both at once; one that's down, slow, or rate-limited leaves the other's foods.
+  await Promise.all([
+    unlessDown(searchUsda(q, signal, answered(0)), signal).then(answered(0)),
+    unlessDown(searchOpenFoodFacts(q, signal), signal).then(answered(1)),
+  ])
+  // USDA's portions don't stop for a newer search (see withPortions), so a search given up while they came rejects here.
+  signal?.throwIfAborted()
   if (answers.every((foods) => foods === null) && everyday.length === 0) throw new Error(OFFLINE_MESSAGE)
+  return results()
+}
 
-  const found = answers.flatMap((foods) => foods ?? [])
+function merged(q: string, everyday: Found[], found: Found[]): FoodResult[] {
   // One product: USDA's if it has it, else Open Food Facts', so a scanned food still opens by itself.
   if (isBarcode(q)) return found.slice(0, 1).map(shown)
 
@@ -192,7 +206,7 @@ const usdaPortions = new Map<number, UsdaPortion[]>()
  * foods (FNDDS: "burrito with chicken", "pizza"), and branded products (per their label serving). For a barcode, the
  * packaged food with that barcode. In USDA's order: searchFoods ranks them with Open Food Facts'.
  */
-async function searchUsda(q: string, signal?: AbortSignal): Promise<Found[]> {
+async function searchUsda(q: string, signal: AbortSignal | undefined, beforePortions: (foods: Found[]) => void): Promise<Found[]> {
   let found: UsdaFood[]
   if (!isBarcode(q)) {
     // Every word must match, or "boneless wings" ranks winged bean leaves first; a search that then finds nothing (a
@@ -202,6 +216,8 @@ async function searchUsda(q: string, signal?: AbortSignal): Promise<Found[]> {
       const all = await usdaSearch(q, types, true, signal)
       return all.length > 0 ? all : usdaSearch(q, types, false, signal)
     })
+    // Shown at once, per 100 g where portions haven't come yet; then again with them.
+    beforePortions(usdaResults(found))
     await withPortions(found, q)
   } else {
     // USDA only matches a barcode written exactly as it stored it, which is 12, 13, or 14 digits with leading zeros,
@@ -211,9 +227,12 @@ async function searchUsda(q: string, signal?: AbortSignal): Promise<Found[]> {
       (await usdaSearch([...codes].join(' OR '), ['Branded'], false, signal)).filter((food) => food.gtinUpc && codes.has(food.gtinUpc.replace(/^0+/, '').padStart(12, '0'))),
     )
   }
-  // A food whose portions haven't come yet is per 100 g, and has them in a later search (see withPortions).
-  return found.map((food) => usdaResult(food, food.fdcId === undefined ? undefined : usdaPortions.get(food.fdcId))).filter((food) => food !== null)
+  return usdaResults(found)
 }
+
+// A food whose portions haven't come is per 100 g (see withPortions).
+const usdaResults = (found: UsdaFood[]) =>
+  found.map((food) => usdaResult(food, food.fdcId === undefined ? undefined : usdaPortions.get(food.fdcId))).filter((food) => food !== null)
 
 // A failed search throws before anything is kept, so the next try asks USDA again.
 async function cached(key: string, search: () => Promise<UsdaFood[]>): Promise<UsdaFood[]> {
@@ -223,12 +242,13 @@ async function cached(key: string, search: () => Promise<UsdaFood[]>): Promise<U
 }
 
 // A POST with the search in its body: USDA's server sporadically turns away the same search sent as a GET with several
-// data types in the query string ("400 Bad Request" from nginx). 200 is the most USDA sends at once.
+// data types in the query string ("400 Bad Request" from nginx). 50 foods, not the 200 USDA could send: each
+// comes with all its nutrients, so 200 made a large, slow answer.
 async function usdaSearch(query: string, dataType: string[], requireAllWords: boolean, signal?: AbortSignal): Promise<UsdaFood[]> {
   const response = await fetch(`https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(USDA_KEY)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, pageSize: 200, dataType, requireAllWords }),
+    body: JSON.stringify({ query, pageSize: 50, dataType, requireAllWords }),
     signal: withTimeout(signal, SEARCH_TIMEOUT_MS),
   })
   return (await json<{ foods?: UsdaFood[] }>(response)).foods ?? []
@@ -256,8 +276,8 @@ function expandUpcE(e: string): string {
 // Search answers don't carry a generic food's household portions, so one more request asks for them, each food's in
 // USDA's order, and keeps them. It asks for the generic foods search will show first (see score), so those come with
 // portions even when USDA's own order puts them lower. USDA can take 10 seconds or more on foods it hasn't been asked
-// about lately, so a search waits only PORTIONS_WAIT_MS for them: the request carries on, and a later search has
-// them. If it fails, those foods stay per 100 g.
+// about lately, so the foods show without them first (see searchUsda), and the request isn't stopped by a newer search:
+// that search, or a later one, has them. If it fails, those foods stay per 100 g.
 async function withPortions(foods: UsdaFood[], query: string) {
   const ids = foods
     .filter((food) => food.dataType !== 'Branded' && food.fdcId !== undefined)
@@ -266,7 +286,7 @@ async function withPortions(foods: UsdaFood[], query: string) {
     .sort((a, b) => compare(score(query, b.result!), score(query, a.result!)))
     .map((f) => f.id)
   const missing = [...new Set(ids)].slice(0, MAX_PORTIONS).filter((id) => !usdaPortions.has(id))
-  if (missing.length > 0) await Promise.race([fetchPortions(missing), new Promise((resolve) => setTimeout(resolve, PORTIONS_WAIT_MS))])
+  if (missing.length > 0) await fetchPortions(missing)
 }
 
 async function fetchPortions(ids: number[]) {
@@ -400,7 +420,7 @@ async function searchOpenFoodFacts(q: string, signal?: AbortSignal): Promise<Fou
 async function offSearch(q: string, signal?: AbortSignal): Promise<OffProduct[]> {
   const terms = words(q).join(' ')
   if (!terms) return [] // an empty search would list any products at all
-  const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(terms)}&page_size=100&fields=${OFF_FIELDS},brands`
+  const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(terms)}&page_size=50&fields=${OFF_FIELDS},brands`
   return (await offGet<{ hits?: OffProduct[] }>(url, signal))?.hits ?? []
 }
 
