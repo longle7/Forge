@@ -11,7 +11,9 @@ const MAX_RESULTS = 200
 const OFFLINE_MESSAGE = 'Online search needs the internet. Your foods still show here, and Quick Add works offline.'
 
 // A free key from https://fdc.nal.usda.gov/api-key-signup, set when the app is built (the USDA_API_KEY secret in
-// testflight.yml). Without one, USDA's shared DEMO_KEY, which is rate-limited: fine for development.
+// testflight.yml and deploy.yml). Without one, USDA's shared DEMO_KEY, which is rate-limited: fine for development.
+// ponytail: the key ships inside the app, so everyone shares its hourly limit (about 1,000 requests); a key of your own
+// in Settings, or a small proxy, if that's ever hit.
 const USDA_KEY = import.meta.env.VITE_USDA_API_KEY || 'DEMO_KEY'
 
 // Someone is waiting on a search: 10 s, then it goes on without that service.
@@ -292,8 +294,8 @@ function portionLabel(p: UsdaPortion): string | null {
   if (!((p.amount ?? 0) > 0)) return null
   const name = p.measureUnit?.name
   const unit = name === 'RACC' ? 'serving' : name === undefined || name === 'undetermined' ? (p.modifier ?? p.portionDescription) : name
-  const tidy = unit === undefined ? '' : withoutYieldNote(unit)
-  return tidy ? `${round(p.amount!, 2)} ${tidy}` : null
+  const named = unit === undefined ? '' : withoutYieldNote(unit)
+  return named ? `${round(p.amount!, 2)} ${named}` : null
 }
 
 // "(yield from 1 lb ready-to-cook chicken)": how USDA measured it, not part of the portion's name.
@@ -346,8 +348,8 @@ function householdServing(text: string): string {
   return (serving === serving.toUpperCase() ? serving.toLowerCase() : serving).replace(/\bonz\b/gi, 'oz')
 }
 
-// Branded names come in capitals ("GREEK YOGURT"); show them like the rest ("Greek Yogurt").
-const tidy = (text: string | undefined | null) => (!text?.trim() ? null : text === text.toUpperCase() ? titleCase(text.trim()) : text.trim())
+/** Branded names come in capitals ("GREEK YOGURT"); show them like the rest ("Greek Yogurt"). Blank is null. */
+export const tidy = (text: string | undefined | null) => (!text?.trim() ? null : text === text.toUpperCase() ? titleCase(text.trim()) : text.trim())
 
 // Each word capitalized, the rest lowercase; an apostrophe doesn't start a word ("Jerry's").
 const titleCase = (text: string) => text.toLowerCase().replace(/(^|[^\p{L}\p{N}'])(\p{L})/gu, (_, before: string, letter: string) => before + letter.toUpperCase())

@@ -441,9 +441,6 @@ export async function saveRoutine(id: string, input: Omit<Routine, 'id'>): Promi
 /** Workouts started from it stay. */
 export const deleteRoutine = (id: string) => update('routines', (list) => list.filter((r) => r.id !== id))
 
-/** Food search: USDA and Open Food Facts, asked straight from the phone (see foodSearch.ts). */
-export { searchFoods } from './foodSearch'
-
 /** A food read from a photo, per one serving, for you to check before logging. */
 export interface ScannedFood extends Nutrition, Micros {
   name: string // "" when the label doesn't show the product's name

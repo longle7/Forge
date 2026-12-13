@@ -10,7 +10,6 @@ import {
   MEALS,
   randomId,
   saveFoodEntry,
-  searchFoods,
   type FoodEntry,
   type FoodResult,
   type Meal,
@@ -20,7 +19,7 @@ import { read, write } from '../cache'
 import { useHasClaudeKey } from '../claudeKey'
 import { AiErrorNotice, Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
 import { localDate, realDay } from '../dates'
-import { isBarcode } from '../foodSearch'
+import { isBarcode, searchFoods } from '../foodSearch'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { ScanFlow } from '../ScanFlow'
