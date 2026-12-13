@@ -1,5 +1,5 @@
-// Builds Forge.Api/Data/CommonFoods.json from seed.mjs: each food's nutrients and portions from USDA FoodData Central,
-// per one serving of its chosen portion, worked out as UsdaClient.ToResult does.
+// Builds Forge.Web/src/commonFoods.json from seed.mjs: each food's nutrients and portions from USDA FoodData Central,
+// per one serving of its chosen portion, worked out as usdaResult in Forge.Web/src/foodSearch.ts does.
 // Run from the repo root with a free key from https://fdc.nal.usda.gov/api-key-signup (never commit it):
 //   USDA_API_KEY=... node tools/common-foods/build.mjs
 import { writeFileSync } from "node:fs";
@@ -87,10 +87,10 @@ if (problems.length > 0) {
 }
 
 // One food a line, so a change shows as its own line in a diff.
-writeFileSync(new URL("../../Forge.Api/Data/CommonFoods.json", import.meta.url), `[\n${foods.map((f) => JSON.stringify(f)).join(",\n")}\n]\n`);
+writeFileSync(new URL("../../Forge.Web/src/commonFoods.json", import.meta.url), `[\n${foods.map((f) => JSON.stringify(f)).join(",\n")}\n]\n`);
 console.log(`Wrote ${foods.length} foods.`);
 
-// A portion's name as UsdaClient.Label gives it ("1 medium", "1 cup, sliced"), with USDA's notes in brackets left out:
+// A portion's name as portionLabel in foodSearch.ts gives it ("1 medium", "1 cup, sliced"), with USDA's notes in brackets left out:
 // "1 medium (7" to 7-7/8" long)" is "1 medium".
 function label(p) {
   let text;
