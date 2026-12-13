@@ -51,3 +51,10 @@ runs it on every pull request, and builds the iPhone app (unsigned) to catch nat
 No Mac needed: `.github/workflows/testflight.yml` builds the app on a GitHub Mac, uploads it to TestFlight, and sends
 it to the testers. Run it from Actions, or `gh workflow run testflight.yml -f notes="What's new"`; the top of that file
 lists its options and the App Store Connect key secrets it needs.
+
+## Website (Azure)
+
+The same web app is also a website, on Azure Static Web Apps (`forge-web`, Free): App Store Connect links to its
+privacy and terms pages. Merging to `main` deploys it once CI passes (`.github/workflows/deploy.yml`, with the
+`SWA_DEPLOY_TOKEN` secret). Its security headers are in `Forge.Web/public/staticwebapp.config.json`: **a new service
+the app calls must be added to `connect-src` there**, or the website can't reach it.

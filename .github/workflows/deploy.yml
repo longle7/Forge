@@ -1,0 +1,66 @@
+name: Deploy
+
+# After CI passes on main, the website goes to Azure Static Web Apps (App Store Connect links to its privacy and terms
+# pages). SWA_DEPLOY_TOKEN is a repository secret; API_URL is the old Forge server, used only by the one-time move of
+# your data onto the phone (src/moveToPhone.ts).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time, queued (never canceled): two at once made Static Web Apps cancel the first upload.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  # Deploy only the newest commit on main. When merges land close together, their CI runs can finish in either order;
+  # without this, an older commit's deploy could finish last and put older code live. A skipped deploy loses nothing:
+  # the newer commit's own deploy ships everything.
+  latest:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      current: ${{ steps.check.outputs.current }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          main=$(gh api "repos/${{ github.repository }}/commits/main" --jq .sha)
+          echo "current=$([ "$main" = "$SHA" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ "$main" = "$SHA" ] || echo "::notice::Skipping: $SHA is no longer the newest commit on main ($main); its deploy ships this."
+
+  web:
+    needs: latest
+    if: needs.latest.outputs.current == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Forge.Web/package-lock.json
+
+      - name: Build
+        working-directory: Forge.Web
+        env:
+          VITE_API_URL: ${{ vars.API_URL }}
+        run: |
+          npm ci
+          npm run build
+
+      - uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.SWA_DEPLOY_TOKEN }}
+          action: upload
+          app_location: Forge.Web/dist
+          skip_app_build: true
+          skip_api_build: true
