@@ -45,8 +45,8 @@ struct WorkoutLiveActivity: Widget {
                 }
             } compactLeading: {
                 // A timer takes all the width it's offered, which cut off and off-centered a workout past an hour
-                // ("1:02:33"). A fixed width about right for "0:00:00" keeps it whole, hugging the pill's outer edge, and
-                // it shrinks a little rather than cut off at larger text sizes.
+                // ("1:02:33"). A fixed width about right for "0:00:00" keeps it whole, hugging the pill's outer
+                // edge, and it shrinks a little rather than cut off at larger text sizes.
                 HStack(spacing: 4) {
                     Dumbbell().imageScale(.small)
                     ElapsedTime(startedAt: context.attributes.startedAt)
