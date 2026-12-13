@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import { ApiError, checkClaudeKey } from './api'
+import { ApiError } from './api'
+import { checkClaudeKey } from './claude'
 import { getKey, removeKey, saveKey } from './claudeKey'
 import { field, Group, Notice, plainButton, tintedButton } from './components'
 import { useAction } from './usePolling'
 
 /**
  * Settings → Claude API key: your own Anthropic key for the AI features (Scan a Label, Snap a Meal, Say a Meal, Search
- * with AI), checked with Anthropic before it's saved on this device. Only its last 4 characters show once saved.
+ * with AI), checked with Anthropic before it's saved on this device. It's sent only to Anthropic, with each AI request.
+ * Only its last 4 characters show once saved.
  */
 export function ClaudeKeySettings() {
   const [ending, setEnding] = useState<string>() // the saved key's last 4; '' when none is saved
@@ -20,7 +22,7 @@ export function ClaudeKeySettings() {
     run(async () => {
       const key = draft.trim()
       await checkClaudeKey(key).catch((e) => {
-        throw e instanceof ApiError && e.status === 422 ? new Error("Anthropic didn't accept that key. Check that you copied all of it.") : e
+        throw e instanceof ApiError && e.status === 401 ? new Error("Anthropic didn't accept that key. Check that you copied all of it.") : e
       })
       await saveKey(key)
       setEnding(key.slice(-4))

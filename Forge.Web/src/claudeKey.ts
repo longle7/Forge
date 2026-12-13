@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react'
 import { read, write } from './cache'
 
 // Your own Claude (Anthropic) API key, kept on this device only, never in your account's data: in the iPhone's
-// Keychain (plugins/secure-key), or a browser's localStorage. api.ts sends it with AI requests, for Forge's server to
-// call Anthropic with; the server never keeps it.
+// Keychain (plugins/secure-key), or a browser's localStorage. claude.ts sends it with AI requests straight to Anthropic,
+// and nowhere else.
 const SecureKey = registerPlugin<{
   get(): Promise<{ value: string | null }>
   set(options: { value: string }): Promise<void>

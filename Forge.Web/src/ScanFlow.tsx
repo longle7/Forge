@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { describeMeal, MEALS, randomId, saveFoodEntry, scanLabel, scanMeal, type Meal, type ScannedFood } from './api'
+import { MEALS, randomId, saveFoodEntry, type Meal } from './api'
+import { describeMeal, scanLabel, scanMeal, type ScannedFood } from './claude'
 import { useHasClaudeKey } from './claudeKey'
 import { AiErrorNotice, field, Notice, plainButton, primaryButton, Sheet, tintedButton } from './components'
 import { Icon, type IconName } from './icons'
