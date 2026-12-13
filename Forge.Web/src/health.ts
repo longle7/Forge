@@ -77,6 +77,15 @@ export function disconnectHealth() {
   write(SYNCED_KEY, null)
 }
 
+/**
+ * After Restore from Backup: the Watch workouts the backup has count as brought in, and the next sync looks back again
+ * (as far as a first sync does), so ones done since the backup was made come back.
+ */
+export function healthRestored(workouts: Workout[]) {
+  write(SYNCED_KEY, null)
+  write(SEEN_KEY, JSON.stringify(workouts.filter((w) => w.source === 'health').map((w) => w.id)))
+}
+
 /** After Erase All Data: forget everything about Apple Health on this phone, too. */
 export function forgetHealth() {
   disconnectHealth()
