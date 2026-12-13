@@ -354,9 +354,13 @@ export const checkHabit = (id: string, date: string, count: number) =>
     }),
   )
 
+/** Screen Time watches at most about 20 schedules for an app, and each plan uses one. */
+export const MAX_TIMEOUT_PLANS = 10
 /** In the order they were made. */
 export const getTimeOutPlans = async () => get('timeoutPlans')
 export async function saveTimeOutPlan(plan: TimeOutPlan): Promise<TimeOutPlan> {
+  const plans = get('timeoutPlans')
+  if (plans.length >= MAX_TIMEOUT_PLANS && !plans.some((p) => p.id === plan.id)) throw new Error(`You can have up to ${MAX_TIMEOUT_PLANS} plans.`)
   const saved = { ...plan, name: plan.name.trim() || 'Time Out' }
   await update('timeoutPlans', (list) => upsert(list, (p) => p.id === plan.id, saved))
   return saved

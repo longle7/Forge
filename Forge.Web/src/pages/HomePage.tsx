@@ -62,8 +62,8 @@ export default function HomePage() {
   const moveDetail = planName ? `${planName}${done ? ' done' : ' to do'}` : restDay ? 'Rest day' : done ? 'Workout done' : 'No workout yet'
   // The plan sets each week's goal, so the streak waits for it.
   const streakWeeks = workouts.data && plan.data ? weeklyStreak(workouts.data, plan.data, today) : 0
-  // Every Time Out plan's goals together: unlocked once they're all done.
-  const unlock = (timeoutPlans.data ?? []).flatMap((p) => unlockGoals(p.goals, day))
+  // Every Time Out plan's goals together, each goal once (one not yet met wins): unlocked once they're all done.
+  const unlock = [...new Map((timeoutPlans.data ?? []).flatMap((p) => unlockGoals(p.goals, day)).sort((a, b) => Number(b.met) - Number(a.met)).map((g) => [g.id, g])).values()]
   const met = unlock.filter((g) => g.met).length
   const rings = [
     { label: 'Move', value: done || restDay ? 1 : 0, color: RING.move, detail: moveDetail, to: '/workouts', streak: streakWeeks >= 2 ? `${streakWeeks}-week streak` : undefined },

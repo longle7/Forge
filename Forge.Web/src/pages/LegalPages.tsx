@@ -85,7 +85,8 @@ export function PrivacyPage() {
           <li>
             <strong>Screen Time, if you use Time Out.</strong> In the iPhone app, Time Out blocks the apps you choose with
             Apple's Screen Time. Apple's picker gives Forge only codes for them, which Forge can't read: it never learns which
-            apps you chose or how you use them, and nothing about them leaves your phone. To stop it, delete your plans in
+            apps you chose or how you use them. All it learns is whether a plan's daily limit was reached, and that's kept on
+            your phone. To stop it, delete your plans in
             Forge, or turn off Forge's access in Settings → Screen Time.
           </li>
           <li>

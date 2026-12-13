@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
+import type { TimeOutPlan } from './api'
 import { localDate } from './dates'
-import { CHANGED, get } from './store'
+import { CHANGED, get, update } from './store'
 import { isUnlocked, todaySoFar, unlockGoals } from './timeout'
 
 /** What the iPhone needs to know about a plan to block its apps (see plugins/screen-time). */
@@ -16,7 +17,7 @@ interface PlanLock {
 const ScreenTime = registerPlugin<{
   requestAccess(): Promise<void>
   chooseApps(options: { id: string }): Promise<{ count?: number }>
-  sync(options: { plans: PlanLock[] }): Promise<void>
+  sync(options: { plans: PlanLock[] }): Promise<{ counts: Record<string, number> }>
 }>('ScreenTime')
 
 /** Blocking apps needs the plugin, which is only in the iPhone app. */
@@ -44,10 +45,14 @@ function planLocks(today: string): PlanLock[] {
 
 /**
  * Tells the iPhone which plans' apps to block now. Every plan goes each time, so one deleted (or gone with a restore)
- * stops blocking too.
+ * stops blocking too. Each plan's app count comes back from the iPhone, which has the real choice: a backup restored on
+ * another phone has none yet.
  */
 export async function syncLocks(now = new Date()): Promise<void> {
-  if (blockingSupported()) await ScreenTime.sync({ plans: planLocks(localDate(now)) })
+  if (!blockingSupported()) return
+  const { counts } = await ScreenTime.sync({ plans: planLocks(localDate(now)) })
+  const wrong = (p: TimeOutPlan) => p.id in counts && counts[p.id] !== p.appCount
+  if (get('timeoutPlans').some(wrong)) await update('timeoutPlans', (list) => list.map((p) => (wrong(p) ? { ...p, appCount: counts[p.id] } : p)))
 }
 
 /**
@@ -57,13 +62,19 @@ export async function syncLocks(now = new Date()): Promise<void> {
  */
 export function watchLocks(): () => void {
   if (!blockingSupported()) return () => {}
+  // Once for changes made together: Erase All Data and Restore from Backup change every collection at once.
+  let pending: ReturnType<typeof setTimeout> | undefined
   const sync = () => {
-    if (!document.hidden) syncLocks().catch(() => {}) // Screen Time not allowed yet: nothing to block
+    clearTimeout(pending)
+    pending = setTimeout(() => {
+      if (!document.hidden) syncLocks().catch(() => {}) // Screen Time not allowed yet: nothing to block
+    })
   }
   sync()
   window.addEventListener(CHANGED, sync)
   document.addEventListener('visibilitychange', sync)
   return () => {
+    clearTimeout(pending)
     window.removeEventListener(CHANGED, sync)
     document.removeEventListener('visibilitychange', sync)
   }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { foodLogPath, getFoodLog, getHabits, getPlan, getTimeOutPlans, getWeighIns, getWorkouts, type TimeOutPlan } from '../api'
+import { foodLogPath, getFoodLog, getHabits, getPlan, getTimeOutPlans, getWeighIns, getWorkouts, MAX_TIMEOUT_PLANS, type TimeOutPlan } from '../api'
 import { Card, Page, plainButton, SectionTitle, Status, tintedButton } from '../components'
 import { localDate } from '../dates'
 import { HabitsCard } from '../HabitsCard'
@@ -22,6 +22,7 @@ export default function TimeOutPage() {
   const weighIns = usePolling(getWeighIns, '/weigh-ins')
   const habits = usePolling(getHabits, '/habits')
   const [editing, setEditing] = useState<TimeOutPlan | 'new'>()
+  const full = (plans.data?.length ?? 0) >= MAX_TIMEOUT_PLANS
   const day = todaySoFar({ plan: plan.data, workouts: workouts.data, food: food.data, weighIns: weighIns.data, habits: habits.data }, today)
 
   return (
@@ -39,10 +40,11 @@ export default function TimeOutPage() {
       ) : (
         plans.data.map((p) => <PlanCard key={p.id} plan={p} day={day} onEdit={() => setEditing(p)} />)
       )}
-      <button onClick={() => setEditing('new')} className={`w-full ${tintedButton}`}>
+      <button onClick={() => setEditing('new')} disabled={full} className={`w-full ${tintedButton}`}>
         <Icon name="plus" className="size-5" />
         New Plan
       </button>
+      {full && <p className="px-4 text-[13px] text-muted">You can have up to {MAX_TIMEOUT_PLANS} plans.</p>}
       {!blockingSupported() && <p className="px-4 text-[13px] text-muted">{BLOCKING_LATER}</p>}
       {editing && <TimeOutPlanSheet plan={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
     </Page>

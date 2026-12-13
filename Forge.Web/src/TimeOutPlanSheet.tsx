@@ -24,6 +24,7 @@ const newPlan = (): TimeOutPlan => ({
  */
 export function TimeOutPlanSheet({ plan, onClose }: { plan?: TimeOutPlan; onClose: () => void }) {
   const [draft, setDraft] = useState(() => plan ?? newPlan())
+  const [saved, setSaved] = useState(!!plan) // in your plans: a new one is saved before its apps are chosen
   const { busy, error, run } = useAction()
   const change = (update: Partial<TimeOutPlan>) => setDraft((d) => ({ ...d, ...update }))
   const changeGoals = (update: Partial<UnlockRules>) => setDraft((d) => ({ ...d, goals: { ...d.goals, ...update } }))
@@ -32,6 +33,11 @@ export function TimeOutPlanSheet({ plan, onClose }: { plan?: TimeOutPlan; onClos
 
   const pickApps = () =>
     void run(async () => {
+      // The iPhone forgets apps chosen for a plan that isn't saved (see syncLocks), so a new plan is saved first.
+      if (!saved) {
+        await saveTimeOutPlan(draft)
+        setSaved(true)
+      }
       const count = await chooseApps(draft.id)
       if (count !== undefined) change({ appCount: count })
     })
@@ -117,7 +123,7 @@ export function TimeOutPlanSheet({ plan, onClose }: { plan?: TimeOutPlan; onClos
         </Group>
 
         {error && <Notice tone="error">{error}</Notice>}
-        {plan && (
+        {saved && (
           <button type="button" onClick={remove} disabled={busy} className={dangerButton}>
             Delete Plan
           </button>

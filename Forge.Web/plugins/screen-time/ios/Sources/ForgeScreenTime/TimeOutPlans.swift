@@ -16,6 +16,7 @@ struct TimeOutPlans {
         var goalsMetAt: Date? // when today's goals were met; on an earlier day, they're not met yet
         var limitReachedAt: Date? // when the daily limit was used up; on an earlier day, it hasn't been yet
         var monitoredLimit: Int? // minutes (0 = none) DeviceActivity is watching with; nil = not watching
+        var appsChanged = false // chosen again since DeviceActivity started watching: the limit must watch the new ones
     }
 
     private let defaults = UserDefaults(suiteName: TimeOutPlans.appGroup) ?? .standard

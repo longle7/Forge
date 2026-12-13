@@ -19,6 +19,7 @@ vi.mock('@capacitor/core', () => ({
 const { get, openStore, set } = await import('./store')
 const { makeBackup, readBackup } = await import('./dataExport')
 const { syncLocks } = await import('./screenTime')
+const { MAX_TIMEOUT_PLANS, saveTimeOutPlan } = await import('./api')
 
 const NONE: UnlockRules = { unlockAfterWorkout: false, unlockAfterMeals: 0, unlockAfterWeighIn: false, unlockAfterHabits: false }
 const profile = (rules: Partial<UnlockRules>) => ({ calorieGoal: 2000, proteinGoal: 150, carbsGoal: 200, fatGoal: 70, ...NONE, ...rules }) as Profile
@@ -26,7 +27,8 @@ const plan = (id: string, goals: Partial<UnlockRules>, dailyLimitMinutes?: numbe
 
 beforeEach(async () => {
   storage.clear()
-  screenTime.sync.mockClear()
+  screenTime.sync.mockReset()
+  screenTime.sync.mockResolvedValue({ counts: {} })
   await openStore()
 })
 
@@ -83,9 +85,23 @@ describe('syncLocks', () => {
     expect(screenTime.sync).toHaveBeenLastCalledWith({ plans: [{ id: 'workout', locked: false, hasGoals: true, dailyLimitMinutes: null }] })
   })
 
+  it("takes each plan's app count from the iPhone (a backup restored on another phone has none chosen)", async () => {
+    await set('timeoutPlans', [plan('social', {}), plan('games', {})])
+    screenTime.sync.mockResolvedValue({ counts: { social: 0, games: 2 } })
+    await syncLocks(now)
+    expect(get('timeoutPlans').map((p) => p.appCount)).toEqual([0, 2])
+  })
+
   it('sends every plan, so a deleted one stops blocking', async () => {
     await set('timeoutPlans', [])
     await syncLocks(now)
     expect(screenTime.sync).toHaveBeenLastCalledWith({ plans: [] })
   })
+})
+
+it(`allows up to ${MAX_TIMEOUT_PLANS} plans, which Screen Time can watch`, async () => {
+  await set('timeoutPlans', Array.from({ length: MAX_TIMEOUT_PLANS }, (_, i) => plan(`p${i}`, {})))
+  await expect(saveTimeOutPlan(plan('one more', {}))).rejects.toThrow(`up to ${MAX_TIMEOUT_PLANS} plans`)
+  await saveTimeOutPlan({ ...plan('p0', {}), name: 'Renamed' })
+  expect(get('timeoutPlans')[0].name).toBe('Renamed')
 })

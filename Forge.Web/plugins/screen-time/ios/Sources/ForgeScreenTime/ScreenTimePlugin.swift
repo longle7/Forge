@@ -47,10 +47,10 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
                 plans.save(chosen, for: id)
                 // The daily limit counts the chosen apps, so the next sync starts watching again with the new ones.
                 var plan = plans.plan(id)
-                plan.monitoredLimit = nil
+                plan.appsChanged = true
                 plans.save(plan, for: id)
                 plans.applyShield(id)
-                call.resolve(["count": chosen.applicationTokens.count + chosen.categoryTokens.count + chosen.webDomainTokens.count])
+                call.resolve(["count": count(chosen)])
             }
             let controller = UIHostingController(rootView: picker)
             controller.isModalInPresentation = true // only Cancel or Done close it, so the call always answers
@@ -61,13 +61,15 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// Every plan, from Forge: { plans: [{ id, locked, hasGoals, dailyLimitMinutes }] }. `locked`: today's goals aren't
     /// all met. Blocks or unblocks each plan's apps, has DeviceActivity watch each plan that needs it (goals lock again at
-    /// midnight; a limit counts the day's use), and unblocks and forgets plans no longer in Forge.
+    /// midnight; a limit counts the day's use), and unblocks and forgets plans no longer in Forge. Resolves { counts }:
+    /// each plan's apps, categories, and websites chosen on this iPhone (0 after restoring a backup on another one).
     @objc func sync(_ call: CAPPluginCall) {
         guard #available(iOS 16.0, *) else { return call.reject(needsIOS16) }
         let entries = call.getArray("plans", JSObject.self) ?? []
         let ids = entries.compactMap { $0["id"] as? String }
         let plans = TimeOutPlans()
         let center = DeviceActivityCenter()
+        var counts = JSObject()
         for gone in plans.ids where !ids.contains(gone) {
             center.stopMonitoring([DeviceActivityName(rawValue: gone)])
             plans.remove(gone)
@@ -79,20 +81,27 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
             plan.goalsMetAt = (entry["locked"] as? Bool ?? false) ? nil : Date()
             let limit = entry["dailyLimitMinutes"] as? Int ?? 0
             let watching: Int? = (plan.hasGoals || limit > 0) ? limit : nil
-            if watching != plan.monitoredLimit {
-                // A different limit starts the day over, like changing one in Screen Time.
-                if limit != (plan.monitoredLimit ?? 0) { plan.limitReachedAt = nil }
+            // A different limit starts the day over, like changing one in Screen Time; choosing apps again doesn't.
+            if limit != (plan.monitoredLimit ?? 0) { plan.limitReachedAt = nil }
+            if watching != plan.monitoredLimit || plan.appsChanged {
                 do {
                     try watch(id, limit: watching, selection: plans.selection(id), center: center)
                     plan.monitoredLimit = watching
+                    plan.appsChanged = false
                 } catch {
                     // Not allowed yet (no Screen Time access): the next sync tries again.
                 }
             }
             plans.save(plan, for: id)
             plans.applyShield(id)
+            counts[id] = plans.selection(id).map(count) ?? 0
         }
-        call.resolve()
+        call.resolve(["counts": counts])
+    }
+
+    @available(iOS 16.0, *)
+    private func count(_ selection: FamilyActivitySelection) -> Int {
+        selection.applicationTokens.count + selection.categoryTokens.count + selection.webDomainTokens.count
     }
 
     /// Has DeviceActivity call TimeOutMonitor at the start of every day, and when the chosen apps have been used for
@@ -102,7 +111,7 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
         let name = DeviceActivityName(rawValue: id)
         center.stopMonitoring([name])
         guard let limit else { return }
-        let everyDay = DeviceActivitySchedule(intervalStart: DateComponents(hour: 0, minute: 0), intervalEnd: DateComponents(hour: 23, minute: 59), repeats: true)
+        let everyDay = DeviceActivitySchedule(intervalStart: DateComponents(hour: 0, minute: 0), intervalEnd: DateComponents(hour: 23, minute: 59, second: 59), repeats: true)
         var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
         if limit > 0, let selection {
             events[DeviceActivityEvent.Name(rawValue: "limit")] = DeviceActivityEvent(
