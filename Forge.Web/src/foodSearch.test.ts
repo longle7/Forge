@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FoodResult } from './api'
 
 // api.ts (which foodSearch.ts uses) loads the store: its browser build wants localStorage and window.
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} })
@@ -14,7 +15,7 @@ interface Fake {
 let fake: Fake
 let requests: { url: URL; body?: string }[]
 const answer = (body: unknown) => (typeof body === 'number' ? new Response('{}', { status: body }) : Response.json(body ?? {}))
-vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+const fakeFetch = async (url: string, init?: RequestInit) => {
   const u = new URL(url)
   const body = init?.body as string | undefined
   requests.push({ url: u, body })
@@ -23,15 +24,22 @@ vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     return answer(body?.includes('"requireAllWords":false') && fake.usdaAnyWord ? fake.usdaAnyWord : (fake.usda ?? { foods: [] }))
   }
   return answer(fake.off ?? {})
-})
+}
 
-// A fresh module each test: its searches are kept for as long as the app is open.
-const search = async (q: string) => (await import('./foodSearch')).searchFoods(q)
+// A fresh module each test: its searches are kept for as long as the app is open. The foods as last shown, once USDA's
+// portions have come too: they can come after the search resolves.
+const search = async (q: string) => {
+  let last: FoodResult[] = []
+  await (await import('./foodSearch')).searchFoods(q, undefined, (foods) => (last = foods))
+  await new Promise((resolve) => setTimeout(resolve))
+  return last
+}
 
 beforeEach(() => {
   vi.resetModules()
   // No everyday foods, so tests see only what USDA and Open Food Facts send (one test brings them back).
   vi.doMock('./commonFoods.json', () => ({ default: [] }))
+  vi.stubGlobal('fetch', fakeFetch) // one test stubs it with a fetch that never answers
   fake = {}
   requests = []
 })
@@ -82,7 +90,7 @@ describe('food search', () => {
     expect(foods[0].portions).toBeUndefined() // a label has only its serving
     // A POST with the search in its body (USDA sporadically turns the same GET away).
     const [usda, portions] = requests.filter((r) => r.url.host === 'api.nal.usda.gov')
-    expect(usda.body).toBe('{"query":"greek yogurt","pageSize":200,"dataType":["Foundation","SR Legacy","Survey (FNDDS)","Branded"],"requireAllWords":true}')
+    expect(usda.body).toBe('{"query":"greek yogurt","pageSize":50,"dataType":["Foundation","SR Legacy","Survey (FNDDS)","Branded"],"requireAllWords":true}')
     expect(usda.url.searchParams.get('api_key')).toBe('DEMO_KEY')
     expect(portions.url.searchParams.get('fdcIds')).toBe('171474,2646170,171515') // in the order search shows them
 
@@ -174,6 +182,29 @@ describe('food search', () => {
 
     fake = { usda: 429, off: 503 }
     expect((await search('eggs'))[0]).toMatchObject({ name: 'Egg', serving: '1 large (50 g)' })
+  })
+
+  it('shows everyday foods before USDA or Open Food Facts answer', async () => {
+    vi.doUnmock('./commonFoods.json')
+    vi.stubGlobal('fetch', () => new Promise(() => {})) // never answers
+    const updates: FoodResult[][] = []
+    void (await import('./foodSearch')).searchFoods('banana', undefined, (foods) => updates.push(foods))
+    expect(updates[0]?.[0]).toMatchObject({ name: 'Banana', serving: '1 medium (118 g)' })
+  })
+
+  it('sends nothing more once a search is given up', async () => {
+    fake = { usda: USDA, portions: PORTIONS }
+    let answer!: () => void
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (await held, fakeFetch(url, init))) // ignores the abort
+    const updates: FoodResult[][] = []
+    const controller = new AbortController()
+    const searching = (await import('./foodSearch')).searchFoods('chicken', controller.signal, (foods) => updates.push(foods))
+    controller.abort()
+    answer()
+    await expect(searching).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(updates).toHaveLength(1) // only the everyday foods' (none here), from before the search was given up
   })
 
   it('shows at most 200 foods', async () => {
