@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useNavigate } from 'react-router'
-import { ApiError, getExercises, getMaxes, getWorkouts, isCardio, saveWorkout, type Exercise, type TestedMax, type Workout, type WorkoutSet } from '../api'
+import { getExercises, getMaxes, getWorkouts, isCardio, saveWorkout, type Exercise, type TestedMax, type Workout, type WorkoutSet } from '../api'
 import { readJson, write } from '../cache'
 import { Card, dangerButton, field, Notice, plainButton, primaryButton, Sheet, SupersetGroup, tintedButton } from '../components'
 import { leaveSuperset, loadDraft, replaceExercise, restsAfter, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
@@ -281,7 +281,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     const finishedAt = draft.finishedAt ?? new Date().toISOString()
     const workout = toWorkout(draft, finishedAt)
     if (workout.sets.length === 0) return setMessage('Check off at least one set (✓) to save this workout.')
-    // Keep the end time with the workout on this phone, so a later retry saves the real one.
+    // Keep the end time with the draft, so a retry after a failed save keeps the real one.
     const pending = { ...draft, finishedAt }
     update(pending)
     setSaving(true)
@@ -291,22 +291,9 @@ function Logger({ draft, update, workouts, exercises, tested }: {
       close(`/workouts/history/${pending.id}`, !pending.editing)
     } catch (error) {
       setSaving(false)
-      setMessage(
-        error instanceof ApiError && error.status === 0
-          ? "Saved on this phone. It uploads when you're back online, or tap Finish to try again."
-          : (error as Error).message,
-      )
+      setMessage((error as Error).message) // the phone couldn't save it (full): the draft stays, Finish tries again
     }
   }
-
-  // A finished workout that couldn't upload goes up by itself once the phone is back online.
-  const retry = useEffectEvent(() => void finish())
-  const waiting = !!draft.finishedAt && !draft.editing
-  useEffect(() => {
-    if (!waiting) return
-    window.addEventListener('online', retry)
-    return () => window.removeEventListener('online', retry)
-  }, [waiting])
 
   const discard = () => {
     if (!confirm(draft.editing ? 'Discard your changes to this workout?' : "Discard this workout? Its sets won't be saved.")) return

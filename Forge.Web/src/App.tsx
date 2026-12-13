@@ -1,13 +1,10 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef } from 'react'
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router'
-import { isSignedIn, onSignInChange, sendPending } from './api'
 import { ErrorBoundary, NotFound } from './components'
 import { loadDraft } from './draft'
 import { syncHealth } from './health'
 import { Icon, type IconName } from './icons'
 import { endWorkout, isLive } from './liveActivity'
-import { REFRESH, useOnline, usePendingWrites } from './usePolling'
-import { plural } from './workouts'
 import AddFoodPage from './pages/AddFoodPage'
 import CaloriesPage from './pages/CaloriesPage'
 import ExercisePage from './pages/ExercisePage'
@@ -27,7 +24,6 @@ import TimeOutPage from './pages/TimeOutPage'
 import WorkoutDetailPage from './pages/WorkoutDetailPage'
 import WorkoutsPage from './pages/WorkoutsPage'
 import { PrivacyPage, SupportPage, TermsPage } from './pages/LegalPages'
-import { LEGAL_PAGES } from './legal'
 import Welcome from './Welcome'
 
 const TABS: { to: string; label: string; icon: IconName }[] = [
@@ -42,26 +38,11 @@ export default function App() {
   // Apple Health: bring in new Watch workouts when the app opens or comes back (syncHealth keeps it to every 5 minutes).
   useEffect(() => {
     const sync = () => {
-      if (!document.hidden && isSignedIn()) syncHealth().catch(() => {}) // offline or not allowed: next time
+      if (!document.hidden) syncHealth().catch(() => {}) // offline or not allowed: next time
     }
     sync()
     document.addEventListener('visibilitychange', sync)
     return () => document.removeEventListener('visibilitychange', sync)
-  }, [])
-
-  // Saves made offline go when the connection is back, and when the app opens or comes back (it may have closed
-  // offline). Pages then load again to show what the server has now.
-  useEffect(() => {
-    const send = () => {
-      if (!document.hidden && isSignedIn()) void sendPending().then((sent) => sent && window.dispatchEvent(new Event(REFRESH)))
-    }
-    send()
-    window.addEventListener('online', send)
-    document.addEventListener('visibilitychange', send)
-    return () => {
-      window.removeEventListener('online', send)
-      document.removeEventListener('visibilitychange', send)
-    }
   }, [])
 
   // A Live Activity left up when no workout is going (the app closed before it could end it) comes down at launch.
@@ -71,7 +52,6 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <OfflineBanner />
       {/* Under the iPhone's clock and battery, what scrolls by is blurred, as in iOS apps. 0 px tall in a browser. */}
       <div className="fixed inset-x-0 top-0 z-10 h-[env(safe-area-inset-top)] bg-canvas/85 backdrop-blur-md" aria-hidden />
       {/* Bottom padding keeps the last item clear of the tab bar and the iPhone home indicator. */}
@@ -88,9 +68,6 @@ export default function App() {
 
 function Pages() {
   const { pathname } = useLocation()
-  // On the iPhone, nothing loads until you've signed in (Welcome asks), so nothing is fetched or saved for nobody.
-  const signedIn = useSyncExternalStore(onSignInChange, isSignedIn)
-  if (!signedIn && !LEGAL_PAGES.includes(pathname)) return null
   return (
     // Keyed by page so moving to another page clears a crash.
     <ErrorBoundary key={pathname}>
@@ -139,19 +116,6 @@ function ScrollAndFocus() {
     document.querySelector('main')?.focus({ preventScroll: true })
   }, [pathname])
   return null
-}
-
-/** Stays in view on every page while offline (a common moment in a gym basement). */
-function OfflineBanner() {
-  const online = useOnline()
-  const waiting = usePendingWrites().length
-  if (online) return null
-  return (
-    <p role="status" className="sticky top-0 z-20 bg-amber px-4 pt-[env(safe-area-inset-top)] pb-1.5 text-center text-sm font-semibold text-[#2a1f1a]">
-      You're offline. Your workout in progress is kept on this phone.
-      {waiting > 0 && ` ${plural(waiting, 'change')} waiting to sync.`}
-    </p>
-  )
 }
 
 function TabBar() {

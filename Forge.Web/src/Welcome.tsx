@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { isCancel, isSignedIn, onSignInChange, signIn } from './api'
 import { read, write } from './cache'
-import { Notice, primaryButton } from './components'
+import { primaryButton } from './components'
 import { EFFECTIVE_DATE, LEGAL_PAGES } from './legal'
 
 // Which version of the terms this device agreed to. A new EFFECTIVE_DATE (legal.ts) asks again.
@@ -15,7 +14,6 @@ const accepted = () => read(ACCEPTED_KEY) === EFFECTIVE_DATE // storage blocked:
  * and an explicit "Agree and Continue" to the Terms of Use and Privacy Policy. An agreement people actively accept
  * holds up far better than terms that are only linked somewhere.
  *
- * On the iPhone it's also where you Sign in with Apple (one tap agrees and signs in), and it comes back if you sign out.
  * Agreeing leaves you where you are: on first launch that's Home, where the Welcome card offers to set your goals.
  *
  * A native modal <dialog>: it traps focus and hides the app behind it from screen readers. Escape doesn't dismiss it
@@ -24,11 +22,8 @@ const accepted = () => read(ACCEPTED_KEY) === EFFECTIVE_DATE // storage blocked:
 export default function Welcome() {
   const { pathname } = useLocation()
   const [agreed, setAgreed] = useState(accepted)
-  const signedIn = useSyncExternalStore(onSignInChange, isSignedIn)
-  const [signingIn, setSigningIn] = useState(false)
-  const [error, setError] = useState<string>()
   const dialog = useRef<HTMLDialogElement>(null)
-  const open = (!agreed || !signedIn) && !LEGAL_PAGES.includes(pathname)
+  const open = !agreed && !LEGAL_PAGES.includes(pathname)
 
   useEffect(() => {
     const d = dialog.current
@@ -44,19 +39,7 @@ export default function Welcome() {
     setAgreed(true)
   }
 
-  const agreeAndSignIn = async () => {
-    setSigningIn(true)
-    setError(undefined)
-    try {
-      await signIn()
-      agree()
-    } catch (e) {
-      if (!isCancel(e)) setError((e as Error).message)
-    }
-    setSigningIn(false)
-  }
-
-  if (agreed && signedIn) return null
+  if (agreed) return null
   return (
     <dialog
       ref={dialog}
@@ -72,8 +55,7 @@ export default function Welcome() {
           </h2>
         </div>
         <p>
-          Workouts, food, and habits.
-          {!signedIn && ' Sign in so your data follows you.'}
+          Workouts, food, and habits. Everything you log stays on this phone.
         </p>
         <p className="rounded-2xl bg-amber/15 p-3 text-[15px]">
           Forge's calorie and nutrition numbers are estimates, not medical advice. Check with a doctor before big changes to
@@ -90,18 +72,9 @@ export default function Welcome() {
           </Link>
           .
         </p>
-        {signedIn ? (
-          <button onClick={agree} className={primaryButton}>
-            Agree and Continue
-          </button>
-        ) : (
-          // Apple's own button style: black (white in dark mode), with the Apple logo (a character only Apple's fonts have).
-          <button onClick={agreeAndSignIn} disabled={signingIn} className="flex min-h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-black text-[17px] font-semibold text-white disabled:opacity-60 dark:bg-white dark:text-black">
-            <span aria-hidden className="text-[20px] leading-none">{String.fromCharCode(0xf8ff)}</span>
-            {signingIn ? 'Signing In…' : 'Sign in with Apple'}
-          </button>
-        )}
-        {error && <Notice tone="error">{error}</Notice>}
+        <button onClick={agree} className={primaryButton}>
+          Agree and Continue
+        </button>
       </div>
     </dialog>
   )

@@ -78,7 +78,7 @@ export function disconnectHealth() {
   write(SYNCED_KEY, null)
 }
 
-/** After Delete Account: forget everything about Apple Health on this phone, too. */
+/** After Erase All Data: forget everything about Apple Health on this phone, too. */
 export function forgetHealth() {
   disconnectHealth()
   write(SEEN_KEY, null)

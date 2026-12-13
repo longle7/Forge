@@ -4,7 +4,7 @@ import { ApiError, type Workout } from './api'
 import { Icon, type IconName } from './icons'
 import { haptic } from './notify'
 import { formatKcal } from './nutrition'
-import { useOnline, useTitle } from './usePolling'
+import { useTitle } from './usePolling'
 import { formatDay, formatDuration, workoutLength, workoutTotals } from './workouts'
 
 // Buttons: one look per job, every one at least 44 px tall (Apple's minimum tap size).
@@ -431,17 +431,13 @@ export function Status({ error, loading, rows = 3, onRetry = () => location.relo
   rows?: number
   onRetry?: () => void
 }) {
-  const online = useOnline()
   if (error) {
     return (
       <div className={`flex items-center justify-between gap-3 rounded-2xl p-4 text-[15px] ${errorColors}`}>
-        {/* Offline, trying again can only fail; data refreshes by itself once back online. */}
-        <p>{online ? friendlyError(error) : "You're offline. Forge will refresh when you're back online."}</p>
-        {online && (
-          <button onClick={onRetry} className="min-h-11 shrink-0 rounded-lg bg-red-900/10 px-3 font-semibold dark:bg-white/10">
-            Try again
-          </button>
-        )}
+        <p>{friendlyError(error)}</p>
+        <button onClick={onRetry} className="min-h-11 shrink-0 rounded-lg bg-red-900/10 px-3 font-semibold dark:bg-white/10">
+          Try again
+        </button>
       </div>
     )
   }

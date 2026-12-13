@@ -46,7 +46,7 @@ export function HabitsCard() {
     }
   }
 
-  // First visit, before habits load: hold the card's place. Offline with nothing remembered, it stays hidden.
+  // Before habits load: hold the card's place.
   if (!habits.data) return <Status loading={!habits.error} rows={1} />
   return (
     <>

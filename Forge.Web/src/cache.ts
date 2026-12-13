@@ -1,6 +1,4 @@
-// The last good answer for each request (your workouts, the exercise list), kept on this device only, so Forge has
-// something to show when it opens with no signal.
-const PREFIX = 'forge.cache.'
+// localStorage for small settings (units, equipment, …). Your logged data lives in store.ts.
 
 /** localStorage that never throws: blocked storage reads as nothing stored. */
 export function read(key: string): string | null {
@@ -27,23 +25,5 @@ export function readJson<T>(key: string): T | undefined {
     return JSON.parse(read(key) ?? 'null') ?? undefined
   } catch {
     return undefined
-  }
-}
-
-export function remembered<T>(key: string): { data: T; updatedAt: Date } | undefined {
-  const entry = readJson<{ data: T; at: number }>(PREFIX + key)
-  return entry ? { data: entry.data, updatedAt: new Date(entry.at) } : undefined
-}
-
-export function remember(key: string, data: unknown) {
-  if (data !== undefined) write(PREFIX + key, JSON.stringify({ data, at: Date.now() }))
-}
-
-/** After signing in or out: what's remembered may belong to another account. */
-export function forgetRemembered() {
-  try {
-    for (const k of Object.keys(localStorage).filter((k) => k.startsWith(PREFIX))) localStorage.removeItem(k)
-  } catch {
-    // storage blocked: nothing stored
   }
 }
