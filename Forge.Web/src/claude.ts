@@ -177,6 +177,18 @@ async function call(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
+// A request to /messages, tried twice more when Anthropic is busy (429, 5xx) or doesn't answer, as its own SDKs do,
+// after the wait it asks for (5 s at most) or 1 s, while the request's time allows.
+async function send(init: RequestInit): Promise<Response> {
+  for (let retry = 0; ; retry++) {
+    const response = await call('/messages', init).catch((error: ApiError) => error)
+    const busy = response instanceof ApiError ? !init.signal?.aborted : response.status === 429 || response.status >= 500
+    if (!busy || retry === 2) return response instanceof ApiError ? Promise.reject(response) : response
+    const wait = response instanceof Response ? Number(response.headers.get('retry-after')) : 0
+    await new Promise((resolve) => setTimeout(resolve, Math.min(wait || 1, 5) * 1000))
+  }
+}
+
 // `food` (a photo, or the words) comes first, then the instructions for it. `what` names it in error messages. With
 // `searchTheWeb`, Claude may search the web (the API runs the searches; a turn it pauses is sent back as it came, to
 // carry on) and answers by calling report_foods; otherwise it answers with structured output.
@@ -188,7 +200,7 @@ async function ask<T>(food: object, instructions: string, schema: { required: st
   let container: string | undefined
   let message: Message
   for (let resumes = 0; ; resumes++) {
-    const response = await call('/messages', {
+    const response = await send({
       method: 'POST',
       // A safety decline (very unlikely for food) is retried by a fallback model within this call.
       headers: { ...headers(key), 'content-type': 'application/json', 'anthropic-beta': 'server-side-fallback-2026-07-01' },

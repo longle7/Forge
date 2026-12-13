@@ -138,20 +138,51 @@ describe('errors', () => {
     expect(sent).toHaveLength(0)
   })
 
+  it('tries again when Anthropic is busy or unreachable, after the wait it asks for', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    let calls = 0
+    vi.stubGlobal('fetch', async () => {
+      calls++
+      if (calls === 1) throw new TypeError('Load failed')
+      if (calls === 2) return new Response('{}', { status: 529, headers: { 'retry-after': '3' } })
+      return new Response(JSON.stringify(answer({ items: [] })[1]), { status: 200 })
+    })
+    const asked = describeMeal('toast').catch((e: Error) => e.message)
+    await vi.advanceTimersByTimeAsync(1000) // no answer: 1 s
+    expect(calls).toBe(2)
+    await vi.advanceTimersByTimeAsync(3000) // as asked
+    expect(await asked).toMatch("Couldn't pick out any food")
+    expect(calls).toBe(3)
+    vi.useRealTimers()
+  })
+
+  it('gives up after two more tries', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const sent = anthropic([429, { type: 'error', error: { type: 'rate_limit_error', message: 'Too many requests' } }])
+    const asked = describeMeal('toast').catch((e: Error) => e.message)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(await asked).toMatch('rate limit')
+    expect(sent).toHaveLength(3)
+    vi.useRealTimers()
+  })
+
   it.each([
     [401, 'authentication_error', 'invalid x-api-key', 'Your Claude API key was rejected. Check it in Settings.'],
     [400, 'invalid_request_error', 'Your credit balance is too low to access the Anthropic API.', 'Your Anthropic account is out of credits.'],
     [400, 'invalid_request_error', 'Could not process image', "Couldn't read that. Try again, or add it another way."],
-    [429, 'rate_limit_error', 'Too many requests', 'rate limit'],
-    [529, 'overloaded_error', 'Overloaded', 'Claude is busy right now.'],
+    [403, 'permission_error', 'Not allowed', "Claude didn't take that request."],
   ])('a %i (%s) reads well', async (status, type, message, shown) => {
     anthropic([status, { type: 'error', error: { type, message } }])
     await expect(describeMeal('toast')).rejects.toMatchObject({ status, message: expect.stringContaining(shown) })
   })
 
   it('without internet, says AI needs it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Load failed')))
-    await expect(describeMeal('toast')).rejects.toMatchObject({ status: 0, message: 'AI needs the internet. Quick Add works offline.' })
+    const asked = describeMeal('toast').catch((e) => e)
+    await vi.advanceTimersByTimeAsync(2000) // after two more tries
+    expect(await asked).toMatchObject({ status: 0, message: 'AI needs the internet. Quick Add works offline.' })
+    vi.useRealTimers()
   })
 })
 
