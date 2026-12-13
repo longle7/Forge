@@ -1,9 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CHANGED } from './store'
 
-/** Dispatch on window to make every page read again: `window.dispatchEvent(new Event(REFRESH))`. */
-export const REFRESH = 'forge:refresh'
-
 interface PollState<T> {
   data: T | undefined
   error: Error | undefined
@@ -35,11 +32,9 @@ export function usePolling<T>(fetcher: () => Promise<T>, key: string): PollState
       )
     load()
     window.addEventListener(CHANGED, load)
-    window.addEventListener(REFRESH, load)
     return () => {
       cancelled = true
       window.removeEventListener(CHANGED, load)
-      window.removeEventListener(REFRESH, load)
     }
     // fetcher is recreated every render, so `key` (not fetcher) identifies what is being read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -49,12 +44,12 @@ export function usePolling<T>(fetcher: () => Promise<T>, key: string): PollState
   return state.key === key ? { ...state, reload } : { ...empty(key), reload }
 }
 
-/** The error worth a red box: only when there's nothing to show. With last-known data, pages say how old it is instead. */
+/** The error worth a red box: only when there's nothing to show (a failed re-read keeps the data it had). */
 export const failure = <T,>(poll: PollState<T>) => (poll.data === undefined ? poll.error : undefined)
 
 /**
- * Whether `poll` has answered since the page opened. Until then its data may be from an earlier visit, so something
- * just saved (a workout, an exercise) isn't "not found" yet, only not loaded.
+ * Whether `poll` has answered since the page opened. Until then there's no data yet, so something just saved (a
+ * workout, an exercise) isn't "not found", only not loaded.
  */
 export function useSettled<T>(poll: PollState<T>): boolean {
   const [openedAt] = useState(Date.now)

@@ -4,7 +4,7 @@ import { read, write } from './cache'
 import { getKey } from './claudeKey'
 import { get, set, update } from './store'
 
-// Types mirror the Forge API responses (camelCase JSON).
+// What Forge keeps: the shapes saved on the phone (store.ts), the same as the old server's JSON.
 
 export interface Exercise {
   id: number
@@ -86,7 +86,7 @@ export interface Profile {
   restDayCalorieAdjust?: number // 0 or less: calories off the goal on rest days in the weekly plan, from carbs
 }
 
-/** A daily habit and its check-offs (the last 400 days). */
+/** A daily habit and its check-offs. */
 export interface Habit {
   id: string // made up by the app
   name: string
@@ -168,7 +168,7 @@ export interface FoodEntry extends Nutrition, Micros {
   serving: string // "1 cup (227 g)"
   servings: number
   source: 'manual' | 'search' | 'label' | 'photo' | 'voice'
-  timesLogged?: Partial<Record<Meal, number>> // how often you've logged this food at each meal; only from /food-log/recent
+  timesLogged?: Partial<Record<Meal, number>> // how often you've logged this food at each meal; only from getRecentFoods
 }
 
 export type FoodEntryInput = Omit<FoodEntry, 'id'>

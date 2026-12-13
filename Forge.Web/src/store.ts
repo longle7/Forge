@@ -40,8 +40,11 @@ const browserKey = (name: Collection) => `forge.data.${name}`
 async function readFile(path: string): Promise<string | undefined> {
   try {
     return (await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 })).data as string
-  } catch {
-    return undefined // not saved yet
+  } catch (error) {
+    // Only a missing file means nothing's saved yet. Anything else (the phone refusing a read) must not look empty:
+    // the next save would write over the real file.
+    if (/does not exist/i.test((error as Error).message)) return undefined
+    throw error
   }
 }
 
