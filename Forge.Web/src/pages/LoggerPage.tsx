@@ -348,7 +348,6 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     const bestToday = Math.max(0, ...done.filter((s) => s && isLift(s)).map((s) => oneRepMax(s!.weight, s!.reps)))
     const bestBefore = bestToday ? estimatedMax(workouts.filter((w) => w.id !== draft.id), tested, ex.exerciseId)?.value : undefined
     const labels = setLabels(ex.sets)
-    const summary = done.flatMap((set) => (set ? `${set.kind ? `${SET_KINDS[set.kind].letter} ` : ''}${shortSet(set)}` : [])).join(' · ')
     const menu = (
       <ExerciseMenu
         name={name}
@@ -361,7 +360,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     )
     return (
       <Fragment key={`${ex.exerciseId}-${e}`}>
-        <ExerciseCard name={name} exercise={byId.get(ex.exerciseId)} allDone={ex.sets.length > 0 && ex.sets.every((s) => s.done)} summary={summary} menu={menu}>
+        <ExerciseCard name={name} exercise={byId.get(ex.exerciseId)} allDone={ex.sets.length > 0 && ex.sets.every((s) => s.done)} menu={menu}>
           {!isCardioExercise && (
             <div className="mt-1 flex flex-wrap gap-2">
               {/* The phone's own picker under a chip: a tap anywhere on the chip opens it. */}
@@ -550,19 +549,15 @@ function Logger({ draft, update, workouts, exercises, tested }: {
 
 /**
  * An exercise's card: its icon (once the exercise list has loaded), name and ⋯ menu over its sets. Once every set is
- * checked off it folds to a one-line `summary` of them, which opens it again on a tap; adding a set opens it too, since
- * then not every set is checked off.
+ * checked off its name gets a check, and the card stays open so Add Set is one tap away for another.
  */
-function ExerciseCard({ name, exercise, allDone, summary, menu, children }: {
+function ExerciseCard({ name, exercise, allDone, menu, children }: {
   name: string
   exercise: Exercise | undefined
   allDone: boolean
-  summary: string
   menu: ReactNode
   children: ReactNode
 }) {
-  const [opened, setOpened] = useState(false)
-  const folded = allDone && !opened
   return (
     <Card>
       <div className="flex items-center gap-3">
@@ -578,15 +573,7 @@ function ExerciseCard({ name, exercise, allDone, summary, menu, children }: {
         </h2>
         {menu}
       </div>
-      {folded ? (
-        <button onClick={() => setOpened(true)} aria-expanded={false} className="flex min-h-11 w-full items-center gap-1 text-left text-[15px] text-muted">
-          <span className="min-w-0 flex-1 truncate">{summary}</span>
-          <span className="sr-only">, show sets</span>
-          <Icon name="chevronRight" className="size-5 rotate-90 text-muted/60" />
-        </button>
-      ) : (
-        children
-      )}
+      {children}
     </Card>
   )
 }
