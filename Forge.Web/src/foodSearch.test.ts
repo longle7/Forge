@@ -26,8 +26,14 @@ const fakeFetch = async (url: string, init?: RequestInit) => {
   return answer(fake.off ?? {})
 }
 
-// A fresh module each test: its searches are kept for as long as the app is open.
-const search = async (q: string) => (await import('./foodSearch')).searchFoods(q)
+// A fresh module each test: its searches are kept for as long as the app is open. The foods as last shown, once USDA's
+// portions have come too: they can come after the search resolves.
+const search = async (q: string) => {
+  let last: FoodResult[] = []
+  await (await import('./foodSearch')).searchFoods(q, undefined, (foods) => (last = foods))
+  await new Promise((resolve) => setTimeout(resolve))
+  return last
+}
 
 beforeEach(() => {
   vi.resetModules()
@@ -184,6 +190,21 @@ describe('food search', () => {
     const updates: FoodResult[][] = []
     void (await import('./foodSearch')).searchFoods('banana', undefined, (foods) => updates.push(foods))
     expect(updates[0]?.[0]).toMatchObject({ name: 'Banana', serving: '1 medium (118 g)' })
+  })
+
+  it('sends nothing more once a search is given up', async () => {
+    fake = { usda: USDA, portions: PORTIONS }
+    let answer!: () => void
+    const held = new Promise<void>((resolve) => (answer = resolve))
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (await held, fakeFetch(url, init))) // ignores the abort
+    const updates: FoodResult[][] = []
+    const controller = new AbortController()
+    const searching = (await import('./foodSearch')).searchFoods('chicken', controller.signal, (foods) => updates.push(foods))
+    controller.abort()
+    answer()
+    await expect(searching).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(updates).toHaveLength(1) // only the everyday foods' (none here), from before the search was given up
   })
 
   it('shows at most 200 foods', async () => {

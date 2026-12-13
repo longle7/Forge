@@ -34,8 +34,9 @@ export const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
 /**
  * Up to 200 foods, each per one serving: everyday foods that match first, then the best match first (see score). A
  * barcode (8 to 14 digits) finds its food. `onUpdate` gets the foods found so far, in that order: the everyday ones at
- * once, then again as each service answers and as USDA's portions come. Resolves with the last of those once everything
- * has; rejects with OFFLINE_MESSAGE when neither USDA nor Open Food Facts answered and no everyday food matches.
+ * once, then again as each service answers. Resolves with them once both have answered (or failed); USDA's household
+ * portions can come after that, as one more update (see withPortions). Rejects with OFFLINE_MESSAGE when neither
+ * answered and no everyday food matches.
  */
 export async function searchFoods(query: string, signal?: AbortSignal, onUpdate?: (foods: FoodResult[]) => void): Promise<FoodResult[]> {
   const q = query.trim()
@@ -54,8 +55,9 @@ export async function searchFoods(query: string, signal?: AbortSignal, onUpdate?
     unlessDown(searchUsda(q, signal, answered(0)), signal).then(answered(0)),
     unlessDown(searchOpenFoodFacts(q, signal), signal).then(answered(1)),
   ])
-  // USDA's portions don't stop for a newer search (see withPortions), so a search given up while they came rejects here.
-  signal?.throwIfAborted()
+  // A service can answer after a newer search took over (on the iPhone, Open Food Facts isn't stopped), so a search given
+  // up rejects here. Not throwIfAborted: iOS 15.0–15.3 lack it.
+  if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
   if (answers.every((foods) => foods === null) && everyday.length === 0) throw new Error(OFFLINE_MESSAGE)
   return results()
 }
@@ -206,7 +208,7 @@ const usdaPortions = new Map<number, UsdaPortion[]>()
  * foods (FNDDS: "burrito with chicken", "pizza"), and branded products (per their label serving). For a barcode, the
  * packaged food with that barcode. In USDA's order: searchFoods ranks them with Open Food Facts'.
  */
-async function searchUsda(q: string, signal: AbortSignal | undefined, beforePortions: (foods: Found[]) => void): Promise<Found[]> {
+async function searchUsda(q: string, signal: AbortSignal | undefined, withTheirPortions: (foods: Found[]) => void): Promise<Found[]> {
   let found: UsdaFood[]
   if (!isBarcode(q)) {
     // Every word must match, or "boneless wings" ranks winged bean leaves first; a search that then finds nothing (a
@@ -217,8 +219,7 @@ async function searchUsda(q: string, signal: AbortSignal | undefined, beforePort
       return all.length > 0 ? all : usdaSearch(q, types, false, signal)
     })
     // Shown at once, per 100 g where portions haven't come yet; then again with them.
-    beforePortions(usdaResults(found))
-    await withPortions(found, q)
+    withPortions(found, q, () => withTheirPortions(usdaResults(found)))
   } else {
     // USDA only matches a barcode written exactly as it stored it, which is 12, 13, or 14 digits with leading zeros,
     // so one search asks for every way of writing it, and only exact matches are kept.
@@ -276,9 +277,9 @@ function expandUpcE(e: string): string {
 // Search answers don't carry a generic food's household portions, so one more request asks for them, each food's in
 // USDA's order, and keeps them. It asks for the generic foods search will show first (see score), so those come with
 // portions even when USDA's own order puts them lower. USDA can take 10 seconds or more on foods it hasn't been asked
-// about lately, so the foods show without them first (see searchUsda), and the request isn't stopped by a newer search:
-// that search, or a later one, has them. If it fails, those foods stay per 100 g.
-async function withPortions(foods: UsdaFood[], query: string) {
+// about lately, so the search doesn't wait: `then` runs once they've come. The request isn't stopped by a newer search,
+// which then has them. If it fails, those foods stay per 100 g.
+function withPortions(foods: UsdaFood[], query: string, then: () => void) {
   const ids = foods
     .filter((food) => food.dataType !== 'Branded' && food.fdcId !== undefined)
     .map((food) => ({ id: food.fdcId!, result: usdaResult(food, undefined) }))
@@ -286,7 +287,7 @@ async function withPortions(foods: UsdaFood[], query: string) {
     .sort((a, b) => compare(score(query, b.result!), score(query, a.result!)))
     .map((f) => f.id)
   const missing = [...new Set(ids)].slice(0, MAX_PORTIONS).filter((id) => !usdaPortions.has(id))
-  if (missing.length > 0) await fetchPortions(missing)
+  if (missing.length > 0) void fetchPortions(missing).then(then)
 }
 
 async function fetchPortions(ids: number[]) {
@@ -381,7 +382,7 @@ const round = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 *
 // A crowd-sourced database of packaged foods with many products and barcodes USDA doesn't have. Per the label serving
 // (else 100 g). It needs no key. Names are searched on search.openfoodfacts.org: the classic /cgi/search.pl turns away
 // callers who aren't signed in.
-// ponytail: OFF allows about 10 searches a minute; the page's 350 ms debounce and offSearches keep one person well
+// ponytail: OFF allows about 10 searches a minute; the page's 250 ms debounce and offSearches keep one person well
 // under that. If it starts to bite, search OFF only once typing stops for 800 ms.
 
 const OFF_FIELDS = 'product_name,serving_size,serving_quantity,serving_quantity_unit,nutriments,countries_tags'

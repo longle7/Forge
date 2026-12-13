@@ -145,14 +145,19 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
     }
   }
 
-  // Search as you type, once you pause: each new keystroke cancels the last search. Foods show as they come.
+  // Search as you type, once you pause: each new keystroke cancels the last search. Foods show as they come; USDA's
+  // portions can come after the search is done.
   useEffect(() => {
     if (q.length < 2) return
     const controller = new AbortController()
+    let done = false
     const timer = setTimeout(
       () =>
-        searchFoods(q, controller.signal, (foods) => setFound({ query: q, foods, searching: true })).then(
-          (foods) => setFound({ query: q, foods }),
+        searchFoods(q, controller.signal, (foods) => setFound({ query: q, foods, searching: !done })).then(
+          (foods) => {
+            done = true
+            setFound({ query: q, foods })
+          },
           (error: Error) => !controller.signal.aborted && setFound({ query: q, error: error.message }),
         ),
       250,
