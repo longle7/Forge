@@ -1,5 +1,6 @@
 import { ApiError, REQUEST_TIMEOUT_MS, TIMEOUT_MESSAGE, timeoutSignal, type FoodResult, type Micros, type Nutrition } from './api'
 import { getKey } from './claudeKey'
+import { tidy } from './foodSearch'
 
 // The AI features (Scan a Label, Snap a Meal, Say a Meal, Search with AI) ask Claude straight from this device, with
 // your own Anthropic API key (claudeKey.ts), so Anthropic bills your account. The photo, or the words, and an
@@ -282,13 +283,6 @@ function cut(text: string, max: number): string
 function cut(text: string | null, max: number): string | null
 function cut(text: string | null, max: number) {
   return text && text.length > max ? text.slice(0, max).trimEnd() : text
-}
-
-// Brands can come in capitals ("CHIPOTLE"); show them like the rest ("Chipotle"). Blank is null.
-function tidy(text: string): string | null {
-  const t = text.trim()
-  if (!t) return null
-  return t === t.toUpperCase() ? t.toLowerCase().replace(/(^|[\s(/-])\p{L}/gu, (c) => c.toUpperCase()) : t
 }
 
 // The photo as base64, for Claude's image block.

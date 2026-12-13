@@ -28,7 +28,7 @@ export default function SettingsPage() {
 
   // Everything Forge keeps on this phone goes; there's no copy anywhere else.
   const eraseEverything = async () => {
-    if (!confirm("Erase everything you've logged in Forge on this phone? There's no other copy, so this can't be undone. Export your data first if you want to keep it.")) return
+    if (!confirm("Erase everything you've logged in Forge on this phone? There's no other copy, so this can't be undone. Back up your data first if you want to keep it.")) return
     setErasing(true)
     setMessage(undefined)
     try {

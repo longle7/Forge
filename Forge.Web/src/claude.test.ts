@@ -156,12 +156,15 @@ describe('errors', () => {
     vi.useRealTimers()
   })
 
-  it('gives up after two more tries', async () => {
+  it.each([
+    [429, 'rate_limit_error', 'Your Anthropic account hit its rate limit.'],
+    [529, 'overloaded_error', 'Claude is busy right now.'],
+  ])('gives up on a %i (%s) after two more tries', async (status, type, shown) => {
     vi.useFakeTimers({ toFake: ['setTimeout'] })
-    const sent = anthropic([429, { type: 'error', error: { type: 'rate_limit_error', message: 'Too many requests' } }])
+    const sent = anthropic([status, { type: 'error', error: { type, message: 'Try later' } }])
     const asked = describeMeal('toast').catch((e: Error) => e.message)
     await vi.advanceTimersByTimeAsync(2000)
-    expect(await asked).toMatch('rate limit')
+    expect(await asked).toMatch(shown)
     expect(sent).toHaveLength(3)
     vi.useRealTimers()
   })

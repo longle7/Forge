@@ -175,8 +175,7 @@ export type FoodEntryInput = Omit<FoodEntry, 'id'>
 /**
  * A food from search, per one serving. `grams`: grams (or ml) in that serving, when known, so it can be logged by
  * weight; `portions`: the household measures a generic food comes in, its serving first. `ai`: found by AI search, so
- * an estimate. `source`: where the numbers came from, when the app has to say so: an AI food's website (or
- * "estimate"), or "fatsecret".
+ * an estimate. `source`: where an AI food's numbers came from: its website, or "estimate".
  */
 export interface FoodResult extends Nutrition, Micros {
   name: string
@@ -441,15 +440,10 @@ export async function saveRoutine(id: string, input: Omit<Routine, 'id'>): Promi
 /** Workouts started from it stay. */
 export const deleteRoutine = (id: string) => update('routines', (list) => list.filter((r) => r.id !== id))
 
-export const searchFoods = (query: string, signal?: AbortSignal) => api<FoodResult[]>(`/foods?q=${encodeURIComponent(query)}`, { signal })
-/** A food from search was logged: Forge's food catalog keeps it, so search finds it sooner, for everyone. */
-export const markFoodUsed = (food: FoodResult) =>
-  api<void>('/foods/used', { method: 'POST', body: JSON.stringify({ name: food.name, brand: food.brand, ai: food.ai }) })
-
 export const isNative = Capacitor.isNativePlatform()
 
-// ponytail: food search still goes through the Forge server, which wants an ID: an anonymous one made up on this
-// device. It moves onto the phone too (straight to USDA and Open Food Facts), and this goes with it.
+// ponytail: the one-time move from the old Forge server (moveToPhone.ts) still sends the anonymous ID made up on this
+// device; this goes when the server does.
 const USER_ID_KEY = 'forge.userId'
 let sessionUserId: string | undefined
 function userId(): string {
