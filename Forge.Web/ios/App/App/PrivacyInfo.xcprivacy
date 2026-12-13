@@ -7,7 +7,8 @@
   - Collected, linked to the user (the random device ID), for app functionality only: the ID itself, health data
     (weight, food, and goals), fitness data (workouts), and other content (habits, plans, saved meals).
   - Photos you scan go to Anthropic to be read, without the ID, and aren't stored by us: not linked.
-  - Required-reason API: UserDefaults (CA92.1: the app's own settings, read and written only by the app).
+  - Required-reason API: UserDefaults (CA92.1: the app's own settings, read and written only by the app; 1C8F.1: Time
+    Out's plans, in the App Group shared with the TimeOutMonitor extension).
 -->
 <plist version="1.0">
 <dict>
@@ -86,6 +87,7 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+				<string>1C8F.1</string>
 			</array>
 		</dict>
 	</array>

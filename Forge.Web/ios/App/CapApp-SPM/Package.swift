@@ -19,6 +19,7 @@ let package = Package(
         .package(name: "ForgeAppleSignIn", path: "../../../plugins/apple-sign-in"),
         .package(name: "ForgeBarcodeScanner", path: "../../../plugins/barcode-scanner"),
         .package(name: "ForgeHealth", path: "../../../plugins/health"),
+        .package(name: "ForgeScreenTime", path: "../../../plugins/screen-time"),
         .package(name: "ForgeSecureKey", path: "../../../plugins/secure-key")
     ],
     targets: [
@@ -34,6 +35,7 @@ let package = Package(
                 .product(name: "ForgeAppleSignIn", package: "ForgeAppleSignIn"),
                 .product(name: "ForgeBarcodeScanner", package: "ForgeBarcodeScanner"),
                 .product(name: "ForgeHealth", package: "ForgeHealth"),
+                .product(name: "ForgeScreenTime", package: "ForgeScreenTime"),
                 .product(name: "ForgeSecureKey", package: "ForgeSecureKey")
             ]
         )

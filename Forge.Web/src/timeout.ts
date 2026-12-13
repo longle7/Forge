@@ -1,7 +1,7 @@
-import type { FoodEntry, Habit, PlanDay, Profile, WeighIn, Workout } from './api'
+import type { FoodEntry, Habit, PlanDay, Profile, TimeOutPlan, UnlockRules, WeighIn, Workout } from './api'
 import { today as habitsToday } from './habits'
 import { isRestDay, planFor, workedOut } from './plan'
-import { plural } from './workouts'
+import { formatDuration, plural } from './workouts'
 
 /** What today looks like, as far as Time Out's goals go. */
 export interface TodaySoFar {
@@ -37,13 +37,11 @@ export interface UnlockGoal {
   met: boolean
 }
 
-type Rules = Pick<Profile, 'unlockAfterWorkout' | 'unlockAfterMeals' | 'unlockAfterWeighIn' | 'unlockAfterHabits'>
-
 /**
  * Today's Time Out goals: what has to be done before your chosen apps unlock. A rest day counts as a done workout;
  * with no weekly plan at all, any workout counts.
  */
-export function unlockGoals(rules: Rules, today: TodaySoFar): UnlockGoal[] {
+export function unlockGoals(rules: UnlockRules, today: TodaySoFar): UnlockGoal[] {
   const goals: UnlockGoal[] = []
   if (rules.unlockAfterWorkout) {
     goals.push(
@@ -66,3 +64,25 @@ export function unlockGoals(rules: Rules, today: TodaySoFar): UnlockGoal[] {
 
 /** Unlocked when every goal is met (with no goals, nothing is locked). */
 export const isUnlocked = (goals: UnlockGoal[]) => goals.every((g) => g.met)
+
+/** A daily limit as words: "1h 30m a day". */
+export const limitLabel = (minutes: number) => `${formatDuration(minutes * 60_000)} a day`
+
+/** A plan's line under its name: locked or not (by its goals), how many apps it blocks, and its daily limit. */
+export function planSummary(plan: TimeOutPlan, goals: UnlockGoal[]): string {
+  const state = goals.length === 0 ? 'No goals' : isUnlocked(goals) ? 'Unlocked' : 'Locked'
+  const apps = plan.appCount ? `${plan.appCount} chosen` : 'No apps chosen'
+  return [state, apps, plan.dailyLimitMinutes && `Limit ${limitLabel(plan.dailyLimitMinutes)}`].filter(Boolean).join(' · ')
+}
+
+/**
+ * Before plans, Time Out's goals were in your profile: they become your first plan, with no apps chosen yet. Used when
+ * there's no saved list of plans at all (the first launch with plans, or a backup from before them); none if no goal
+ * was set.
+ */
+export function plansFromProfile(profile: Profile | null): TimeOutPlan[] {
+  if (!profile) return []
+  const { unlockAfterWorkout, unlockAfterMeals, unlockAfterWeighIn, unlockAfterHabits } = profile
+  const goals = { unlockAfterWorkout, unlockAfterMeals, unlockAfterWeighIn, unlockAfterHabits: unlockAfterHabits ?? false }
+  return unlockAfterWorkout || unlockAfterMeals > 0 || unlockAfterWeighIn || unlockAfterHabits ? [{ id: 'time-out', name: 'Time Out', goals, appCount: 0 }] : []
+}
