@@ -1,6 +1,6 @@
-// Everyday foods for search (see Forge.Api/Services/CommonFoods.cs): name, the other names it is found by, its USDA
+// Everyday foods for search (see Forge.Web/src/foodSearch.ts): name, the other names it is found by, its USDA
 // food (fdcId), and the household portion it is shown in, matched by USDA's label (and grams, when two share one),
-// with `label` to show it under another name. build.mjs turns this into Forge.Api/Data/CommonFoods.json.
+// with `label` to show it under another name. build.mjs turns this into Forge.Web/src/commonFoods.json.
 export default [
   // Fruit
   { name: "Banana", aliases: ["bananas"], fdcId: 173944, portion: "1 medium" },
