@@ -20,7 +20,7 @@ export default function SetupPage() {
       </Page>
     )
   }
-  // Offline with nothing remembered, the form still works; saving says so if it can't.
+  // If your profile can't be read, the form still works; saving says so if it can't.
   return <SetupForm existing={profile.data ?? null} loadError={failure(profile)} />
 }
 

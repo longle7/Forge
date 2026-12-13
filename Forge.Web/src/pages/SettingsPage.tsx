@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { appleSignIn, deleteMyData, forgetUserId, getProfile, isCancel, isNative, signOut } from '../api'
+import { getProfile } from '../api'
 import { DISMISSED_KEY } from '../AdaptiveGoalCard'
-import { forgetRemembered, write } from '../cache'
+import { write } from '../cache'
 import { removeKey } from '../claudeKey'
 import { ClaudeKeySettings } from '../ClaudeKeySettings'
-import { dangerButton, Group, Notice, Page, Row, Segmented, tintedButton } from '../components'
+import { dangerButton, Group, Notice, Page, Row, Segmented } from '../components'
 import { saveDraft } from '../draft'
 import { EQUIPMENT_KEY } from '../equipment'
 import { EquipmentSettings } from '../EquipmentSettings'
@@ -12,39 +12,37 @@ import { ExportSettings } from '../ExportSettings'
 import { forgetHealth, healthSupported } from '../health'
 import { HealthSettings } from '../HealthSettings'
 import { formatKcal } from '../nutrition'
+import { eraseAll } from '../store'
+import { forgetServer } from '../moveToPhone'
 import { loadUnit, saveUnit, UNIT_KEY, type Unit } from '../units'
 import { usePolling } from '../usePolling'
 
 /**
- * Settings (from the person button on Home): goals, units, your equipment, your Claude API key, your account, Delete
- * Account, the legal pages, and the version.
+ * Settings (from the person button on Home): goals, units, your equipment, your Claude API key, export,
+ * Erase All Data, the legal pages, and the version.
  */
 export default function SettingsPage() {
   const [message, setMessage] = useState<string>()
-  const [deleting, setDeleting] = useState(false)
+  const [erasing, setErasing] = useState(false)
   const profile = usePolling(getProfile, '/profile')
 
-  // Everything goes: what's on the server for your account, and what Forge kept on this device. On the iPhone, Apple
-  // asks you to confirm with a fresh sign-in, which also lets Forge revoke its access at Apple; then you're signed out.
-  const deleteEverything = async () => {
-    if (!confirm("Delete your account and everything you've logged in Forge, on our server and on this device? This can't be undone.")) return
-    setDeleting(true)
+  // Everything Forge keeps on this phone goes; there's no copy anywhere else.
+  const eraseEverything = async () => {
+    if (!confirm("Erase everything you've logged in Forge on this phone? There's no other copy, so this can't be undone. Export your data first if you want to keep it.")) return
+    setErasing(true)
     setMessage(undefined)
     try {
-      const appleCode = isNative ? (await appleSignIn()).authorizationCode : undefined
-      await deleteMyData(appleCode)
-      forgetRemembered()
+      await eraseAll()
+      forgetServer() // or the one-time move from the old server would bring it all back
       saveDraft(undefined)
       for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY]) write(key, null)
       forgetHealth()
       await removeKey()
-      if (isNative) return signOut() // Welcome takes over; signing in again starts a new, empty account
-      forgetUserId()
-      setMessage('Your data was deleted. Forge starts fresh on this device.')
+      setMessage('Your data was erased. Forge starts fresh on this phone.')
     } catch (error) {
-      if (!isCancel(error)) setMessage(`Couldn't delete your data: ${(error as Error).message}`)
+      setMessage(`Couldn't erase your data: ${(error as Error).message}`)
     }
-    setDeleting(false)
+    setErasing(false)
   }
 
   return (
@@ -63,24 +61,14 @@ export default function SettingsPage() {
 
       <ClaudeKeySettings />
 
-      {isNative && (
-        <Group title="Account" footer="Signed in with Apple. Your data follows you to a new phone.">
-          <div className="p-4">
-            <button onClick={signOut} className={`w-full ${tintedButton}`}>
-              Sign Out
-            </button>
-          </div>
-        </Group>
-      )}
-
       <ExportSettings />
 
       {message && <Notice>{message}</Notice>}
 
-      <Group title="Your data" footer="Deletes your account and all your data, here and on our server.">
+      <Group title="Your data" footer="Everything you log stays on this phone and in its iCloud backup. Erasing it can't be undone.">
         <div className="p-4">
-          <button onClick={deleteEverything} disabled={deleting} className={dangerButton}>
-            {deleting ? 'Deleting…' : isNative ? 'Delete Account' : 'Delete My Data'}
+          <button onClick={eraseEverything} disabled={erasing} className={dangerButton}>
+            {erasing ? 'Erasing…' : 'Erase All Data'}
           </button>
         </div>
       </Group>

@@ -1,23 +1,5 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { onPendingChange, pendingWrites } from './api'
-import { remember, remembered } from './cache'
-import { withPending } from './outbox'
-
-// Requests in flight by key: a page and its cards that ask for the same thing as they open share one request. Only
-// one started moments ago is joined, so a page opened right after a save never gets data from before it.
-const SHARE_MS = 250
-const inFlight = new Map<string, { request: Promise<unknown>; at: number }>()
-export const shared = <T,>(key: string, fetcher: () => Promise<T>): Promise<T> => {
-  const recent = inFlight.get(key)
-  if (recent && Date.now() - recent.at < SHARE_MS) return recent.request as Promise<T>
-  const entry = { request: fetcher(), at: Date.now() }
-  inFlight.set(key, entry)
-  entry.request.finally(() => inFlight.get(key) === entry && inFlight.delete(key)).catch(() => {})
-  return entry.request as Promise<T>
-}
-
-/** Dispatch on window to make every page fetch again: `window.dispatchEvent(new Event(REFRESH))`. */
-export const REFRESH = 'forge:refresh'
+import { useEffect, useState } from 'react'
+import { CHANGED } from './store'
 
 interface PollState<T> {
   data: T | undefined
@@ -26,64 +8,48 @@ interface PollState<T> {
 }
 
 /**
- * Calls `fetcher` when mounted, when `key` changes, and when the device comes back online.
- * `key` names what's fetched and is where it's remembered, so it must be unique per request: use its API path.
- * Keeps the last good data when a refresh fails. The last good data is also kept on the device and shown at once on
- * the next visit, even offline; `updatedAt` says how old it is. `reload()` fetches again now, e.g. right after a
- * change was saved, or for Try Again.
+ * Calls `fetcher` when mounted, when `key` changes, and whenever your data changes (store.ts), so every open page
+ * shows a save at once. `key` names what's read (its old API path), so a new key starts empty, not with the last key's
+ * data. Keeps the last data when a read fails. `reload()` reads again now, e.g. for Try Again.
  */
 export function usePolling<T>(fetcher: () => Promise<T>, key: string): PollState<T> & { reload: () => void } {
-  const start = (k: string) => ({ key: k, error: undefined, ...(remembered<T>(k) || { data: undefined, updatedAt: undefined }) })
-  const [state, setState] = useState<PollState<T> & { key: string }>(() => start(key))
+  const empty = (k: string) => ({ key: k, data: undefined, error: undefined, updatedAt: undefined })
+  const [state, setState] = useState<PollState<T> & { key: string }>(() => empty(key))
   const [reloads, setReloads] = useState(0)
   // The last error goes, so a page shows it's loading again (Try Again) rather than the old error.
   const reload = () => {
     setState((s) => ({ ...s, error: undefined }))
     setReloads((n) => n + 1)
   }
-  // A new key starts from what's remembered for it, not the previous key's data.
-  if (state.key !== key) setState(start(key))
-  // Saves still waiting to be sent show as if they'd gone: a food logged offline doesn't vanish when the page reloads.
-  const pending = usePendingWrites()
-  const data = useMemo(() => withPending(key, state.data, pending), [key, state.data, pending])
+  if (state.key !== key) setState(empty(key))
 
   useEffect(() => {
     let cancelled = false
-    // `fresh`: a reload after a save skips joining a request that started before it.
-    const load = (fresh = false) =>
-      (fresh ? fetcher() : shared(key, fetcher)).then(
-        (data) => {
-          if (cancelled) return
-          setState({ key, data, error: undefined, updatedAt: new Date() })
-          remember(key, data)
-        },
+    const load = () =>
+      fetcher().then(
+        (data) => !cancelled && setState({ key, data, error: undefined, updatedAt: new Date() }),
         (error: Error) => !cancelled && setState((s) => ({ ...s, key, error })),
       )
-    load(reloads > 0)
-    // Back online (e.g. out of the gym's basement): refetch everything, including one-off loads that failed while offline.
-    // REFRESH: something changed the data behind the page's back (an Apple Health sync).
-    const onOnline = () => load()
-    window.addEventListener('online', onOnline)
-    window.addEventListener(REFRESH, onOnline)
+    load()
+    window.addEventListener(CHANGED, load)
     return () => {
       cancelled = true
-      window.removeEventListener('online', onOnline)
-      window.removeEventListener(REFRESH, onOnline)
+      window.removeEventListener(CHANGED, load)
     }
-    // fetcher is recreated every render, so `key` (not fetcher) identifies what is being fetched.
+    // fetcher is recreated every render, so `key` (not fetcher) identifies what is being read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, reloads])
 
   // Don't show the previous key's data while the new key loads.
-  return state.key === key ? { ...state, data, reload } : { data: undefined, error: undefined, updatedAt: undefined, reload }
+  return state.key === key ? { ...state, reload } : { ...empty(key), reload }
 }
 
-/** The error worth a red box: only when there's nothing to show. With last-known data, pages say how old it is instead. */
+/** The error worth a red box: only when there's nothing to show (a failed re-read keeps the data it had). */
 export const failure = <T,>(poll: PollState<T>) => (poll.data === undefined ? poll.error : undefined)
 
 /**
- * Whether `poll` has answered since the page opened. Until then its data may be from an earlier visit, so something
- * just saved (a workout, an exercise) isn't "not found" yet, only not loaded.
+ * Whether `poll` has answered since the page opened. Until then there's no data yet, so something just saved (a
+ * workout, an exercise) isn't "not found", only not loaded.
  */
 export function useSettled<T>(poll: PollState<T>): boolean {
   const [openedAt] = useState(Date.now)
@@ -119,21 +85,6 @@ export function useNow(intervalMs = 1000): Date {
     return () => clearInterval(timer)
   }, [intervalMs])
   return now
-}
-
-/** The saves made offline that haven't been sent yet (see saveOrQueue in api.ts). */
-export const usePendingWrites = () => useSyncExternalStore(onPendingChange, pendingWrites)
-
-/** Whether the device has a network connection, updated as it comes and goes. */
-export const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine)
-
-function subscribeOnline(onChange: () => void) {
-  window.addEventListener('online', onChange)
-  window.addEventListener('offline', onChange)
-  return () => {
-    window.removeEventListener('online', onChange)
-    window.removeEventListener('offline', onChange)
-  }
 }
 
 /** The browser tab / history title: "History · Forge" (VoiceOver announces it on navigation). */

@@ -39,7 +39,7 @@ export const showWorkout = (state: ActivityState) => quietly(() => LiveActivity.
 /** Takes the Live Activity down: the workout is over (finished or discarded), or there's none going. */
 export const endWorkout = () => quietly(() => LiveActivity.endAll())
 
-/** A workout that's going on now: not a saved one opened for editing, nor one finished and waiting to upload. */
+/** A workout that's going on now: not a saved one opened for editing, nor one finished and being saved. */
 export const isLive = (draft: Draft | undefined) => !!draft && !draft.editing && !draft.finishedAt
 
 /** The next set to do: the first exercise with a set that isn't checked off, and that set's index. */

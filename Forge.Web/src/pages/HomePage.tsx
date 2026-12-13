@@ -82,8 +82,7 @@ export default function HomePage() {
         </Link>
       }
     >
-      {/* Can't reach Forge with nothing saved on the phone: say so, rather than look like a brand-new account. */}
-      {/* First visit (nothing remembered yet): hold the Welcome card's place while the profile loads. */}
+      {/* Hold the Welcome card's place while the profile loads; say so if it can't be read, rather than look brand new. */}
       <Status error={failure(profile) ?? failure(workouts)} loading={profile.data === undefined} rows={1} onRetry={retry} />
       {goals === null && (
         <Card>

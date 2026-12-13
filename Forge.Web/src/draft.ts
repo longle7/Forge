@@ -4,11 +4,11 @@ import { randomId, type PlanDay, type PlanExercise, type Routine, type SetKind, 
 import { formatClock, groupSets, isCardioSet, parseDuration } from './workouts'
 
 /**
- * The workout in progress. It lives on this device (localStorage) until Finish uploads it, so a reload, a closed tab,
- * or no signal at the gym loses nothing.
+ * The workout in progress. It lives in localStorage until Finish saves it to your workouts, so a reload or a closed
+ * app loses nothing.
  */
 export interface Draft {
-  id: string // the workout's ID: Finish, a retry, or an edit all save to PUT /workouts/{id}
+  id: string // the workout's ID: Finish, a retry, or an edit all save to the same workout
   name: string
   startedAt: string // ISO
   finishedAt?: string // set by the first Finish, so a retry later keeps the real end time; kept when editing

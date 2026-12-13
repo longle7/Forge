@@ -1,0 +1,110 @@
+import { Capacitor } from '@capacitor/core'
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
+import type { ActiveEnergy, Exercise, FoodEntry, Habit, PlanDay, Profile, Routine, SavedMeal, TestedMax, WeighIn, Workout } from './api'
+import { read } from './cache'
+
+// Everything you log lives here, on this phone, and nowhere else: no account, no server, nothing to wait on.
+// Each collection is held in memory (read once, at launch) and saved to its own JSON file in the app's Data folder,
+// which iOS keeps until the app is deleted and includes in the iPhone's iCloud backup. (A WebView's localStorage can
+// be cleared by iOS when the phone runs low on space, so it's used only in a browser, for development.)
+
+export interface Data {
+  exercises: Exercise[] // the ones you added; the built-ins are in builtInExercises.ts
+  workouts: Workout[]
+  profile: Profile | null // null until you've set your goals
+  plan: PlanDay[]
+  habits: Habit[]
+  weighIns: WeighIn[]
+  activity: ActiveEnergy[]
+  maxes: TestedMax[]
+  foodLog: FoodEntry[] // in the order logged
+  savedMeals: SavedMeal[]
+  routines: Routine[]
+}
+
+export type Collection = keyof Data
+
+const EMPTY: Data = { exercises: [], workouts: [], profile: null, plan: [], habits: [], weighIns: [], activity: [], maxes: [], foodLog: [], savedMeals: [], routines: [] }
+export const COLLECTIONS = Object.keys(EMPTY) as Collection[]
+
+let data: Data = { ...EMPTY }
+
+/** Dispatched on window after every change, so open pages read again (usePolling listens). */
+export const CHANGED = 'forge:changed'
+
+const native = Capacitor.isNativePlatform()
+const file = (name: Collection) => `forge/${name}.json`
+const draftFile = (name: Collection) => `forge/${name}.json.saving`
+const browserKey = (name: Collection) => `forge.data.${name}`
+
+async function readFile(path: string): Promise<string | undefined> {
+  try {
+    return (await Filesystem.readFile({ path, directory: Directory.Data, encoding: Encoding.UTF8 })).data as string
+  } catch (error) {
+    // Only a missing file means nothing's saved yet. Anything else (the phone refusing a read) must not look empty:
+    // the next save would write over the real file.
+    if (/does not exist/i.test((error as Error).message)) return undefined
+    throw error
+  }
+}
+
+// A save writes a draft file and then moves it over the old one, so a crash mid-write never leaves half a file. A draft
+// still there means the app died in between: newest if it's whole, else the file before it.
+async function load(name: Collection): Promise<unknown> {
+  const copies = native ? [await readFile(draftFile(name)), await readFile(file(name))] : [read(browserKey(name))]
+  const saved = copies.filter((text): text is string => typeof text === 'string')
+  if (!saved.length) return EMPTY[name]
+  for (const text of saved) {
+    try {
+      return JSON.parse(text)
+    } catch {
+      // damaged: try the other copy
+    }
+  }
+  // Never start empty over data that's there but can't be read: saving would overwrite it.
+  throw new Error(`Forge couldn't read your saved ${name}.`)
+}
+
+/** Reads every collection into memory. main.tsx waits for it before showing anything. */
+export async function openStore(): Promise<void> {
+  const loaded = await Promise.all(COLLECTIONS.map(load))
+  data = Object.fromEntries(COLLECTIONS.map((name, i) => [name, loaded[i]])) as unknown as Data
+}
+
+export const get = <K extends Collection>(name: K): Data[K] => data[name]
+
+// Saves of one collection run one after another, so an older copy never lands after a newer one.
+const saving = new Map<Collection, Promise<void>>()
+
+async function persist(name: Collection, text: string) {
+  if (!native) {
+    // ponytail: a browser (development only) keeps it in localStorage, ~5 MB; the iPhone app has no such limit.
+    try {
+      localStorage.setItem(browserKey(name), text)
+    } catch {
+      throw new Error("Couldn't save: this browser's storage is full or blocked.")
+    }
+    return
+  }
+  await Filesystem.writeFile({ path: draftFile(name), data: text, directory: Directory.Data, encoding: Encoding.UTF8, recursive: true })
+  await Filesystem.rename({ from: draftFile(name), to: file(name), directory: Directory.Data })
+}
+
+/**
+ * Replaces a collection: in memory at once (pages show it right away), then on disk. Resolves once it's saved; a
+ * phone too full to save rejects, so the button that saved shows why.
+ */
+export function set<K extends Collection>(name: K, value: Data[K]): Promise<void> {
+  data = { ...data, [name]: value }
+  window.dispatchEvent(new Event(CHANGED))
+  const text = JSON.stringify(value)
+  const saved = (saving.get(name) ?? Promise.resolve()).catch(() => {}).then(() => persist(name, text))
+  saving.set(name, saved)
+  return saved
+}
+
+/** `set` with a change worked out from the collection as it is now. */
+export const update = <K extends Collection>(name: K, change: (current: Data[K]) => Data[K]) => set(name, change(get(name)))
+
+/** Settings → Erase All Data: every collection back to empty, on disk too. */
+export const eraseAll = () => Promise.all(COLLECTIONS.map((name) => set(name, EMPTY[name])))
