@@ -50,7 +50,7 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
                 plan.appsChanged = true
                 plans.save(plan, for: id)
                 plans.applyShield(id)
-                call.resolve(["count": count(chosen)])
+                call.resolve(["count": selectionCount(chosen)])
             }
             let controller = UIHostingController(rootView: picker)
             controller.isModalInPresentation = true // only Cancel or Done close it, so the call always answers
@@ -94,14 +94,9 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
             }
             plans.save(plan, for: id)
             plans.applyShield(id)
-            counts[id] = plans.selection(id).map(count) ?? 0
+            counts[id] = plans.selection(id).map(selectionCount) ?? 0
         }
         call.resolve(["counts": counts])
-    }
-
-    @available(iOS 16.0, *)
-    private func count(_ selection: FamilyActivitySelection) -> Int {
-        selection.applicationTokens.count + selection.categoryTokens.count + selection.webDomainTokens.count
     }
 
     /// Has DeviceActivity call TimeOutMonitor at the start of every day, and when the chosen apps have been used for
@@ -114,12 +109,24 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
         let everyDay = DeviceActivitySchedule(intervalStart: DateComponents(hour: 0, minute: 0), intervalEnd: DateComponents(hour: 23, minute: 59, second: 59), repeats: true)
         var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
         if limit > 0, let selection {
-            events[DeviceActivityEvent.Name(rawValue: "limit")] = DeviceActivityEvent(
-                applications: selection.applicationTokens, categories: selection.categoryTokens, webDomains: selection.webDomainTokens,
-                threshold: DateComponents(hour: limit / 60, minute: limit % 60))
+            let (apps, categories, sites) = (selection.applicationTokens, selection.categoryTokens, selection.webDomainTokens)
+            let threshold = DateComponents(hour: limit / 60, minute: limit % 60)
+            // From iOS 17.4 the count can include today's use before watching started (after a limit change mid-day).
+            let limitEvent = DeviceActivityEvent.Name(rawValue: "limit")
+            if #available(iOS 17.4, *) {
+                events[limitEvent] = DeviceActivityEvent(applications: apps, categories: categories, webDomains: sites, threshold: threshold, includesPastActivity: true)
+            } else {
+                events[limitEvent] = DeviceActivityEvent(applications: apps, categories: categories, webDomains: sites, threshold: threshold)
+            }
         }
         try center.startMonitoring(name, during: everyDay, events: events)
     }
+}
+
+/// Apps, categories, and websites chosen.
+@available(iOS 16.0, *)
+private func selectionCount(_ selection: FamilyActivitySelection) -> Int {
+    selection.applicationTokens.count + selection.categoryTokens.count + selection.webDomainTokens.count
 }
 
 /// Apple's app picker in a sheet with Cancel and Done. `done` gets the choice, or nil for Cancel.

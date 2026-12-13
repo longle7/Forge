@@ -58,11 +58,17 @@ export function TimeOutPlanSheet({ plan, onClose }: { plan?: TimeOutPlan; onClos
     })
   }
 
+  // Cancel on a new plan takes back the copy saved for the picker, so it doesn't go on blocking the apps just chosen.
+  const cancel = () => {
+    if (!plan && saved) void deleteTimeOutPlan(draft.id).catch(() => {})
+    onClose()
+  }
+
   const row = 'flex min-h-11 items-center gap-3 px-4 py-2.5'
   return (
     <Sheet
       title={plan ? 'Edit Plan' : 'New Plan'}
-      onClose={onClose}
+      onClose={cancel}
       action={
         <button type="submit" form="timeout-plan" disabled={busy} className={plainButton}>
           {busy ? 'Saving…' : 'Save'}
