@@ -1,8 +1,10 @@
 import { getAllFoodLog, getExercises, getWeighIns, getWorkouts, type FoodEntry, type WeighIn, type Workout } from './api'
 import { localDate, workoutDay } from './dates'
 import { shareFiles } from './shareCard'
+import { COLLECTIONS, get, set, type Data } from './store'
 import { isCardioSet } from './workouts'
 
+// Settings → Back Up All Data: everything you've logged (not settings or your Claude key), as one file that Restore from Backup reads back.
 // Settings → Export My Data: your workouts, food log, and weigh-ins as CSV files for Numbers, Excel, or Google Sheets.
 // Weights are pounds, as stored.
 
@@ -52,3 +54,54 @@ export async function exportMyData(): Promise<void> {
     "Couldn't export your data. Please try again.",
   )
 }
+
+// A backup is every collection as it's stored, plus a format number: change BACKUP_FORMAT (and teach readBackup the
+// old one) if the shape of a collection ever changes, so an old file is never read as the new shape.
+const BACKUP_FORMAT = 1
+
+export interface Backup {
+  forgeBackup: number
+  date: string // when it was made, ISO
+  data: Data
+}
+
+export const makeBackup = (date = new Date()): Backup => ({
+  forgeBackup: BACKUP_FORMAT,
+  date: date.toISOString(),
+  data: Object.fromEntries(COLLECTIONS.map((name) => [name, get(name)])) as unknown as Data,
+})
+
+/** Hands the backup file to the share sheet (Save to Files, iCloud Drive, …) or downloads it (website). */
+export async function backUpAllData(): Promise<void> {
+  const file = new File([JSON.stringify(makeBackup())], `forge-backup-${localDate(new Date())}.json`, { type: 'application/json' })
+  await shareFiles([file], "Couldn't back up your data. Please try again.")
+}
+
+const isRecord = (value: unknown): value is object => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/**
+ * A backup file's contents, checked before anything is replaced: the right format, and each collection a list of
+ * records (your goals: one record, or none). Throws, saying what's wrong, for anything else.
+ */
+export function readBackup(text: string): Backup {
+  const damaged = new Error("This file isn't a Forge backup, or it's damaged. Nothing was changed.")
+  let backup: unknown
+  try {
+    backup = JSON.parse(text)
+  } catch {
+    throw damaged
+  }
+  if (!isRecord(backup) || !('forgeBackup' in backup)) throw damaged
+  const { forgeBackup, date, data } = backup as Partial<Backup>
+  if (typeof forgeBackup === 'number' && forgeBackup > BACKUP_FORMAT) throw new Error('This backup is from a newer version of Forge. Update Forge, then restore it. Nothing was changed.')
+  if (forgeBackup !== BACKUP_FORMAT || typeof date !== 'string' || Number.isNaN(Date.parse(date)) || !isRecord(data)) throw damaged
+  const fits = (name: keyof Data) => {
+    const value: unknown = data[name]
+    return name === 'profile' ? value === null || isRecord(value) : Array.isArray(value) && value.every(isRecord)
+  }
+  if (!COLLECTIONS.every(fits)) throw damaged
+  return { forgeBackup, date, data }
+}
+
+/** Replaces everything on this phone with the backup's. */
+export const restoreBackup = ({ data }: Backup) => Promise.all(COLLECTIONS.map((name) => set(name, data[name])))

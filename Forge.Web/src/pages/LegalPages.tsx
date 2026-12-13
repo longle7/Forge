@@ -59,77 +59,62 @@ export function PrivacyPage() {
   return (
     <LegalPage title="Privacy Policy">
       <p>
-        Forge tracks your workouts, food, weight, and habits. It's operated by {OPERATOR} ("we", "us") and built to know as
-        little about you as possible: you sign in with Apple, there are no ads or analytics, and we never sell or share
-        your personal information.
+        Forge tracks your workouts, food, weight, and habits. It's operated by {OPERATOR} ("we", "us") and built to know
+        nothing about you: everything you log stays on your iPhone, there's no Forge account and no Forge server, there are
+        no ads or analytics, and we never sell or share your personal information.
       </p>
 
-      <Section title="What we collect, and why">
+      <Section title="What stays on your phone">
         <ul className="list-disc space-y-2 pl-5">
           <li>
-            <strong>What you log.</strong> Your workouts, maxes, and weekly plan, the food you log and the meals you save, your
-            weigh-ins, your habits and check-offs, your Time Out goals, and your goals with what they're worked out from
-            (sex, birth year, height, weight, activity level, and your goal and goal weight). We store them on our server so Forge can show
-            them to you on any iPhone you sign in on. We use them only to run Forge for you, never for advertising.
-          </li>
-          <li>
-            <strong>Your Sign in with Apple ID.</strong> When you sign in, Apple tells us a random identifier for your Apple
-            account, which is the same each time you sign in to Forge. We store it to find your data. We don't ask Apple for
-            your name or email, so we never receive them.
+            <strong>What you log.</strong> Your workouts, maxes, routines, and weekly plan, the food you log and the meals
+            you save, your weigh-ins, your habits and check-offs, your Time Out goals, and your goals with what they're
+            worked out from (sex, birth year, height, weight, activity level, and your goal and goal weight). Forge stores
+            them only on your iPhone, which includes them in its iCloud backup if you have iCloud Backup turned on. We never
+            receive them.
           </li>
           <li>
             <strong>Apple Health, if you connect it.</strong> In the iPhone app you can let Forge read your workouts (from
             your Apple Watch and other apps), heart rate, active calories, resting heart rate, heart rate variability,
-            sleep, steps, and weight from Apple Health. Forge stores the workouts it brings in, with their calories and
-            heart rate, your daily active calories, and your weight (as weigh-ins, on days you haven't logged one) on our
-            server, to show them with your training and count them in your calorie budget. Your resting heart rate, heart
-            rate variability, sleep, and steps stay on your phone: Forge uses them there to show your recovery and
-            progress, and never sends them to our server. Health data is never used for advertising or marketing, never
-            sold, and never shared with anyone else. Forge only reads from Health; it never writes to it. To stop it, use
-            Settings → Apple Health → Stop Syncing on This iPhone in Forge, or the Health app (Sharing → Apps → Forge).
-            Delete Account removes everything it brought in.
+            sleep, steps, and weight from Apple Health. Forge uses and keeps them only on your phone, to show them with your
+            training, count them in your calorie budget, and show your recovery and progress. Health data never leaves your
+            phone, is never used for advertising or marketing, never sold, and never shared with anyone. Forge only reads
+            from Health; it never writes to it. To stop it, use Settings → Apple Health → Stop Syncing on This iPhone in
+            Forge, or the Health app (Sharing → Apps → Forge).
           </li>
           <li>
-            <strong>Photos you scan.</strong> When you scan a nutrition label or a meal, the photo goes to our server and on
-            to Anthropic, whose Claude AI reads it and sends back the nutrition it found. We don't store the photo; we only
-            count how many scans you make each day, to keep costs in check. You're asked before your first scan.
+            <strong>Your Claude API key.</strong> The AI features use your own Anthropic API key, which you add in
+            Settings. It's kept in the iPhone's Keychain and sent only to Anthropic, with each AI request you make.
           </li>
           <li>
-            <strong>Meals you describe.</strong> With Say a Meal, your iPhone (Apple's speech recognition) turns what you say
-            into text; Forge never receives the recording. The text goes to our server and on to Anthropic, whose Claude AI
-            works out the foods and their nutrition. We don't store the text, and it counts as a scan.
+            <strong>Your settings</strong>, the workout in progress, and the backups you make. A backup is a file you save
+            wherever you choose (for example Files or iCloud Drive); we never receive it.
+          </li>
+        </ul>
+      </Section>
+
+      <Section title="What leaves your phone">
+        <p>Only what a feature needs, sent straight from your phone to the service that answers it, and only when you use it:</p>
+        <ul className="list-disc space-y-2 pl-5">
+          <li>
+            <strong>Food searches and barcodes</strong> go to the US Department of Agriculture's FoodData Central and to
+            Open Food Facts. They receive the words you search for or the barcode you scan, not anything you've logged.
           </li>
           <li>
-            <strong>Food searches.</strong> The words you search for are sent from our server to the US Department of
-            Agriculture's FoodData Central database and to FatSecret. They receive the search, not anything about you.
-          </li>
-          <li>
-            <strong>AI search.</strong> When you tap Search with AI, the words you searched for go to our server and on to
-            Anthropic, whose Claude AI looks the food up on the web and sends back its nutrition. We don't store the words,
-            and it counts as a scan. A food you log from it joins the foods search can find for everyone, like foods logged
-            from search, without anything about you.
-          </li>
-          <li>
-            <strong>Your Claude API key.</strong> The AI features (scans, Say a Meal, and AI search) use your own Anthropic
-            API key, which you add in Settings. It stays on your device (in the iPhone's Keychain) and is sent with each AI
-            request to our server only so the server can call Anthropic with it. We never store it on our server or record
-            it. AI use is billed to your Anthropic account, and those scans aren't counted.
-          </li>
-          <li>
-            <strong>On your device.</strong> Forge keeps the workout in progress, the data it last loaded (so it works with
-            no signal), and your settings on your phone or browser. It never leaves your device unless it's part of what
-            you log.
-          </li>
-          <li>
-            <strong>Technical data.</strong> Like any website, our hosting receives your IP address and basic request
-            details in order to deliver Forge and keep it secure. We don't keep request logs ourselves. When something goes
-            wrong on our server, it records the error (not your data) so we can fix it.
+            <strong>Photos you scan</strong> (nutrition labels and meals), <strong>meals you describe</strong>, and{' '}
+            <strong>AI searches</strong> go to Anthropic, whose Claude AI works out the nutrition and sends it back, using
+            your API key. With Say a Meal, your iPhone (Apple's speech recognition) turns what you say into text first; only
+            the text goes to Anthropic. You're asked before your first scan. AI use is billed to your Anthropic account.
           </li>
           <li>
             <strong>Messages you send us.</strong> If you email us, we receive what you send, and use it only to reply and
             improve Forge.
           </li>
         </ul>
+        <p>
+          Like any website, these services, and the host of the Forge website if you visit it, receive your IP address and
+          basic request details in order to answer.
+        </p>
       </Section>
 
       <Section title="What we don't do">
@@ -139,67 +124,62 @@ export function PrivacyPage() {
         </p>
       </Section>
 
-      <Section title="Services that handle data for us">
+      <Section title="Services Forge uses">
         <ul className="list-disc space-y-2 pl-5">
           <li>
-            <strong>Microsoft Azure</strong> hosts the website, our server, and its database, in the United States.{' '}
-            <External href="https://privacy.microsoft.com/en-us/privacystatement">Microsoft's privacy statement</External>
-          </li>
-          <li>
-            <strong>Apple</strong> handles Sign in with Apple.{' '}
-            <External href="https://www.apple.com/legal/privacy/">Apple's privacy policy</External>
-          </li>
-          <li>
-            <strong>Anthropic</strong> reads the photos you scan, the meals you describe, and your AI searches, only when you do. Under its commercial terms,
-            Anthropic doesn't train its models on them.{' '}
+            <strong>Anthropic</strong> reads the photos you scan, the meals you describe, and your AI searches, only when
+            you do. Under its commercial terms, Anthropic doesn't train its models on them.{' '}
             <External href="https://www.anthropic.com/legal/privacy">Anthropic's privacy policy</External>
           </li>
           <li>
-            <strong>USDA FoodData Central</strong> answers food searches, which our server sends without anything about you.
+            <strong>USDA FoodData Central</strong> answers food searches.{' '}
+            <External href="https://fdc.nal.usda.gov">fdc.nal.usda.gov</External>
           </li>
           <li>
-            <strong>FatSecret</strong> answers food searches too, the same way; foods from it say "Powered by fatsecret".{' '}
-            <External href="https://www.fatsecret.com">fatsecret.com</External>
+            <strong>Open Food Facts</strong> answers food searches and barcodes.{' '}
+            <External href="https://world.openfoodfacts.org/privacy">Open Food Facts' privacy policy</External>
+          </li>
+          <li>
+            <strong>Apple</strong> provides iCloud Backup and Apple Health, under your own Apple account.{' '}
+            <External href="https://www.apple.com/legal/privacy/">Apple's privacy policy</External>
           </li>
         </ul>
       </Section>
 
-      <Section title="How long we keep it">
-        <p>What you log and your account: until you delete them (see below). Scan counts: a day each. Messages: as long as needed to answer them.</p>
+      <Section title="If you used Forge before December 2026">
+        <p>
+          Forge used to keep what you logged on our server, under your Sign in with Apple account. The first time you open
+          this version, it copies that data to your phone, once. We'll delete the server and its copy when we shut it down;
+          email <Email /> to have yours deleted sooner.
+        </p>
       </Section>
 
-      <Section title="Your choices and rights">
+      <Section title="How long it's kept, and your choices">
         <ul className="list-disc space-y-2 pl-5">
           <li>
-            <strong>Delete your account now:</strong> Settings → Delete Account removes your account and everything you've
-            logged from our server right away, revokes Forge's Sign in with Apple access, and clears what Forge stored on
-            this device. Deleting the app doesn't delete your account: sign in again and your data is still there.
+            <strong>On your phone:</strong> until you delete it. Settings → Erase All Data removes everything Forge keeps on
+            this phone, and deleting the app does too. A backup you saved stays wherever you saved it until you delete it.
           </li>
           <li>
             <strong>Access, correction, and deletion:</strong> depending on where you live (for example California, other US
-            states, the European Economic Area, or the UK), you may have the right to know what personal information we
-            have about you, get a copy, correct it, delete it, or object to or restrict how we use it. Email <Email />.
-            We'll answer within 30 days (45 where the law allows more time). Because we don't know your name or email, we
-            may ask you to use Delete Account, which works instantly. We won't treat you differently
-            for using these rights.
+            states, the European Economic Area, or the UK), you may have rights over your personal information. Since what
+            you log is only on your phone, you can see, correct, export (Settings → Export My Data), and delete it yourself
+            at any time. For messages you've sent us, email <Email />; we'll answer within 30 days. We won't treat you
+            differently for using these rights.
           </li>
           <li>
-            If you're in the EEA or UK, you can also complain to your local data protection authority. We use your data to
-            provide the features you use, with your consent (photo scans), and for our legitimate interest in keeping
-            Forge secure.
+            If you're in the EEA or UK, you can also complain to your local data protection authority. Forge sends data to
+            the services above only to provide the features you use, with your consent (photo scans).
           </li>
         </ul>
       </Section>
 
       <Section title="Security">
         <p>
-          All connections use encryption (HTTPS), and our keys and passwords are stored as encrypted secrets, never in our
-          code. Only someone signed in to your Apple account can see what you've logged.
+          What you log is protected by your iPhone's own security: its passcode, Face ID or Touch ID, and the encryption iOS
+          applies to app data. Everything Forge sends uses encryption (HTTPS). Keep your backup files somewhere only you
+          can open, since anyone with one can read what's in it.
         </p>
-      </Section>
-
-      <Section title="Where your data is stored">
-        <p>In the United States. If you use Forge from elsewhere, your data is transferred to and stored in the US.</p>
       </Section>
 
       <Section title="Children">
@@ -251,20 +231,21 @@ export function TermsPage() {
         <p>You agree not to:</p>
         <ul className="list-disc space-y-1 pl-5">
           <li>break any law while using Forge;</li>
-          <li>disrupt, overload, or try to gain unauthorized access to Forge or its servers;</li>
-          <li>scrape Forge or its API, or use automated tools to access them beyond normal personal use;</li>
+          <li>disrupt, overload, or try to gain unauthorized access to Forge or the services it uses;</li>
           <li>copy, resell, or redistribute Forge as your own service.</li>
         </ul>
         <p>
-          What you log is yours. You're responsible for what you enter, for keeping your Apple account secure, and you can
-          delete it all at any time in Settings.
+          What you log is yours, and it's kept only on your phone. You're responsible for what you enter and for keeping
+          your phone and your backups secure, and you can delete it all at any time in Settings. We have no copy, so we
+          can't recover it: if you lose your phone or delete Forge without a backup (Settings → Back Up All Data, or your
+          iPhone's iCloud Backup), what you logged is gone.
         </p>
       </Section>
 
       <Section title="Other services">
         <p>
           Forge uses services from other companies: Anthropic reads photos you scan, meals you describe, and AI searches, and the USDA's
-          FoodData Central and FatSecret answer food searches. If you got the app from Apple's App Store, Apple's{' '}
+          FoodData Central and Open Food Facts answer food searches. If you got the app from Apple's App Store, Apple's{' '}
           <External href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/">Licensed Application End User License Agreement</External>{' '}
           also applies. We're not responsible for other companies' services or websites we link to. The AI features use your
           own Anthropic API key: Anthropic bills your Anthropic account for that use, under its own terms.
@@ -326,12 +307,13 @@ export function TermsPage() {
 }
 
 const QUESTIONS: [string, ReactNode][] = [
-  ['How do I get my data on a new phone?', 'Sign in with the same Apple account and everything is there. The same goes if you delete Forge and install it again.'],
+  ['How do I back up my data?', "Settings → Back Up All Data saves everything you've logged as one file: choose Save to Files and put it in iCloud Drive, or anywhere you like. Your iPhone's own iCloud Backup includes Forge too."],
+  ['How do I get my data on a new phone?', 'Restore the new phone from your iPhone backup, or install Forge and use Settings → Restore from Backup with a file you saved. Restoring replaces everything Forge has on that phone.'],
   ['How are my calorie goals worked out?', 'From your details in Settings → Goals, with the Mifflin-St Jeor formula most dietitians use, adjusted for your activity and goal. You can change any number by hand. On workout days, Forge adds an estimate of what you burned.'],
   ['How do I turn on the AI features?', 'Scan a Label, Snap a Meal, Say a Meal, and Search with AI use your own Claude API key. Create one at console.anthropic.com (Settings → API Keys), then paste it in Forge under Settings → Claude API key. Anthropic bills your account for what you use, so set a monthly spend limit there.'],
   ['A photo scan got it wrong.', 'Scans are read by AI and are estimates. Check the numbers before you log, and edit them if they look off. A clear, flat, well-lit photo of the label works best.'],
   ['Why does Time Out not lock my apps yet?', "Locking apps uses Apple's Screen Time, which only an iPhone app can use. It's coming to the Forge iPhone app; the goals and their status work today."],
-  ['How do I delete my data?', 'Settings → Delete Account removes your account and everything you logged from our server right away, and clears what Forge stored on your device. Or email us.'],
+  ['How do I delete my data?', "Settings → Erase All Data removes everything Forge keeps on this phone. Deleting the app deletes it too, so save a backup first if you want to keep it."],
 ]
 
 export function SupportPage() {
