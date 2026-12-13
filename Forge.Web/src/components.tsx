@@ -1,6 +1,7 @@
 import { Component, useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { ApiError, type Workout } from './api'
+import { foodIcon } from './foodIcon'
 import { Icon, type IconName } from './icons'
 import { haptic } from './notify'
 import { formatKcal } from './nutrition'
@@ -535,6 +536,9 @@ export function NotFound({
 export function FoodRow({ name, verified, ai, detail, calories, onClick }: { name: string; verified?: boolean; ai?: boolean; detail: ReactNode; calories: number; onClick: () => void }) {
   return (
     <button onClick={onClick} className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left active:bg-fill">
+      <span aria-hidden className="grid size-8 shrink-0 place-items-center text-2xl">
+        {foodIcon(name)}
+      </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1">
           <span className="truncate">{name}</span>
