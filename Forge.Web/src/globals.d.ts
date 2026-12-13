@@ -2,6 +2,6 @@
 declare const __APP_VERSION__: string
 
 interface ImportMetaEnv {
-  // Base URL of the Forge API for builds that aren't served next to it (the website on Azure). Defaults to /api.
+  // Base URL of the old Forge server, for the one-time move of your data onto the phone (moveToPhone.ts).
   readonly VITE_API_URL?: string
 }

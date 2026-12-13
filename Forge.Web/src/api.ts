@@ -215,8 +215,7 @@ export class ApiError extends Error {
   }
 }
 
-// The website is served next to the API at /api in development (Vite's proxy). The Azure build points at the hosted
-// API instead: VITE_API_URL=https://api.example.com npm run build
+// The old Forge server. The TestFlight build sets its address: VITE_API_URL=https://api.example.com npm run build
 const API_URL = import.meta.env.VITE_API_URL ?? '/api'
 
 /** Give up on a request after this long, so a stalled connection (weak gym signal) shows an error, not a spinner forever. */

@@ -46,7 +46,8 @@ jobs:
           cache: npm
           cache-dependency-path: Forge.Web/package-lock.json
 
-      # The web app, pointed at the production API. Forge has no analytics anywhere.
+      # The web app. API_URL is the old Forge server, used only by the one-time move of your data onto the
+      # phone (src/moveToPhone.ts). Forge has no analytics anywhere.
       - name: Build the web app into the iOS project
         if: inputs.build == ''
         working-directory: Forge.Web

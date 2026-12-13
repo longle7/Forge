@@ -1,8 +1,9 @@
 /// <reference types="node" />
-// Node's types, for reading the API's C# source below; the app itself never sees them.
+// Node's types, for reading the lift animations below; the app itself never sees them.
 import { readdirSync, readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { MUSCLE_GROUPS } from './api'
+import { builtInExercises } from './builtInExercises'
 import {
   equipmentOf,
   filterChips,
@@ -21,18 +22,10 @@ import {
 } from './lifts'
 import { POSES } from './poses'
 
-// Every built-in's name, from the API: BuiltInExercises.cs, and the migrations that INSERT more as SQL rows like
-// (NULL, N'Running', N'Cardio') or (N'Farmer''s Carry (Dumbbell)', N'Core').
-const api = new URL('../../Forge.Api/', import.meta.url)
-const source = (path: string) => readFileSync(new URL(path, api), 'utf8')
-const migrations = readdirSync(new URL('Migrations/', api)).filter((file) => file.endsWith('.cs') && !file.endsWith('.Designer.cs'))
-const builtIns = [
-  ...[...source('Data/BuiltInExercises.cs').matchAll(/Name = "([^"]+)"/g)].map((match) => match[1]),
-  ...migrations.flatMap((file) => [...source(`Migrations/${file}`).matchAll(/\((?:NULL, )?N'((?:[^']|'')+)', N'\w+'\)/g)].map((match) => match[1].replaceAll("''", "'"))),
-]
+const builtIns = builtInExercises.map((exercise) => exercise.name)
 
 it('has a catalog entry for every built-in, and none for anything else', () => {
-  expect(builtIns).toHaveLength(179) // 35 seeded, 5 cardio, 33 from AddLiftLibrary, 106 from AddMoreLifts
+  expect(builtIns).toHaveLength(179)
   expect(Object.keys(LIFTS).sort()).toEqual([...builtIns].sort())
 })
 
