@@ -11,7 +11,7 @@ vi.stubGlobal('localStorage', {
 vi.stubGlobal('window', new EventTarget())
 
 const api = await import('./api')
-const { openStore } = await import('./store')
+const { openStore, update } = await import('./store')
 const { forgetServer, merge, movePending, moveToPhone } = await import('./moveToPhone')
 
 const food = (over: Partial<FoodEntryInput> = {}): FoodEntryInput => ({
@@ -65,6 +65,12 @@ describe('workouts on the phone', () => {
     const added = await api.addExercise('Zercher Squat', 'Legs')
     expect(added.id).toBe(10_000)
     await expect(api.addExercise('zercher squat', 'Legs')).rejects.toThrow("There's already an exercise called zercher squat.")
+  })
+
+  it('lists a lift you added once, in place of a built-in added later under the same name', async () => {
+    await update('exercises', () => [{ id: 1234, name: 'hip thrust (machine)', muscleGroup: 'Legs', isCustom: true }])
+    const named = (await api.getExercises()).filter((e) => e.name.toLowerCase() === 'hip thrust (machine)')
+    expect(named.map((e) => e.id)).toEqual([1234])
   })
 })
 

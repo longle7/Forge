@@ -4,7 +4,7 @@ import { Card, Notice, SearchInput, Sheet, tapArea, tintedButton } from './compo
 import { available, FULL_GYM, loadEquipment, sameEquipment } from './equipment'
 import { Icon } from './icons'
 import { LiftIcon } from './LiftFigure'
-import { EQUIPMENT_LABELS, filterChips, inFilter, muscleDetail, MUSCLE_LABELS, nameWithEquipment, REGIONS, tapChip, type Equipment, type MuscleFilter } from './lifts'
+import { EQUIPMENT_LABELS, filterChips, inFilter, muscleDetail, MUSCLE_LABELS, nameWithEquipment, REGIONS, searchMatches, tapChip, type Equipment, type MuscleFilter } from './lifts'
 import { haptic } from './notify'
 import { useAction } from './usePolling'
 
@@ -34,7 +34,7 @@ export function ExercisePicker({ title = 'Add Exercise', exercises, suggested, r
   const limited = !sameEquipment(myEquipment, FULL_GYM)
   const shown = (e: Exercise) => !limited || !onlyMyEquipment || available(e, myEquipment)
   const q = query.trim()
-  const matches = exercises.filter((e) => e.name.toLowerCase().includes(q.toLowerCase()) && inFilter(e, filter) && shown(e))
+  const matches = exercises.filter((e) => searchMatches(e, q) && inFilter(e, filter) && shown(e))
   // The lists on top, until you search or pick a muscle group.
   const listed = (ids: number[]) => (q || group ? [] : ids.map((id) => exercises.find((e) => e.id === id)).filter((e) => e !== undefined).filter(shown))
   const suggestedShown = listed(suggested?.ids ?? [])
