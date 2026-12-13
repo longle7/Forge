@@ -45,12 +45,14 @@ struct WorkoutLiveActivity: Widget {
                 }
             } compactLeading: {
                 // A timer takes all the width it's offered, which cut off and off-centered a workout past an hour
-                // ("1:02:33"). A fixed width just right for "0:00:00" keeps it whole, hugging the pill's outer edge.
+                // ("1:02:33"). A fixed width about right for "0:00:00" keeps it whole, hugging the pill's outer edge, and
+                // it shrinks a little rather than cut off at larger text sizes.
                 HStack(spacing: 4) {
                     Dumbbell().imageScale(.small)
                     ElapsedTime(startedAt: context.attributes.startedAt)
                         .multilineTextAlignment(.leading)
-                        .frame(width: 50, alignment: .leading)
+                        .minimumScaleFactor(0.8)
+                        .frame(width: 46, alignment: .leading)
                 }
                 .font(.caption.weight(.semibold))
             } compactTrailing: {
@@ -63,13 +65,15 @@ struct WorkoutLiveActivity: Widget {
                 }
                 .font(.caption.weight(.semibold))
                 .multilineTextAlignment(.trailing)
-                .frame(width: 50, alignment: .trailing)
+                .minimumScaleFactor(0.8)
+                .frame(width: 46, alignment: .trailing)
             } minimal: {
                 if let rest = context.rest {
                     RestCountdown(endsAt: rest.upperBound)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(coral)
                         .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.8)
                         .frame(width: 36)
                 } else {
                     Dumbbell()
