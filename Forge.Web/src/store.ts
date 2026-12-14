@@ -1,7 +1,8 @@
 import { Capacitor } from '@capacitor/core'
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
-import type { ActiveEnergy, Exercise, FoodEntry, Habit, PlanDay, Profile, Routine, SavedMeal, TestedMax, WeighIn, Workout } from './api'
+import type { ActiveEnergy, Exercise, FoodEntry, Habit, PlanDay, Profile, Routine, SavedMeal, TestedMax, TimeOutPlan, WeighIn, Workout } from './api'
 import { read } from './cache'
+import { plansFromProfile } from './timeout'
 
 // Everything you log lives here, on this phone, and nowhere else: no account, no server, nothing to wait on.
 // Each collection is held in memory (read once, at launch) and saved to its own JSON file in the app's Data folder,
@@ -20,11 +21,12 @@ export interface Data {
   foodLog: FoodEntry[] // in the order logged
   savedMeals: SavedMeal[]
   routines: Routine[]
+  timeoutPlans: TimeOutPlan[]
 }
 
 export type Collection = keyof Data
 
-const EMPTY: Data = { exercises: [], workouts: [], profile: null, plan: [], habits: [], weighIns: [], activity: [], maxes: [], foodLog: [], savedMeals: [], routines: [] }
+const EMPTY: Data = { exercises: [], workouts: [], profile: null, plan: [], habits: [], weighIns: [], activity: [], maxes: [], foodLog: [], savedMeals: [], routines: [], timeoutPlans: [] }
 export const COLLECTIONS = Object.keys(EMPTY) as Collection[]
 
 let data: Data = { ...EMPTY }
@@ -49,11 +51,12 @@ async function readFile(path: string): Promise<string | undefined> {
 }
 
 // A save writes a draft file and then moves it over the old one, so a crash mid-write never leaves half a file. A draft
-// still there means the app died in between: newest if it's whole, else the file before it.
+// still there means the app died in between: newest if it's whole, else the file before it. Undefined if nothing's
+// saved yet.
 async function load(name: Collection): Promise<unknown> {
   const copies = native ? [await readFile(draftFile(name)), await readFile(file(name))] : [read(browserKey(name))]
   const saved = copies.filter((text): text is string => typeof text === 'string')
-  if (!saved.length) return EMPTY[name]
+  if (!saved.length) return undefined
   for (const text of saved) {
     try {
       return JSON.parse(text)
@@ -68,7 +71,9 @@ async function load(name: Collection): Promise<unknown> {
 /** Reads every collection into memory. main.tsx waits for it before showing anything. */
 export async function openStore(): Promise<void> {
   const loaded = await Promise.all(COLLECTIONS.map(load))
-  data = Object.fromEntries(COLLECTIONS.map((name, i) => [name, loaded[i]])) as unknown as Data
+  data = Object.fromEntries(COLLECTIONS.map((name, i) => [name, loaded[i] ?? EMPTY[name]])) as unknown as Data
+  // Never saved: the first launch with Time Out plans. Not saved here either, so it's made the same way until you change it.
+  if (loaded[COLLECTIONS.indexOf('timeoutPlans')] === undefined) data.timeoutPlans = plansFromProfile(data.profile)
 }
 
 export const get = <K extends Collection>(name: K): Data[K] => data[name]

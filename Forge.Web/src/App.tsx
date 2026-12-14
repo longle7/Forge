@@ -25,6 +25,7 @@ import TimeOutPage from './pages/TimeOutPage'
 import WorkoutDetailPage from './pages/WorkoutDetailPage'
 import WorkoutsPage from './pages/WorkoutsPage'
 import { PrivacyPage, SupportPage, TermsPage } from './pages/LegalPages'
+import { watchLocks } from './screenTime'
 import Welcome from './Welcome'
 
 const TABS: { to: string; label: string; icon: IconName }[] = [
@@ -46,6 +47,9 @@ export default function App() {
     document.addEventListener('visibilitychange', sync)
     return () => document.removeEventListener('visibilitychange', sync)
   }, [])
+
+  // Time Out: block or unblock each plan's apps as you log.
+  useEffect(() => watchLocks(), [])
 
   // A Live Activity left up when no workout is going (the app closed before it could end it) comes down at launch.
   useEffect(() => {

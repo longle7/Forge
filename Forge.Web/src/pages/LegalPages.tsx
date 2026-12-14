@@ -68,7 +68,7 @@ export function PrivacyPage() {
         <ul className="list-disc space-y-2 pl-5">
           <li>
             <strong>What you log.</strong> Your workouts, maxes, routines, and weekly plan, the food you log and the meals
-            you save, your weigh-ins, your habits and check-offs, your Time Out goals, and your goals with what they're
+            you save, your weigh-ins, your habits and check-offs, your Time Out plans, and your goals with what they're
             worked out from (sex, birth year, height, weight, activity level, and your goal and goal weight). Forge stores
             them only on your iPhone, which includes them in its iCloud backup if you have iCloud Backup turned on. We never
             receive them.
@@ -81,6 +81,13 @@ export function PrivacyPage() {
             phone, is never used for advertising or marketing, never sold, and never shared with anyone. Forge only reads
             from Health; it never writes to it. To stop it, use Settings → Apple Health → Stop Syncing on This iPhone in
             Forge, or the Health app (Sharing → Apps → Forge).
+          </li>
+          <li>
+            <strong>Screen Time, if you use Time Out.</strong> In the iPhone app, Time Out blocks the apps you choose with
+            Apple's Screen Time. Apple's picker gives Forge only codes for them, which Forge can't read: it never learns which
+            apps you chose or how you use them. All it learns is whether a plan's daily limit was reached, and that's kept on
+            your phone. To stop it, delete your plans in
+            Forge, or turn off Forge's access in Settings → Screen Time.
           </li>
           <li>
             <strong>Your Claude API key.</strong> The AI features use your own Anthropic API key, which you add in
@@ -312,7 +319,7 @@ const QUESTIONS: [string, ReactNode][] = [
   ['How are my calorie goals worked out?', 'From your details in Settings → Goals, with the Mifflin-St Jeor formula most dietitians use, adjusted for your activity and goal. You can change any number by hand. On workout days, Forge adds an estimate of what you burned.'],
   ['How do I turn on the AI features?', 'Scan a Label, Snap a Meal, Say a Meal, and Search with AI use your own Claude API key. Create one at console.anthropic.com (Settings → API Keys), then paste it in Forge under Settings → Claude API key. Anthropic bills your account for what you use, so set a monthly spend limit there.'],
   ['A photo scan got it wrong.', 'Scans are read by AI and are estimates. Check the numbers before you log, and edit them if they look off. A clear, flat, well-lit photo of the label works best.'],
-  ['Why does Time Out not lock my apps yet?', "Locking apps uses Apple's Screen Time, which only an iPhone app can use. It's coming to the Forge iPhone app; the goals and their status work today."],
+  ['How does Time Out block apps?', "In the iPhone app, each Time Out plan blocks the apps you choose with Apple's Screen Time until that day's goals are done, or once its daily limit is used. Forge asks for Screen Time access the first time you choose apps. Goals start over at midnight, so the apps lock again then. On the website the goals work, but blocking needs the iPhone app."],
   ['How do I delete my data?', "Settings → Erase All Data removes everything Forge keeps on this phone. Deleting the app deletes it too, so save a backup first if you want to keep it."],
 ]
 

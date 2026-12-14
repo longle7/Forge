@@ -86,6 +86,21 @@ export interface Profile {
   restDayCalorieAdjust?: number // 0 or less: calories off the goal on rest days in the weekly plan, from carbs
 }
 
+/** What has to be done each day before a Time Out plan's apps unlock. */
+export type UnlockRules = Pick<Profile, 'unlockAfterWorkout' | 'unlockAfterMeals' | 'unlockAfterWeighIn' | 'unlockAfterHabits'>
+
+/**
+ * A Time Out plan: apps blocked until today's goals are met, or once they've been used for the daily limit. Which apps
+ * is kept by the iPhone (Apple's picker hands Forge only tokens it can't read or back up), so here it's just a count.
+ */
+export interface TimeOutPlan {
+  id: string // made up by the app
+  name: string
+  goals: UnlockRules
+  dailyLimitMinutes?: number | null // null or missing = no limit
+  appCount: number // apps, categories, and websites chosen
+}
+
 /** A daily habit and its check-offs. */
 export interface Habit {
   id: string // made up by the app
@@ -344,6 +359,19 @@ export const checkHabit = (id: string, date: string, count: number) =>
       return { ...h, checks: (count > 0 ? [...others, { date, count }] : others).sort((a, b) => a.date.localeCompare(b.date)) }
     }),
   )
+
+/** Screen Time watches at most about 20 schedules for an app, and each plan uses one. */
+export const MAX_TIMEOUT_PLANS = 10
+/** In the order they were made. */
+export const getTimeOutPlans = async () => get('timeoutPlans')
+export async function saveTimeOutPlan(plan: TimeOutPlan): Promise<TimeOutPlan> {
+  const plans = get('timeoutPlans')
+  if (plans.length >= MAX_TIMEOUT_PLANS && !plans.some((p) => p.id === plan.id)) throw new Error(`You can have up to ${MAX_TIMEOUT_PLANS} plans.`)
+  const saved = { ...plan, name: plan.name.trim() || 'Time Out' }
+  await update('timeoutPlans', (list) => upsert(list, (p) => p.id === plan.id, saved))
+  return saved
+}
+export const deleteTimeOutPlan = (id: string) => update('timeoutPlans', (list) => list.filter((p) => p.id !== id))
 
 /** Oldest first, ready to chart. */
 export const getWeighIns = async () => [...get('weighIns')].sort((a, b) => a.date.localeCompare(b.date))

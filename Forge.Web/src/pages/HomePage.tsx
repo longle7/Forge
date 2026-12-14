@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { weeklyStreak } from '../achievements'
-import { activityPath, foodLogPath, getActivity, getExercises, getFoodLog, getHabits, getPlan, getProfile, getWeighIns, getWorkouts } from '../api'
+import { activityPath, foodLogPath, getActivity, getExercises, getFoodLog, getHabits, getPlan, getProfile, getTimeOutPlans, getWeighIns, getWorkouts } from '../api'
 import { Card, Page, primaryButton, Rings, Status } from '../components'
 import { dayLabel, localDate, workoutDay } from '../dates'
 import { RING } from '../colors'
@@ -26,6 +26,7 @@ export default function HomePage() {
   const food = usePolling(() => getFoodLog(today), foodLogPath(today))
   const weighIns = usePolling(getWeighIns, '/weigh-ins')
   const habits = usePolling(getHabits, '/habits')
+  const timeoutPlans = usePolling(getTimeOutPlans, '/timeout-plans')
   const exercises = usePolling(getExercises, '/exercises')
   const activity = usePolling(() => getActivity(today, today), activityPath(today, today))
   const [weighing, setWeighing] = useState(false)
@@ -61,7 +62,8 @@ export default function HomePage() {
   const moveDetail = planName ? `${planName}${done ? ' done' : ' to do'}` : restDay ? 'Rest day' : done ? 'Workout done' : 'No workout yet'
   // The plan sets each week's goal, so the streak waits for it.
   const streakWeeks = workouts.data && plan.data ? weeklyStreak(workouts.data, plan.data, today) : 0
-  const unlock = goals ? unlockGoals(goals, day) : []
+  // Every Time Out plan's goals together, each goal once (one not yet met wins): unlocked once they're all done.
+  const unlock = [...new Map((timeoutPlans.data ?? []).flatMap((p) => unlockGoals(p.goals, day)).sort((a, b) => Number(b.met) - Number(a.met)).map((g) => [g.id, g])).values()]
   const met = unlock.filter((g) => g.met).length
   const rings = [
     { label: 'Move', value: done || restDay ? 1 : 0, color: RING.move, detail: moveDetail, to: '/workouts', streak: streakWeeks >= 2 ? `${streakWeeks}-week streak` : undefined },

@@ -2,6 +2,7 @@ import { api, ApiError, type Exercise, type Profile } from './api'
 import { read, readJson, write } from './cache'
 import { localDate } from './dates'
 import { COLLECTIONS, get, set, type Collection, type Data } from './store'
+import { plansFromProfile } from './timeout'
 
 // Until December 2026 your data lived on the Forge server, under your Sign in with Apple account. The first launch of
 // the version that keeps everything on the phone brings it all over, once, with the sign-in this phone already has.
@@ -41,6 +42,7 @@ const keys: Record<Collection, (item: never) => string | number> = {
   foodLog: (f: { id: string }) => f.id,
   savedMeals: (m: { id: string }) => m.id,
   routines: (r: { id: string }) => r.id,
+  timeoutPlans: (p: { id: string }) => p.id,
 }
 
 /**
@@ -76,10 +78,11 @@ export async function moveToPhone(): Promise<void> {
 
   const today = new Date()
   const yearAgo = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate() + 1) // the server allows 400 days
+  const profile = await download<Profile>('/profile').catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e)))
   const server: Data = {
     exercises: (await download<Exercise[]>('/exercises')).filter((e) => e.isCustom),
     workouts: await download('/workouts'),
-    profile: await download<Profile>('/profile').catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e))),
+    profile,
     plan: await download('/plan'),
     habits: await download('/habits'),
     weighIns: await download('/weigh-ins'),
@@ -88,6 +91,7 @@ export async function moveToPhone(): Promise<void> {
     foodLog: await download('/food-log/all'),
     savedMeals: await download('/saved-meals'),
     routines: await download('/routines'),
+    timeoutPlans: plansFromProfile(profile), // the server had only the profile's unlock goals
   }
   await Promise.all(COLLECTIONS.map((name) => set(name, merge(name, server[name], get(name)))))
 

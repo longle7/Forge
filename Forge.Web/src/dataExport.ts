@@ -3,6 +3,7 @@ import { localDate, workoutDay } from './dates'
 import { healthRestored } from './health'
 import { shareFiles } from './shareCard'
 import { COLLECTIONS, get, set, type Data } from './store'
+import { plansFromProfile } from './timeout'
 import { isCardioSet } from './workouts'
 
 // Settings → Back Up All Data: everything you've logged (not settings or your Claude key), as one file that Restore from Backup reads back.
@@ -82,7 +83,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 // The fields pages rely on in each collection's records (ids, dates, lists they loop over, numbers they add up), so a
 // broken file is turned away here instead of crashing a page after it's restored. Optional fields aren't checked.
-type Kind = 'string' | 'number' | 'boolean' | 'array'
+type Kind = 'string' | 'number' | 'boolean' | 'array' | 'record'
 const FIELDS: Record<keyof Data, Record<string, Kind>> = {
   exercises: { id: 'number', name: 'string', muscleGroup: 'string' },
   workouts: { id: 'string', name: 'string', startedAt: 'string', finishedAt: 'string', sets: 'array' },
@@ -95,10 +96,12 @@ const FIELDS: Record<keyof Data, Record<string, Kind>> = {
   foodLog: { id: 'string', date: 'string', meal: 'string', name: 'string', calories: 'number', servings: 'number' },
   savedMeals: { id: 'string', name: 'string', items: 'array' },
   routines: { id: 'string', name: 'string', sets: 'array' },
+  timeoutPlans: { id: 'string', name: 'string', goals: 'record', appCount: 'number' },
 }
 
 const hasFields = (record: unknown, fields: Record<string, Kind>) =>
-  isRecord(record) && Object.entries(fields).every(([field, kind]) => (kind === 'array' ? Array.isArray(record[field]) : typeof record[field] === kind))
+  isRecord(record) &&
+  Object.entries(fields).every(([field, kind]) => (kind === 'array' ? Array.isArray(record[field]) : kind === 'record' ? isRecord(record[field]) : typeof record[field] === kind))
 
 /**
  * A backup file's contents, checked before anything is replaced: the right format, and each collection a list of
@@ -121,8 +124,10 @@ export function readBackup(text: string): Backup {
     const fits = (record: unknown) => hasFields(record, FIELDS[name])
     return name === 'profile' ? value === null || fits(value) : Array.isArray(value) && value.every(fits)
   }
-  if (!COLLECTIONS.every(collectionFits)) throw damaged
-  return { forgeBackup, date, data }
+  // A backup from before Time Out plans has none: its first plan is made from its profile, as at the first launch.
+  const beforePlans = (name: keyof Data) => name === 'timeoutPlans' && data[name] === undefined
+  if (!COLLECTIONS.every((name) => beforePlans(name) || collectionFits(name))) throw damaged
+  return { forgeBackup, date, data: { ...data, timeoutPlans: data.timeoutPlans ?? plansFromProfile(data.profile) } }
 }
 
 /** Replaces everything on this phone with the backup's. */

@@ -13,6 +13,8 @@ name: TestFlight
 #   ASC_ISSUER_ID     the Issuer ID shown above the keys list
 #   ASC_PRIVATE_KEY   the contents of AuthKey_<ID>.p8
 # Signing is automatic: Xcode uses the key to fetch certificates and profiles from Apple, so none are stored here.
+# That covers the app extensions too (LiveActivity, TimeOutMonitor) and their capabilities. TimeOutMonitor and the
+# app use Family Controls, which signs for TestFlight only once Apple has approved it (docs/family-controls-request.md).
 
 on:
   workflow_dispatch:

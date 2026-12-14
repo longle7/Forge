@@ -1,139 +1,87 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
-import { foodLogPath, getFoodLog, getHabits, getPlan, getProfile, getWeighIns, getWorkouts, isNative, saveProfile, type Profile } from '../api'
-import { Card, Group, Notice, Page, primaryButton, Status, Stepper, Switch } from '../components'
+import { foodLogPath, getFoodLog, getHabits, getPlan, getTimeOutPlans, getWeighIns, getWorkouts, MAX_TIMEOUT_PLANS, type TimeOutPlan } from '../api'
+import { Card, Page, plainButton, SectionTitle, Status, tintedButton } from '../components'
 import { localDate } from '../dates'
 import { HabitsCard } from '../HabitsCard'
 import { Icon } from '../icons'
-import { isUnlocked, todaySoFar, unlockGoals } from '../timeout'
+import { BLOCKING_LATER, blockingSupported } from '../screenTime'
+import { isUnlocked, planSummary, todaySoFar, unlockGoals, type TodaySoFar } from '../timeout'
+import { TimeOutPlanSheet } from '../TimeOutPlanSheet'
 import { failure, useNow, usePolling } from '../usePolling'
 
 /**
- * The Time Out tab: today's habits to check off, the goals that unlock your chosen apps each day, and where today
- * stands. Blocking itself needs Apple's Screen Time, which only an iPhone app can use; the goals and status work now.
+ * The Time Out tab: today's habits to check off, then your plans: each blocks the apps you chose until that day's
+ * goals are done, or once its daily limit is used. Blocking itself is Apple's Screen Time, in the iPhone app.
  */
 export default function TimeOutPage() {
   const today = localDate(useNow(60_000))
-  const profile = usePolling(getProfile, '/profile')
+  const plans = usePolling(getTimeOutPlans, '/timeout-plans')
   const workouts = usePolling(getWorkouts, '/workouts')
   const plan = usePolling(getPlan, '/plan')
   const food = usePolling(() => getFoodLog(today), foodLogPath(today))
   const weighIns = usePolling(getWeighIns, '/weigh-ins')
   const habits = usePolling(getHabits, '/habits')
-  // Changes show at once and save in the background; quick taps build on each other, not on the last saved copy.
-  const [edits, setEdits] = useState<Partial<Profile>>({})
-  const [message, setMessage] = useState<string>()
-
-  if (profile.data === null) {
-    return (
-      <Page title="Time Out">
-        {/* Habits don't need goals, so they're here before setup too. */}
-        <HabitsCard />
-        <Card>
-          <p className="font-semibold">Earn screen time with your goals.</p>
-          <Link to="/setup" className={`mt-3 ${primaryButton}`}>
-            Set Your Goals
-          </Link>
-        </Card>
-      </Page>
-    )
-  }
-  if (!profile.data) {
-    return (
-      <Page title="Time Out">
-        <Status loading={!profile.error} error={failure(profile)} rows={3} onRetry={profile.reload} />
-      </Page>
-    )
-  }
-
-  const rules = { ...profile.data, ...edits }
+  const [editing, setEditing] = useState<TimeOutPlan | 'new'>()
+  const full = (plans.data?.length ?? 0) >= MAX_TIMEOUT_PLANS
   const day = todaySoFar({ plan: plan.data, workouts: workouts.data, food: food.data, weighIns: weighIns.data, habits: habits.data }, today)
-  const goals = unlockGoals(rules, day)
-  const unlocked = isUnlocked(goals)
-
-  const change = async (update: Partial<Profile>) => {
-    setEdits((current) => ({ ...current, ...update }))
-    setMessage(undefined)
-    try {
-      await saveProfile({ ...rules, ...update })
-    } catch (e) {
-      setMessage(`Couldn't save that: ${(e as Error).message}`)
-      setEdits({})
-      profile.reload()
-    }
-  }
 
   return (
     <Page title="Time Out">
       {/* First, since checking off habits can be what unlocks your apps. */}
       <HabitsCard />
-      {/* With no unlock goals chosen, nothing is locked or unlocked: only the goals to choose. */}
-      {goals.length > 0 && (
+      <SectionTitle title="Plans" />
+      {!plans.data ? (
+        <Status loading={!plans.error} error={failure(plans)} rows={2} onRetry={plans.reload} />
+      ) : plans.data.length === 0 ? (
         <Card>
-          <div className="flex items-center gap-4">
-            <span className={`grid size-14 shrink-0 place-items-center rounded-full ${unlocked ? 'bg-green/15 text-green-ink' : 'bg-coral/12 text-coral-ink'}`}>
-              <Icon name={unlocked ? 'unlock' : 'lock'} className="size-7" />
-            </span>
-            <div>
-              <p className="text-[22px] font-bold">{unlocked ? 'Unlocked' : 'Locked'}</p>
-              <p className="text-[15px] text-muted">{unlocked ? 'Enjoy your scroll time.' : 'Your apps open once these are done.'}</p>
-            </div>
-          </div>
-          <ul className="mt-4 space-y-2">
-            {goals.map((goal) => (
-              <li key={goal.id} className="flex items-center gap-3">
-                <span className={`grid size-6 place-items-center rounded-full ${goal.met ? 'bg-green-strong text-white' : 'border-2 border-line'}`}>
-                  {goal.met && <Icon name="check" className="size-4 stroke-[3]" />}
-                </span>
-                <span className={goal.met ? 'text-muted line-through decoration-muted/50' : ''}>{goal.label}</span>
-                <span className="sr-only">{goal.met ? '(done)' : '(not yet)'}</span>
-              </li>
-            ))}
-          </ul>
+          <p className="font-semibold">Earn your screen time.</p>
+          <p className="mt-1 text-[15px] text-muted">Block the apps you choose until you've worked out, logged your meals, or done your habits.</p>
         </Card>
+      ) : (
+        plans.data.map((p) => <PlanCard key={p.id} plan={p} day={day} onEdit={() => setEditing(p)} />)
       )}
-
-      <Group title="Unlock goals">
-        <div className="flex min-h-11 items-center gap-3 px-4 py-2.5">
-          <span className="flex-1">Finish today's workout</span>
-          <Switch checked={rules.unlockAfterWorkout} onChange={(on) => change({ unlockAfterWorkout: on })} label="Finish today's workout" />
-        </div>
-        <div className="flex min-h-11 items-center gap-3 px-4 py-2.5">
-          <span className="flex-1">
-            Log meals
-            <span className="block text-[15px] text-muted">{rules.unlockAfterMeals ? `At least ${rules.unlockAfterMeals}` : 'Off'}</span>
-          </span>
-          <Stepper value={rules.unlockAfterMeals} onChange={(n) => change({ unlockAfterMeals: n })} min={0} max={4} label="meals to log" />
-        </div>
-        <div className="flex min-h-11 items-center gap-3 px-4 py-2.5">
-          <span className="flex-1">Weigh in</span>
-          <Switch checked={rules.unlockAfterWeighIn} onChange={(on) => change({ unlockAfterWeighIn: on })} label="Weigh in" />
-        </div>
-        <div className="flex min-h-11 items-center gap-3 px-4 py-2.5">
-          <span className="flex-1">
-            Finish today's habits
-            <span className="block text-[15px] text-muted">Every habit due today</span>
-          </span>
-          <Switch checked={rules.unlockAfterHabits ?? false} onChange={(on) => change({ unlockAfterHabits: on })} label="Finish today's habits" />
-        </div>
-      </Group>
-      {message && <Notice tone="error">{message}</Notice>}
-
-      {/* Points the website to the iPhone app; inside the app it would point at itself. */}
-      {!isNative && (
-        <Group
-          title="Apps to lock"
-          footer="Locking apps needs Apple's Screen Time, so it's in the iPhone app."
-        >
-          <div className="flex min-h-11 items-center gap-3 px-4 py-2.5 text-muted">
-            <span className="grid size-8 place-items-center rounded-lg bg-fill">
-              <Icon name="lock" className="size-5" />
-            </span>
-            <span className="flex-1">Choose apps</span>
-            <span className="text-[15px]">In the iPhone app</span>
-          </div>
-        </Group>
-      )}
+      <button onClick={() => setEditing('new')} disabled={full} className={`w-full ${tintedButton}`}>
+        <Icon name="plus" className="size-5" />
+        New Plan
+      </button>
+      {full && <p className="px-4 text-[13px] text-muted">You can have up to {MAX_TIMEOUT_PLANS} plans.</p>}
+      {!blockingSupported() && <p className="px-4 text-[13px] text-muted">{BLOCKING_LATER}</p>}
+      {editing && <TimeOutPlanSheet plan={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} />}
     </Page>
+  )
+}
+
+/** A plan: locked or unlocked, and today's goals, each checked off once it's done. */
+function PlanCard({ plan, day, onEdit }: { plan: TimeOutPlan; day: TodaySoFar; onEdit: () => void }) {
+  const goals = unlockGoals(plan.goals, day)
+  const unlocked = isUnlocked(goals)
+  return (
+    <Card>
+      <div className="flex items-center gap-3">
+        <span className={`grid size-12 shrink-0 place-items-center rounded-full ${unlocked ? 'bg-green/15 text-green-ink' : 'bg-coral/12 text-coral-ink'}`}>
+          <Icon name={unlocked ? 'unlock' : 'lock'} className="size-6" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[20px] font-bold">{plan.name}</p>
+          <p className="text-[15px] text-muted">{planSummary(plan, goals)}</p>
+        </div>
+        <button onClick={onEdit} aria-label={`Edit ${plan.name}`} className={plainButton}>
+          Edit
+        </button>
+      </div>
+      {goals.length > 0 && (
+        <ul className="mt-4 space-y-2">
+          {goals.map((goal) => (
+            <li key={goal.id} className="flex items-center gap-3">
+              <span className={`grid size-6 place-items-center rounded-full ${goal.met ? 'bg-green-strong text-white' : 'border-2 border-line'}`}>
+                {goal.met && <Icon name="check" className="size-4 stroke-[3]" />}
+              </span>
+              <span className={goal.met ? 'text-muted line-through decoration-muted/50' : ''}>{goal.label}</span>
+              <span className="sr-only">{goal.met ? '(done)' : '(not yet)'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   )
 }

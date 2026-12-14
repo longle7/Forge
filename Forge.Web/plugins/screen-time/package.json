@@ -1,0 +1,11 @@
+{
+  "name": "forge-screen-time",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Blocks the apps each Time Out plan chooses with Apple's Screen Time (Family Controls) until the day's goals are met, or once a daily limit is used, for Forge's iPhone app.",
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  }
+}
