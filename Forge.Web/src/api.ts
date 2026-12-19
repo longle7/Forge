@@ -274,7 +274,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 // Your data: read from and saved to this phone (store.ts). These are async like the server calls they replaced, so
 // pages load them the same way (usePolling), but they answer at once and never need a connection.
 
-const byName = <T extends { name: string }>(list: T[]) => [...list].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+// One collator for every sort, not one per comparison (localeCompare with options builds a new one each call).
+const names = new Intl.Collator(undefined, { sensitivity: 'base' })
+const byName = <T extends { name: string }>(list: T[]) => [...list].sort((a, b) => names.compare(a.name, b.name))
 
 /** `list` with the item `same` picks replaced by `item` (in its place), or `item` added last. */
 const upsert = <T,>(list: T[], same: (x: T) => boolean, item: T) => (list.some(same) ? list.map((x) => (same(x) ? item : x)) : [...list, item])

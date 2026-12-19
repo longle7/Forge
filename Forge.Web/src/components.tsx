@@ -5,6 +5,7 @@ import { foodIcon } from './foodIcon'
 import { Icon, type IconName } from './icons'
 import { haptic } from './notify'
 import { formatKcal } from './nutrition'
+import type { DayStatus } from './progress'
 import { useTitle } from './usePolling'
 import { formatDay, formatDuration, workoutLength, workoutTotals } from './workouts'
 
@@ -558,4 +559,40 @@ export function FoodRow({ name, verified, ai, detail, calories, onClick }: { nam
       <span className="shrink-0 text-muted tabular-nums">{formatKcal(calories)} kcal</span>
     </button>
   )
+}
+
+export function CardTitle({ icon, title, detail }: { icon: Parameters<typeof Icon>[0]['name']; title: string; detail?: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <Icon name={icon} className="size-5 text-coral-ink" />
+      <h2 className="font-semibold">{title}</h2>
+      {detail && <span className="ml-auto text-[13px] text-muted">{detail}</span>}
+    </div>
+  )
+}
+
+/** A stat: label, then the value (proportional figures, as a standalone number should be). */
+export function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
+  return (
+    <div>
+      <p className="text-[13px] text-muted">{label}</p>
+      <p className="text-[24px] leading-tight font-bold">{value}</p>
+      {detail && <p className="text-[13px] text-muted">{detail}</p>}
+    </div>
+  )
+}
+
+/** One day of the training calendar. Never color alone: done has a check, missed is an open ring, rest a dash. */
+export function DayDot({ status }: { status: DayStatus }) {
+  const base = 'grid size-7 place-items-center rounded-full'
+  if (status === 'done' || status === 'extra')
+    return (
+      <span className={`${base} ${status === 'done' ? 'bg-green-strong text-white' : 'bg-green/20 text-green-ink'}`}>
+        <Icon name="check" className="size-4 stroke-[3]" />
+      </span>
+    )
+  if (status === 'missed') return <span className={`${base} border-2 border-muted/40`} />
+  if (status === 'planned') return <span className={`${base} border-2 border-coral/50`} />
+  // Rest days get a dash; days with no workout and nothing planned (before the plan, or without one), a faint dot.
+  return <span className={`${base} text-muted/50`}>{status === 'rest' ? '–' : '·'}</span>
 }

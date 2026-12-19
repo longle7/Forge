@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { getWorkouts, type Workout } from '../api'
 import { Group, Page, Segmented, Status, tintedButton, WorkoutRow } from '../components'
@@ -35,7 +36,8 @@ export default function HistoryPage() {
       else p.set('show', next)
       return p
     }, { replace: true })
-  const records = personalRecords(workouts.data ?? []) // PRs against every workout, not just the ones shown
+  // PRs against every workout, not just the ones shown; not worked out again when the filter changes.
+  const records = useMemo(() => personalRecords(workouts.data ?? []), [workouts.data])
   const shown = filterWorkouts(workouts.data ?? [], show, day)
   // Newest first, so each month's workouts come one after another and the months stay in order.
   const months = new Map<string, Workout[]>()

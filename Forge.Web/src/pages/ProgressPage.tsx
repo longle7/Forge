@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { foodDaysPath, getExercises, getFoodDays, getHabits, getPlan, getProfile, getWeighIns, getWorkouts, type DayTotals, type Exercise, type Habit, type PlanDay, type Profile, type WeighIn, type Workout } from '../api'
 import { achievementStats, BADGES, badgesNewestFirst, nextUp, progressShare, progressText } from '../achievements'
@@ -6,7 +6,7 @@ import { BodyMap } from '../BodyMap'
 import { completion, habitStreak } from '../habits'
 import { BarChart, ChartTable, LineChart, Sparkline } from '../charts'
 import { RING } from '../colors'
-import { BadgeIcon, BarRow, Card, Page, plainButton, Segmented, Status } from '../components'
+import { BadgeIcon, BarRow, Card, CardTitle, DayDot, Page, plainButton, Segmented, Stat, Status } from '../components'
 import { addDays, dayLabel, localDate, monthStart, parseDate, workoutDay } from '../dates'
 import { Icon } from '../icons'
 import { calorieAdherence, formatKcal, goalEta, plannedTrend, weightTrend } from '../nutrition'
@@ -40,7 +40,7 @@ export default function ProgressPage() {
   const exercises = usePolling(getExercises, '/exercises')
   const food = usePolling(() => getFoodDays(from, today), foodDaysPath(from, today))
   const habits = usePolling(getHabits, '/habits')
-  const names = new Map(exercises.data?.map((e) => [e.id, e.name]))
+  const names = useMemo(() => new Map(exercises.data?.map((e) => [e.id, e.name])), [exercises.data])
 
   return (
     <Page title="Progress">
@@ -61,6 +61,8 @@ export default function ProgressPage() {
       {/* Today's reading, beside the sleep and steps it sums up. */}
       <RecoveryCard />
       <SleepAndStepsCard from={from} today={today} period={period} bucket={range.bucket} />
+      {/* The cards that go through every workout are memo, so a render that changes nothing they show (a weigh-in, a
+          new range for badges) skips them. */}
       <PlanCard plan={plan.data ?? []} workouts={workouts.data ?? []} from={from} today={today} period={period} />
       <TrainingCalendar plan={plan.data ?? []} workouts={workouts.data ?? []} today={today} />
       <HabitsCard habits={(habits.data ?? []).filter((h) => !h.archived)} from={from} today={today} period={period} />
@@ -71,27 +73,6 @@ export default function ProgressPage() {
       {/* The plan sets the weekly streak goal, so badges wait for it. */}
       {plan.data && <AchievementsCard workouts={workouts.data ?? []} plan={plan.data} />}
     </Page>
-  )
-}
-
-export function CardTitle({ icon, title, detail }: { icon: Parameters<typeof Icon>[0]['name']; title: string; detail?: string }) {
-  return (
-    <div className="flex items-center gap-2">
-      <Icon name={icon} className="size-5 text-coral-ink" />
-      <h2 className="font-semibold">{title}</h2>
-      {detail && <span className="ml-auto text-[13px] text-muted">{detail}</span>}
-    </div>
-  )
-}
-
-/** A stat: label, then the value (proportional figures, as a standalone number should be). */
-export function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
-  return (
-    <div>
-      <p className="text-[13px] text-muted">{label}</p>
-      <p className="text-[24px] leading-tight font-bold">{value}</p>
-      {detail && <p className="text-[13px] text-muted">{detail}</p>}
-    </div>
   )
 }
 
@@ -154,22 +135,7 @@ function WeightCard({ weighIns: all, from, profile, today, period, onSaved }: { 
   )
 }
 
-/** One day of the training calendar. Never color alone: done has a check, missed is an open ring, rest a dash. */
-export function DayDot({ status }: { status: DayStatus }) {
-  const base = 'grid size-7 place-items-center rounded-full'
-  if (status === 'done' || status === 'extra')
-    return (
-      <span className={`${base} ${status === 'done' ? 'bg-green-strong text-white' : 'bg-green/20 text-green-ink'}`}>
-        <Icon name="check" className="size-4 stroke-[3]" />
-      </span>
-    )
-  if (status === 'missed') return <span className={`${base} border-2 border-muted/40`} />
-  if (status === 'planned') return <span className={`${base} border-2 border-coral/50`} />
-  // Rest days get a dash; days with no workout and nothing planned (before the plan, or without one), a faint dot.
-  return <span className={`${base} text-muted/50`}>{status === 'rest' ? '–' : '·'}</span>
-}
-
-function PlanCard({ plan, workouts, from, today, period }: { plan: PlanDay[]; workouts: Workout[]; from: string; today: string; period: string }) {
+const PlanCard = memo(function PlanCard({ plan, workouts, from, today, period }: { plan: PlanDay[]; workouts: Workout[]; from: string; today: string; period: string }) {
   if (plan.length === 0) return null
   const days = plannedDays(plan, workouts, from, today)
   const share = adherence(days)
@@ -186,13 +152,13 @@ function PlanCard({ plan, workouts, from, today, period }: { plan: PlanDay[]; wo
       </div>
     </Card>
   )
-}
+})
 
 /**
  * A month of training days, Monday first, with or without a plan; with one, also the days missed, planned, and rest.
  * ‹ › change the month, up to this one. A training day opens its workout.
  */
-function TrainingCalendar({ plan, workouts, today }: { plan: PlanDay[]; workouts: Workout[]; today: string }) {
+const TrainingCalendar = memo(function TrainingCalendar({ plan, workouts, today }: { plan: PlanDay[]; workouts: Workout[]; today: string }) {
   const [month, setMonth] = useState(() => monthStart(today))
   if (plan.length === 0 && workouts.length === 0) return null
   const last = addDays(monthStart(month, 1), -1)
@@ -227,7 +193,7 @@ function TrainingCalendar({ plan, workouts, today }: { plan: PlanDay[]; workouts
       {plan.length > 0 && <DotLegend />}
     </Card>
   )
-}
+})
 
 /** One day of the calendar: the date (today's in bold coral) over its dot. A training day links to its workouts (dayLink). */
 function CalendarDay({ day, status, to, today }: { day: string; status: DayStatus; to?: string; today: string }) {
@@ -337,7 +303,7 @@ function CaloriesCard({ days, profile, plan, from, today, period, bucket }: {
   )
 }
 
-function StrengthCard({ workouts, from, names, period }: { workouts: Workout[]; from: string; names: Map<number, string>; period: string }) {
+const StrengthCard = memo(function StrengthCard({ workouts, from, names, period }: { workouts: Workout[]; from: string; names: Map<number, string>; period: string }) {
   const lifts = topLifts(workouts.filter((w) => workoutDay(w) >= from))
   if (lifts.length === 0) return null
   return (
@@ -365,10 +331,10 @@ function StrengthCard({ workouts, from, names, period }: { workouts: Workout[]; 
       </ul>
     </Card>
   )
-}
+})
 
 /** Working sets a week for each muscle group over the range: shaded on the body against the guide, then as bars. */
-function MusclesCard({ workouts, exercises, from, today, period }: { workouts: Workout[]; exercises: Exercise[]; from: string; today: string; period: string }) {
+const MusclesCard = memo(function MusclesCard({ workouts, exercises, from, today, period }: { workouts: Workout[]; exercises: Exercise[]; from: string; today: string; period: string }) {
   const groups = muscleSets(workouts, exercises, from, today)
   // The bars run to 20 sets a week, the top of the guide, unless a group goes past it.
   const scale = Math.max(20, ...groups.map((g) => g.weeklySets))
@@ -385,9 +351,9 @@ function MusclesCard({ workouts, exercises, from, today, period }: { workouts: W
       <ChartTable caption={`Working sets a week, ${period}`} rows={groups.map(({ group, weeklySets }) => [group, `${plural(weeklySets, 'set')} a week`])} />
     </Card>
   )
-}
+})
 
-function RecordsCard({ workouts, from, names, period }: { workouts: Workout[]; from: string; names: Map<number, string>; period: string }) {
+const RecordsCard = memo(function RecordsCard({ workouts, from, names, period }: { workouts: Workout[]; from: string; names: Map<number, string>; period: string }) {
   const records = personalRecords(workouts)
   const prs = workouts
     .filter((w) => workoutDay(w) >= from)
@@ -411,10 +377,10 @@ function RecordsCard({ workouts, from, names, period }: { workouts: Workout[]; f
       </ul>
     </Card>
   )
-}
+})
 
 /** Every badge earned, newest first, then the few you're closest to, each with how far along you are. */
-function AchievementsCard({ workouts, plan }: { workouts: Workout[]; plan: PlanDay[] }) {
+const AchievementsCard = memo(function AchievementsCard({ workouts, plan }: { workouts: Workout[]; plan: PlanDay[] }) {
   const earned = badgesNewestFirst(workouts, plan)
   const stats = achievementStats(workouts, plan)
   const next = nextUp(stats)
@@ -450,4 +416,4 @@ function AchievementsCard({ workouts, plan }: { workouts: Workout[]; plan: PlanD
       )}
     </Card>
   )
-}
+})
