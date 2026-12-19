@@ -3,7 +3,7 @@ import { workoutDay } from './dates'
 import { LOAD_STEP, loadUnit, toDisplay } from './units'
 import { isLift, oneRepMax, platesPerSide } from './workouts'
 
-/** The lifts in a powerlifting total, by their built-in IDs (BuiltInExercises.cs). */
+/** The lifts in a powerlifting total, by their built-in IDs (builtInExercises.ts). */
 export const BIG_THREE = [
   { id: 14, label: 'Squat' },
   { id: 1, label: 'Bench' },

@@ -1,8 +1,7 @@
 import type { Exercise } from './api'
 
-// What Forge knows about each built-in lift, by its exact name: the muscles it works, its equipment, the movement, the
-// drawing (LiftFigure.tsx), and form cues. Built-ins are matched by name, not ID, since IDs after the first 35 differ
-// from one database to the next (Forge.Api/Data/BuiltInExercises.cs). A lift you add gets its muscle group's defaults.
+// What Forge knows about each built-in lift (builtInExercises.ts), by its exact name: the muscles it works, its
+// equipment, the movement, the drawing (LiftFigure.tsx), and form cues. A lift you add gets its muscle group's defaults.
 
 export type Muscle =
   | 'chest'

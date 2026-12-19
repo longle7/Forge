@@ -1,5 +1,5 @@
 /// <reference types="node" />
-// Node's types, for reading public/lifts below; the app itself never sees them.
+// Node's types, for reading the lift animations below; the app itself never sees them.
 import { readdirSync, readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { MUSCLE_GROUPS } from './api'
@@ -23,11 +23,10 @@ import {
 } from './lifts'
 import { POSES } from './poses'
 
-// Every built-in's name. The app has its own list since it moved onto the phone; the API's stops at 179.
 const builtIns = builtInExercises.map((exercise) => exercise.name)
 
 it('has a catalog entry for every built-in, and none for anything else', () => {
-  expect(builtIns).toHaveLength(202) // the API's 179, and 23 machine and Smith machine lifts
+  expect(builtIns).toHaveLength(202) // 179 originals, and 23 machine and Smith machine lifts
   expect(new Set(builtInExercises.map((exercise) => exercise.id)).size).toBe(202)
   expect(Object.keys(LIFTS).sort()).toEqual([...builtIns].sort())
 })

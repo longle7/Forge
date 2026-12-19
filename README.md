@@ -1,85 +1,60 @@
 # Forge
 
 Log your workouts like Strong: start one (or repeat your last), check off sets with a rest timer between them, and see
-your history and personal records. Habits and nutrition (with nutrition-label scanning) come next, then an iPhone app.
+your history and personal records. Habits and nutrition (with nutrition-label and meal scanning) sit alongside.
 
-Built with .NET 10, ASP.NET Core, EF Core, and SQL Server, with a React + TypeScript + Tailwind web app. It follows
-NextTrain's setup (`../NextTrain`).
+A React + TypeScript + Tailwind web app, wrapped for iPhone with Capacitor. It follows NextTrain's setup
+(`../NextTrain`), minus the server: Forge has none.
 
 ## How it works
 
-- **Sign in with Apple** (iPhone). `POST /auth/apple` checks Apple's identity token and returns Forge's own token, sent as
-  `Authorization: Bearer`; the API turns it into the account's `X-User-Id`, which every table is keyed by. So your data
-  comes back on a new phone or after reinstalling. The first sign-in keeps the anonymous ID a beta build had made up on
-  that phone, so beta data carries over. In a browser (development), the app still sends a made-up `X-User-Id`.
-- **A workout in progress lives on the phone** (`localStorage`) until you tap Finish, so a reload or no signal at the gym
-  loses nothing. Finish saves it with `PUT /workouts/{id}`, where the app made up the ID: a retry after a lost response
-  can never save it twice, and editing a past workout is the same call. If you're offline, it uploads when you're back.
+- **Your data stays on your phone.** Everything you log is saved as JSON files in the app's own folder
+  (`src/store.ts`), which iOS includes in the iPhone's iCloud backup. No account, no sign-in, nothing waits on the
+  internet. In a browser (development) it lives in `localStorage` instead.
+- **Lookups go straight from the phone** to the service that answers them: food search to USDA FoodData Central and
+  Open Food Facts, AI scans to Anthropic with your own Claude key (Settings; kept in the iPhone's Keychain).
+- **A workout in progress** is saved as you go, so a reload or a closed app loses nothing.
 - **PRs**: a set is a PR when its estimated one-rep max (Epley) beats every earlier workout's for that exercise (reps,
   for bodyweight exercises).
-
-## Endpoints
-
-Each controller in `Forge.Api/Controllers/` lists its endpoints in the comments above them. `GET /health` (Program.cs)
-answers 200 when the database is reachable, 503 when not.
-
-Everything except `/health` and `/auth/apple` needs a sign-in token (or, until `Auth__RequireSignIn` is on, the `X-User-Id` header). Weights are in pounds. Example `PUT` body:
-
-```json
-{ "name": "Push day", "startedAt": "2026-10-10T21:00:00Z", "finishedAt": "2026-10-10T21:55:00Z",
-  "sets": [ { "exerciseId": 1, "weight": 135, "reps": 8 }, { "exerciseId": 1, "weight": 135, "reps": 6 } ] }
-```
+- **Moving from the old server.** Until December 2026 data lived on a Forge server on Azure. The first launch of the
+  on-device version copies it onto the phone, once (`src/moveToPhone.ts`); the TestFlight build passes that server's
+  address as `VITE_API_URL`.
 
 ## Run locally
 
-Requires the .NET 10 SDK, Node 24, and SQL Server on `localhost` (Windows authentication).
+Requires Node 24.
 
 ```
-dotnet run --project Forge.Api                    # API at http://localhost:5212; creates ForgeDb
-cd Forge.Web && npm install && npm run dev        # web app at http://localhost:5174, forwards /api/* to the API
+cd Forge.Web && npm install && npm run dev        # http://localhost:5174
 ```
 
-The ports differ from NextTrain's, so both can run at once.
+The port differs from NextTrain's, so both can run at once.
 
 ## Tests
 
 ```
-dotnet test Forge.slnx
 cd Forge.Web && npm run lint && npm test && npm run build
 ```
 
-API tests run against a real SQL Server database (`ForgeDb_Tests` on `localhost` by default; override with the
-`FORGE_TEST_DB` connection string). Web tests (Vitest) cover PRs, estimated 1RM, "Previous" values, and the
-workout-in-progress logic. CI runs all of it on every pull request.
+Vitest covers PRs, estimated 1RM, "Previous" values, the workout in progress, and the rest of the app's logic. CI
+runs it on every pull request, and builds the iPhone app (unsigned) to catch native breakage.
 
 ## Project layout
 
-- `Forge.Api`: `Program.cs` (start-up and middleware), `Controllers/`, `Domain/` (entities), `Data/` (EF Core DbContext,
-  built-in exercises), `Migrations/`
-- `Forge.Tests`: xUnit endpoint and hosting tests
-- `Forge.Web`: React app (Vite, Tailwind, React Router). `src/draft.ts` is the workout in progress, `src/workouts.ts`
-  the PR and formatting logic, `src/pages/` the screens
+- `Forge.Web/src`: the app. `store.ts` is your data on the phone, `api.ts` reads and writes it (and makes the
+  lookups), `draft.ts` is the workout in progress, `workouts.ts` the PR and formatting logic, `pages/` the screens
+- `Forge.Web/plugins`: Forge's own native plugins (barcode scanner, Apple Health, Keychain, Screen Time)
+- `Forge.Web/ios`: the iPhone project Capacitor builds into
 
-## Hosting (Azure)
+## iPhone app (TestFlight)
 
-Merging to `main` deploys automatically once CI passes (`.github/workflows/deploy.yml`):
+No Mac needed: `.github/workflows/testflight.yml` builds the app on a GitHub Mac, uploads it to TestFlight, and sends
+it to the testers. Run it from Actions, or `gh workflow run testflight.yml -f notes="What's new"`; the top of that file
+lists its options and the App Store Connect key secrets it needs.
 
-| Piece | Azure service (resource group `forge-rg`) | Cost |
-|---|---|---|
-| Website | Static Web Apps `forge-web` (Free) | $0 |
-| API | Container Apps `forge-api` (Consumption, 0.25 vCPU, scales to zero), image on ghcr.io | ~$0 |
-| Database | Azure SQL `ForgeDb` on `forge-sql-fz1r03`, Basic (5 DTU, 2 GB) | ~$5/month |
+## Website (Azure)
 
-The API scales to zero when idle, so the first request after a quiet spell waits for it to start (seconds, sometimes
-longer). If that gets annoying, add a `cron` scale rule like NextTrain's to keep one instance up during the day.
-
-Production settings live in Azure, never in the repo: the connection string is the Container App secret `db-conn`, and
-`Cors__AllowedOrigins__2` adds the website's address. Sign-in needs the secret `Auth__SigningKey` (32+ random
-characters; changing it signs everyone out), and Delete Account's Apple revoke needs `Auth__AppleTeamId`,
-`Auth__AppleKeyId`, and `Auth__AppleP8` (a Sign in with Apple key from developer.apple.com → Keys). Once the beta
-testers have signed in, set `Auth__RequireSignIn=true` to stop accepting the anonymous `X-User-Id`. GitHub signs in to Azure with OIDC (the `forge-github-deploy` app,
-Contributor on `forge-rg` only) using the `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, and `AZURE_SUBSCRIPTION_ID` repository
-variables; `API_URL` is the address the website calls, and the `SWA_DEPLOY_TOKEN` secret uploads it. **If the API
-address changes, update `connect-src` in `Forge.Web/public/staticwebapp.config.json`**, or the website can't reach it.
-
-To stop all costs: `az group delete -n forge-rg`.
+The same web app is also a website, on Azure Static Web Apps (`forge-web`, Free): App Store Connect links to its
+privacy and terms pages. Merging to `main` deploys it once CI passes (`.github/workflows/deploy.yml`, with the
+`SWA_DEPLOY_TOKEN` secret). Its security headers are in `Forge.Web/public/staticwebapp.config.json`: **a new service
+the app calls must be added to `connect-src` there**, or the website can't reach it.
