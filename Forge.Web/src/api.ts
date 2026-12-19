@@ -1,7 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { builtInExercises } from './builtInExercises'
 import { read, write } from './cache'
-import { getKey } from './claudeKey'
 import { get, set, update } from './store'
 
 // What Forge keeps: the shapes saved on the phone (store.ts), the same as the old server's JSON.
@@ -475,52 +474,10 @@ export async function saveRoutine(id: string, input: Omit<Routine, 'id'>): Promi
 /** Workouts started from it stay. */
 export const deleteRoutine = (id: string) => update('routines', (list) => list.filter((r) => r.id !== id))
 
-/** A food read from a photo, per one serving, for you to check before logging. */
-export interface ScannedFood extends Nutrition, Micros {
-  name: string // "" when the label doesn't show the product's name
-  serving: string // "1/2 cup (40 g)", or "150 g" for a food on a plate
-}
-
-// Claude takes a few seconds to read a photo or a description, and up to ~20 to look a food up on the web: allow
-// longer than ordinary requests.
-const SCAN_TIMEOUT_MS = 60_000
-
-// The header with your own Claude API key (claudeKey.ts), sent on AI requests and nowhere else.
-const claudeKeyHeader = (key: string) => ({ 'X-Anthropic-Key': key })
-
-// An AI request (/scan/*), with your own Claude API key when one is saved, so Anthropic bills your account.
-async function askClaude<T>(path: string, init: RequestInit): Promise<T> {
-  const key = await getKey()
-  return api<T>(path, key ? { ...init, headers: claudeKeyHeader(key) } : init)
-}
-
-const photoForm = (photo: Blob) => {
-  const form = new FormData()
-  form.append('image', photo, 'photo.jpg')
-  return { method: 'POST', body: form, signal: timeoutSignal(SCAN_TIMEOUT_MS) }
-}
-
-/** One serving of a packaged food, read from a photo of its Nutrition Facts label. */
-export const scanLabel = (photo: Blob) => askClaude<ScannedFood>('/scan/label', photoForm(photo))
-
-/** Each food on a plate, with an estimated portion, read from a photo. */
-export const scanMeal = (photo: Blob) => askClaude<ScannedFood[]>('/scan/meal', photoForm(photo))
-
-/** Each food in what you said you ate ("two eggs and toast"), with an estimated portion. */
-export const describeMeal = (text: string) =>
-  askClaude<ScannedFood[]>('/scan/describe', { method: 'POST', body: JSON.stringify({ text }), signal: timeoutSignal(SCAN_TIMEOUT_MS) })
-
-/** Foods matching what was typed into search, looked up on the web by Claude, for when search doesn't have it. Counts as a scan. */
-export const aiSearchFoods = (query: string) =>
-  askClaude<FoodResult[]>('/scan/search', { method: 'POST', body: JSON.stringify({ query }), signal: timeoutSignal(SCAN_TIMEOUT_MS) })
-
-/** Resolves if Anthropic takes `key` (a free call); rejects with what to show if not. */
-export const checkClaudeKey = (key: string) => api<void>('/scan/key-check', { method: 'POST', headers: claudeKeyHeader(key) })
-
 export const isNative = Capacitor.isNativePlatform()
 
-// ponytail: AI scans still go through the Forge server, which wants an ID: an anonymous one made up on this device.
-// They move onto the phone too (straight to Anthropic), and this goes with them.
+// ponytail: the one-time move from the old Forge server (moveToPhone.ts) still sends the anonymous ID made up on this
+// device; this goes when the server does.
 const USER_ID_KEY = 'forge.userId'
 let sessionUserId: string | undefined
 function userId(): string {

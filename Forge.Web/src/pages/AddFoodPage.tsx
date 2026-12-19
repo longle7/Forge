@@ -2,7 +2,6 @@ import { registerPlugin } from '@capacitor/core'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
-  aiSearchFoods,
   deleteSavedMeal,
   getRecentFoods,
   getSavedMeals,
@@ -16,6 +15,7 @@ import {
   type SavedMeal,
 } from '../api'
 import { read, write } from '../cache'
+import { aiSearchFoods } from '../claude'
 import { useHasClaudeKey } from '../claudeKey'
 import { AiErrorNotice, Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
 import { localDate, realDay } from '../dates'
@@ -170,7 +170,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
 
   const current = found?.query === q ? found : undefined
   const ai = aiFound?.query === q ? aiFound : undefined
-  // Only when tapped: each AI search costs money and counts as a scan. An answer for an older query is dropped.
+  // Only when tapped: each AI search costs money on your Anthropic account. An answer for an older query is dropped.
   const askAi = () => {
     const asked = q
     const answer = (next: NonNullable<typeof aiFound>) => setAiFound((last) => (last?.query === asked ? next : last))
