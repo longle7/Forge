@@ -1,17 +1,19 @@
 name: CI
 
-# Docs-only changes can't break the build, so they skip CI (no check is required on main, so nothing waits on it).
+# A docs-only PR can't break the build, so it skips CI (no check is required on main, so nothing waits on it). Every
+# push to main still runs: Deploy starts from CI's run and ships only the newest commit, so a skipped run on a
+# docs-only commit would leave the code merged just before it never deployed.
 on:
   pull_request:
     paths-ignore: ['**.md', 'docs/**']
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
 
-# A new push to a PR cancels that PR's older run. Runs on main all finish, so every merge keeps its result.
+# A new push to a PR cancels that PR's older run. Each push to main gets its own group, so none is canceled: in a shared
+# group even without cancel-in-progress, a newer run cancels one still waiting.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   # The web app: lint, unit tests, and the production build (which type-checks first).
