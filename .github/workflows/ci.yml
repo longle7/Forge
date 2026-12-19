@@ -1,9 +1,17 @@
 name: CI
 
+# Docs-only changes can't break the build, so they skip CI (no check is required on main, so nothing waits on it).
 on:
   pull_request:
+    paths-ignore: ['**.md', 'docs/**']
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+
+# A new push to a PR cancels that PR's older run. Runs on main all finish, so every merge keeps its result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The web app: lint, unit tests, and the production build (which type-checks first).
