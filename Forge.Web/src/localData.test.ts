@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FoodEntry, FoodEntryInput, Profile, WorkoutInput } from './api'
+import type { FoodEntryInput, WorkoutInput } from './api'
 
 // The browser build of store.ts: localStorage, and change events on window.
 const storage = new Map<string, string>()
@@ -12,7 +12,6 @@ vi.stubGlobal('window', new EventTarget())
 
 const api = await import('./api')
 const { openStore, update } = await import('./store')
-const { forgetServer, merge, movePending, moveToPhone } = await import('./moveToPhone')
 
 const food = (over: Partial<FoodEntryInput> = {}): FoodEntryInput => ({
   date: '2026-12-13', meal: 'breakfast', name: 'Oats', serving: '1 cup', servings: 1, calories: 300, protein: 10, carbs: 50, fat: 5, source: 'manual', ...over,
@@ -74,43 +73,3 @@ describe('workouts on the phone', () => {
   })
 })
 
-describe('moving from the server', () => {
-  it("keeps what's on the phone and adds the server's other items first", () => {
-    const server = [{ id: 'x', name: 'Old' }, { id: 'y', name: 'Server copy' }] as FoodEntry[]
-    const phone = [{ id: 'y', name: 'Phone copy' }, { id: 'z', name: 'New' }] as FoodEntry[]
-    expect(merge('foodLog', server, phone).map((f) => f.name)).toEqual(['Old', 'Phone copy', 'New'])
-    expect(merge('weighIns', [{ date: '2026-12-01', weight: 180 }], [{ date: '2026-12-01', weight: 179 }])).toEqual([{ date: '2026-12-01', weight: 179 }])
-    expect(merge('profile', { calorieGoal: 2000 } as Profile, null)).toEqual({ calorieGoal: 2000 })
-  })
-})
-
-describe('the one-time move', () => {
-  const answer = (status: number, body: unknown = []) => new Response(status === 204 ? null : JSON.stringify(body), { status })
-
-  beforeEach(() => {
-    storage.set('forge.token', 'signed-in')
-    storage.set('forge.outbox', JSON.stringify([{ method: 'PUT', path: '/weigh-ins/2026-12-12', body: { weight: 180 } }]))
-  })
-
-  it('keeps the old offline saves and the sign-in when the server refuses it', async () => {
-    vi.stubGlobal('fetch', async () => answer(401, { title: 'Unauthorized' }))
-    await expect(moveToPhone()).rejects.toThrow()
-    expect(storage.get('forge.outbox')).toContain('2026-12-12')
-    expect(movePending()).toBe(true)
-  })
-
-  it('brings everything over, then forgets the server', async () => {
-    vi.stubGlobal('fetch', async (url: string) =>
-      url.endsWith('/profile') ? answer(404) : url.endsWith('/weigh-ins') ? answer(200, [{ date: '2026-12-12', weight: 180 }]) : answer(200, []),
-    )
-    await moveToPhone()
-    expect(await api.getWeighIns()).toEqual([{ date: '2026-12-12', weight: 180 }])
-    expect(movePending()).toBe(false)
-    expect(storage.has('forge.outbox')).toBe(false)
-  })
-
-  it('Erase All Data forgets the server too, so nothing comes back', async () => {
-    forgetServer()
-    expect(movePending()).toBe(false)
-  })
-})

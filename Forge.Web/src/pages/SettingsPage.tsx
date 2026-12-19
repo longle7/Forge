@@ -13,7 +13,6 @@ import { forgetHealth, healthSupported } from '../health'
 import { HealthSettings } from '../HealthSettings'
 import { formatKcal } from '../nutrition'
 import { eraseAll } from '../store'
-import { forgetServer } from '../moveToPhone'
 import { loadUnit, saveUnit, UNIT_KEY, type Unit } from '../units'
 import { usePolling } from '../usePolling'
 
@@ -33,7 +32,6 @@ export default function SettingsPage() {
     setMessage(undefined)
     try {
       await eraseAll()
-      forgetServer() // or the one-time move from the old server would bring it all back
       saveDraft(undefined)
       for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY]) write(key, null)
       forgetHealth()

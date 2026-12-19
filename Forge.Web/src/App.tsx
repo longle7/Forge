@@ -5,7 +5,6 @@ import { loadDraft } from './draft'
 import { syncHealth } from './health'
 import { Icon, type IconName } from './icons'
 import { endWorkout, isLive } from './liveActivity'
-import { movePending } from './moveToPhone'
 import AddFoodPage from './pages/AddFoodPage'
 import CaloriesPage from './pages/CaloriesPage'
 import ExercisePage from './pages/ExercisePage'
@@ -40,8 +39,7 @@ export default function App() {
   // Apple Health: bring in new Watch workouts when the app opens or comes back (syncHealth keeps it to every 5 minutes).
   useEffect(() => {
     const sync = () => {
-      // Not before your data has come over from the old server: synced first, the phone's copy would win over it.
-      if (!document.hidden && !movePending()) syncHealth().catch(() => {}) // not allowed: next time
+      if (!document.hidden) syncHealth().catch(() => {}) // not allowed: next time
     }
     sync()
     document.addEventListener('visibilitychange', sync)
