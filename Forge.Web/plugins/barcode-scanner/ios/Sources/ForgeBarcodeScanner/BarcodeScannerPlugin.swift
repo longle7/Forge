@@ -1,14 +1,19 @@
 import AVFoundation
 import Capacitor
 import UIKit
+import Vision
 
 /// Scan a food's barcode: a full-screen camera that closes on the first barcode it sees and answers with its digits.
 /// Cancel rejects with the code "CANCELED"; no camera access rejects with "DENIED".
+/// Also reads the text in a photo on the phone (Apple Vision), so Scan a Label can read a label without Claude.
 @objc(BarcodeScannerPlugin)
 public class BarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "BarcodeScannerPlugin"
     public let jsName = "BarcodeScanner"
-    public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise)]
+    public let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "scan", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "readText", returnType: CAPPluginReturnPromise)
+    ]
 
     @objc func scan(_ call: CAPPluginCall) {
         // Asks the first time; after that, answers at once with what you chose.
@@ -25,6 +30,33 @@ public class BarcodeScannerPlugin: CAPPlugin, CAPBridgedPlugin {
                 let scanner = ScannerViewController(input: input, call: call)
                 scanner.modalPresentationStyle = .fullScreen
                 self.bridge?.viewController?.present(scanner, animated: true)
+            }
+        }
+    }
+
+    /// The text in `image` (an upright JPEG, base64): each run of text with its box's left edge, middle and height, as
+    /// fractions of the photo, y up from the bottom.
+    @objc func readText(_ call: CAPPluginCall) {
+        guard let base64 = call.getString("image"), let data = Data(base64Encoded: base64), let image = UIImage(data: data)?.cgImage else {
+            call.reject("Couldn't open that photo.")
+            return
+        }
+        // Reading takes a moment, so not on the main thread.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = false // it "corrects" numbers and units into words
+            request.minimumTextHeight = 0.01 // a label's rows can be a fiftieth of the photo's height
+            do {
+                try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+                let boxes: [[String: Any]] = (request.results ?? []).compactMap { (observation) -> [String: Any]? in
+                    guard let text = observation.topCandidates(1).first?.string else { return nil }
+                    let box = observation.boundingBox
+                    return ["text": text, "x": Double(box.minX), "y": Double(box.midY), "height": Double(box.height)]
+                }
+                call.resolve(["boxes": boxes])
+            } catch {
+                call.reject("Couldn't read the text in that photo.")
             }
         }
     }
