@@ -183,6 +183,31 @@ const BUILT_IN: [number, string, string][] = [
   [177, "Stair Climber (Machine)", "Cardio"],
   [178, "Jump Rope", "Cardio"],
   [179, "Swimming", "Cardio"],
+  // Added once Forge was on the phone, from 1,000,000: a lift you added on the server came over with the server's
+  // identity value, which isn't guaranteed small (Azure SQL can skip a thousand at a restart).
+  [1_000_000, "Decline Chest Press (Machine)", "Chest"],
+  [1_000_001, "Bench Press (Smith Machine)", "Chest"],
+  [1_000_002, "Incline Bench Press (Smith Machine)", "Chest"],
+  [1_000_003, "Pullover (Machine)", "Chest"],
+  [1_000_004, "T-Bar Row (Machine)", "Back"],
+  [1_000_005, "High Row (Machine)", "Back"],
+  [1_000_006, "Low Row (Machine)", "Back"],
+  [1_000_007, "Chest Supported Row (Machine)", "Back"],
+  [1_000_008, "Back Extension (Machine)", "Back"],
+  [1_000_009, "Shrug (Machine)", "Back"],
+  [1_000_010, "Shoulder Press (Smith Machine)", "Shoulders"],
+  [1_000_011, "Squat (Smith Machine)", "Legs"],
+  [1_000_012, "Split Squat (Smith Machine)", "Legs"],
+  [1_000_013, "Romanian Deadlift (Smith Machine)", "Legs"],
+  [1_000_014, "Pendulum Squat (Machine)", "Legs"],
+  [1_000_015, "Belt Squat (Machine)", "Legs"],
+  [1_000_016, "V Squat (Machine)", "Legs"],
+  [1_000_017, "Standing Leg Curl (Machine)", "Legs"],
+  [1_000_018, "Leg Press Calf Raise (Machine)", "Legs"],
+  [1_000_019, "Hip Thrust (Machine)", "Legs"],
+  [1_000_020, "Glute Kickback (Machine)", "Legs"],
+  [1_000_021, "Seated Dip (Machine)", "Arms"],
+  [1_000_022, "Torso Rotation (Machine)", "Core"],
 ]
 
 export const builtInExercises: Exercise[] = BUILT_IN.map(([id, name, muscleGroup]) => ({ id, name, muscleGroup, isCustom: false }))

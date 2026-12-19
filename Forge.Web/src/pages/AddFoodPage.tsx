@@ -120,7 +120,8 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
 }) {
   const recent = usePolling(getRecentFoods, '/food-log/recent')
   const [query, setQuery] = useState('')
-  const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
+  // `searching`: the foods so far; more may come from USDA or Open Food Facts.
+  const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string; searching?: boolean }>()
   // AI search's answer, for the query it was asked for (no foods or error yet: still looking).
   const [aiFound, setAiFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
   const [scanError, setScanError] = useState<string>()
@@ -144,17 +145,22 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
     }
   }
 
-  // Search as you type, once you pause: each new keystroke cancels the last search.
+  // Search as you type, once you pause: each new keystroke cancels the last search. Foods show as they come; USDA's
+  // portions can come after the search is done.
   useEffect(() => {
     if (q.length < 2) return
     const controller = new AbortController()
+    let done = false
     const timer = setTimeout(
       () =>
-        searchFoods(q, controller.signal).then(
-          (foods) => setFound({ query: q, foods }),
+        searchFoods(q, controller.signal, (foods) => setFound({ query: q, foods, searching: !done })).then(
+          (foods) => {
+            done = true
+            setFound({ query: q, foods })
+          },
           (error: Error) => !controller.signal.aborted && setFound({ query: q, error: error.message }),
         ),
-      350,
+      250,
     )
     return () => {
       clearTimeout(timer)
@@ -175,14 +181,15 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
     )
   }
   // With a Claude key saved, once a name search has answered, and before AI has been asked about it, or again after it failed.
-  const canAskAi = !!hasKey && !!current && !isBarcode(q) && (!ai || !!ai.error)
+  const canAskAi = !!hasKey && !!current && !current.searching && !isBarcode(q) && (!ai || !!ai.error)
   const aiButtonLabel = `Search with AI for “${q}”`
   // 8 at most, so the search results stay in sight.
   const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, q))).slice(0, 8) : []
   const often = q.length < 2 ? mostLogged(recent.data ?? [], meal).filter((entry) => timesLogged(entry, meal) > 0).slice(0, 8) : []
-  // A scanned barcode's food opens by itself, once.
+  // A scanned barcode's food opens by itself, once, when the search is done: Open Food Facts can answer first with its
+  // copy, which USDA's then replaces.
   useEffect(() => {
-    if (!scanned.current || current?.query !== scanned.current || current.foods?.length !== 1) return
+    if (!scanned.current || current?.query !== scanned.current || current.searching || current.foods?.length !== 1) return
     scanned.current = undefined
     onChoose(current.foods[0])
   }, [current, onChoose])
@@ -216,10 +223,11 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
           ))}
         </Group>
       )}
-      {q.length >= 2 && !current && <Status loading rows={3} />}
+      {q.length >= 2 && (!current || (current.searching && !current.foods?.length)) && <Status loading rows={3} />}
+      {current?.searching && !!current.foods?.length && <p className="px-1 text-[13px] text-muted">Searching…</p>}
       {/* Can't reach USDA or Open Food Facts: not a failure, your foods above still work. */}
       {current?.error && <Notice>{current.error}</Notice>}
-      {current?.foods?.length === 0 &&
+      {current?.foods?.length === 0 && !current.searching &&
         (isBarcode(q) ? (
           <p className="px-1 text-muted">{`No food with barcode ${q} in USDA or Open Food Facts. Search by its name, or Scan a Label.`}</p>
         ) : (

@@ -85,6 +85,21 @@ export interface Profile {
   restDayCalorieAdjust?: number // 0 or less: calories off the goal on rest days in the weekly plan, from carbs
 }
 
+/** What has to be done each day before a Time Out plan's apps unlock. */
+export type UnlockRules = Pick<Profile, 'unlockAfterWorkout' | 'unlockAfterMeals' | 'unlockAfterWeighIn' | 'unlockAfterHabits'>
+
+/**
+ * A Time Out plan: apps blocked until today's goals are met, or once they've been used for the daily limit. Which apps
+ * is kept by the iPhone (Apple's picker hands Forge only tokens it can't read or back up), so here it's just a count.
+ */
+export interface TimeOutPlan {
+  id: string // made up by the app
+  name: string
+  goals: UnlockRules
+  dailyLimitMinutes?: number | null // null or missing = no limit
+  appCount: number // apps, categories, and websites chosen
+}
+
 /** A daily habit and its check-offs. */
 export interface Habit {
   id: string // made up by the app
@@ -267,13 +282,19 @@ const upsert = <T,>(list: T[], same: (x: T) => boolean, item: T) => (list.some(s
 
 const notFound = () => new Error("We couldn't find that. It may have been deleted.")
 
-export const getExercises = async () => byName([...builtInExercises, ...get('exercises')])
+// A built-in you'd already added under the same name yourself is left out: yours keeps its history, and it's one row.
+export async function getExercises() {
+  const yours = get('exercises')
+  const named = new Set(yours.map((e) => e.name.toLowerCase()))
+  return byName([...builtInExercises.filter((e) => !named.has(e.name.toLowerCase())), ...yours])
+}
 export async function addExercise(name: string, muscleGroup: string): Promise<Exercise> {
   const all = await getExercises()
   const trimmed = name.trim()
   if (all.some((e) => e.name.localeCompare(trimmed, undefined, { sensitivity: 'base' }) === 0)) throw new Error(`There's already an exercise called ${trimmed}.`)
   // From 10,000 up, clear of the server's IDs: one added before moveToPhone.ts brings the server's over can't clash.
-  const exercise = { id: Math.max(9_999, ...all.map((e) => e.id)) + 1, name: trimmed, muscleGroup, isCustom: true }
+  // After your own lifts only, so the built-ins numbered from 1,000,000 don't push it up.
+  const exercise = { id: Math.max(9_999, ...all.filter((e) => e.isCustom).map((e) => e.id)) + 1, name: trimmed, muscleGroup, isCustom: true }
   await update('exercises', (list) => [...list, exercise])
   return exercise
 }
@@ -337,6 +358,19 @@ export const checkHabit = (id: string, date: string, count: number) =>
       return { ...h, checks: (count > 0 ? [...others, { date, count }] : others).sort((a, b) => a.date.localeCompare(b.date)) }
     }),
   )
+
+/** Screen Time watches at most about 20 schedules for an app, and each plan uses one. */
+export const MAX_TIMEOUT_PLANS = 10
+/** In the order they were made. */
+export const getTimeOutPlans = async () => get('timeoutPlans')
+export async function saveTimeOutPlan(plan: TimeOutPlan): Promise<TimeOutPlan> {
+  const plans = get('timeoutPlans')
+  if (plans.length >= MAX_TIMEOUT_PLANS && !plans.some((p) => p.id === plan.id)) throw new Error(`You can have up to ${MAX_TIMEOUT_PLANS} plans.`)
+  const saved = { ...plan, name: plan.name.trim() || 'Time Out' }
+  await update('timeoutPlans', (list) => upsert(list, (p) => p.id === plan.id, saved))
+  return saved
+}
+export const deleteTimeOutPlan = (id: string) => update('timeoutPlans', (list) => list.filter((p) => p.id !== id))
 
 /** Oldest first, ready to chart. */
 export const getWeighIns = async () => [...get('weighIns')].sort((a, b) => a.date.localeCompare(b.date))

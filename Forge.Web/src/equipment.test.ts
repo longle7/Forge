@@ -37,7 +37,8 @@ it.each([
     // Different equipment first, then the other barbell presses.
     [
       ...['Bench Press (Dumbbell)', 'Incline Bench Press (Dumbbell)', 'Chest Press (Machine)', 'Push Up', 'Incline Chest Press (Machine)', 'Decline Bench Press (Dumbbell)'],
-      ...['Decline Push Up', 'Incline Push Up', 'Diamond Push Up', 'Incline Bench Press (Barbell)', 'Decline Bench Press (Barbell)', 'Close Grip Bench Press (Barbell)'],
+      ...['Decline Push Up', 'Incline Push Up', 'Diamond Push Up', 'Decline Chest Press (Machine)', 'Bench Press (Smith Machine)'],
+      ...['Incline Bench Press (Smith Machine)', 'Incline Bench Press (Barbell)', 'Decline Bench Press (Barbell)', 'Close Grip Bench Press (Barbell)'],
     ],
   ],
   [
@@ -51,8 +52,9 @@ it.each([
     FULL_GYM,
     // The incline barbell press works both its main muscles, chest and front delts; the rest work one.
     [
-      ...['Incline Bench Press (Barbell)', 'Incline Chest Press (Machine)', 'Decline Push Up', 'Bench Press (Barbell)', 'Decline Bench Press (Barbell)', 'Chest Press (Machine)'],
-      ...['Push Up', 'Incline Push Up', 'Close Grip Bench Press (Barbell)', 'Diamond Push Up', 'Bench Press (Dumbbell)', 'Decline Bench Press (Dumbbell)'],
+      ...['Incline Bench Press (Barbell)', 'Incline Chest Press (Machine)', 'Decline Push Up', 'Incline Bench Press (Smith Machine)', 'Bench Press (Barbell)'],
+      ...['Decline Bench Press (Barbell)', 'Chest Press (Machine)', 'Push Up', 'Incline Push Up', 'Close Grip Bench Press (Barbell)', 'Diamond Push Up'],
+      ...['Decline Chest Press (Machine)', 'Bench Press (Smith Machine)', 'Bench Press (Dumbbell)', 'Decline Bench Press (Dumbbell)'],
     ],
   ],
   ['Squat (Barbell)', HOME_DUMBBELLS, ['Goblet Squat (Dumbbell)', 'Bodyweight Squat', 'Pistol Squat', 'Jump Squat', 'Box Jump']],
