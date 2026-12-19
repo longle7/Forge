@@ -1,4 +1,6 @@
+import { registerPlugin } from '@capacitor/core'
 import { read, write } from './cache'
+import type { TextBox } from './labelParse'
 
 // Photos for scanning, made small before they leave the phone: a 12-megapixel photo is several MB, but Claude reads a
 // label just as well at 1,024 px, and a ~200 KB upload is quick on gym or store signal.
@@ -11,10 +13,10 @@ export function fitWithin(width: number, height: number, max = MAX_SIDE): { widt
   return { width: Math.round(width * scale), height: Math.round(height * scale) }
 }
 
-/** The photo as a JPEG at most 1,024 px on its longest side, upright (the phone's rotation applied). */
-export async function shrinkPhoto(file: Blob): Promise<Blob> {
+/** The photo as a JPEG at most `max` px on its longest side, upright (the phone's rotation applied). */
+export async function shrinkPhoto(file: Blob, max = MAX_SIDE): Promise<Blob> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  const size = fitWithin(bitmap.width, bitmap.height)
+  const size = fitWithin(bitmap.width, bitmap.height, max)
   const canvas = document.createElement('canvas')
   canvas.width = size.width
   canvas.height = size.height
@@ -31,3 +33,12 @@ const CONSENT_KEY = 'forge.scanConsent'
 export const hasScanConsent = () => read(CONSENT_KEY) === '1' // storage blocked: asked each time
 
 export const giveScanConsent = () => write(CONSENT_KEY, '1')
+
+/**
+ * The iPhone's camera barcode scanner (plugins/barcode-scanner): scan's Cancel rejects with the code "CANCELED". It
+ * also reads the text in a photo (base64 JPEG) on the phone, for Scan a Label.
+ */
+export const BarcodeScanner = registerPlugin<{
+  scan(): Promise<{ code: string }>
+  readText(options: { image: string }): Promise<{ boxes: TextBox[] }>
+}>('BarcodeScanner')

@@ -1,4 +1,3 @@
-import { registerPlugin } from '@capacitor/core'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
@@ -22,6 +21,7 @@ import { localDate, realDay } from '../dates'
 import { isBarcode, searchFoods } from '../foodSearch'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
+import { BarcodeScanner } from '../photo'
 import { ScanFlow } from '../ScanFlow'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
 import { foodDetail, MICROS, mostLogged, nameMatches, optionalNumber, servingLabel, timesLogged, totals } from '../nutrition'
@@ -103,9 +103,6 @@ function mealAt(now: Date): Meal {
   const hour = now.getHours() + now.getMinutes() / 60
   return hour < 10.5 ? 'breakfast' : hour < 15 ? 'lunch' : hour < 21 ? 'dinner' : 'snack'
 }
-
-// The iPhone's camera barcode scanner (plugins/barcode-scanner). Cancel rejects with the code "CANCELED".
-const BarcodeScanner = registerPlugin<{ scan(): Promise<{ code: string }> }>('BarcodeScanner')
 
 /**
  * Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. Your recent foods
