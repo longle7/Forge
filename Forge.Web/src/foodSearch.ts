@@ -40,7 +40,7 @@ export const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
  */
 export async function searchFoods(query: string, signal?: AbortSignal, onUpdate?: (foods: FoodResult[]) => void): Promise<FoodResult[]> {
   const q = query.trim()
-  const everyday = isBarcode(q) ? [] : matchEveryday(q)
+  const everyday = isBarcode(q) ? [] : matchEveryday(q).map(({ food }) => food)
   // USDA's foods, then Open Food Facts'; null when that service couldn't answer.
   const answers: (Found[] | null)[] = []
   const results = () => merged(q, everyday, answers.flatMap((foods) => foods ?? []))
@@ -165,13 +165,13 @@ const EVERYDAY = everydayFoods.map(({ food, aliases, fdcId }) => ({
 
 /**
  * The everyday foods whose name or an alias holds every searched word, the last one maybe half typed (score's rule):
- * "banana bread" isn't "Banana". An exact name or alias first, then one starting with the search, then the rest.
+ * "banana bread" isn't "Banana". An exact name or alias first, then one starting with the search, then the rest. Each
+ * comes with its best name's score, so Say a Meal can tell a clear match from a close second.
  */
-function matchEveryday(query: string): Found[] {
+export function matchEveryday(query: string): { food: Found; best: number[] }[] {
   return EVERYDAY.map(({ food, names }) => ({ food, best: names.map((name) => score(query, { name, generic: true })).reduce((a, b) => (compare(a, b) >= 0 ? a : b)) }))
     .filter(({ best }) => best[0] === 1) // every word
     .sort((a, b) => compare(b.best, a.best))
-    .map(({ food }) => food)
 }
 
 // USDA -------------------------------------------------------------------------------------------------------------
