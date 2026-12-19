@@ -24,27 +24,37 @@ struct WorkoutLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     WorkoutTitle(name: context.state.name)
                         .font(.headline)
+                        .minimumScaleFactor(0.8)
                         .dynamicIsland(verticalPlacement: .belowIfTooWide)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
+                    // A timer takes all the width it's offered, so it gets just enough for "0:00:00".
                     ElapsedTime(startedAt: context.attributes.startedAt)
                         .font(.headline)
                         .multilineTextAlignment(.trailing)
+                        .frame(width: 72, alignment: .trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
+                    // Inset to line up with the title above, and held to the left when there's no rest bar to widen it.
                     VStack(alignment: .leading, spacing: 6) {
                         Text(context.state.nextSet).lineLimit(1)
                         RestView(context: context)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
                 }
             } compactLeading: {
-                // Small enough for a workout past an hour ("1:02:33") to fit beside the dumbbell.
+                // A timer takes all the width it's offered, which cut off and off-centered a workout past an hour
+                // ("1:02:33"). A fixed width about right for "0:00:00" keeps it whole, hugging the pill's outer
+                // edge, and it shrinks a little rather than cut off at larger text sizes.
                 HStack(spacing: 4) {
-                    Dumbbell()
+                    Dumbbell().imageScale(.small)
                     ElapsedTime(startedAt: context.attributes.startedAt)
+                        .multilineTextAlignment(.leading)
+                        .minimumScaleFactor(0.8)
+                        .frame(width: 46, alignment: .leading)
                 }
                 .font(.caption.weight(.semibold))
-                .frame(maxWidth: 64)
             } compactTrailing: {
                 Group {
                     if let rest = context.rest {
@@ -55,13 +65,16 @@ struct WorkoutLiveActivity: Widget {
                 }
                 .font(.caption.weight(.semibold))
                 .multilineTextAlignment(.trailing)
-                .frame(maxWidth: 64)
+                .minimumScaleFactor(0.8)
+                .frame(width: 46, alignment: .trailing)
             } minimal: {
                 if let rest = context.rest {
                     RestCountdown(endsAt: rest.upperBound)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(coral)
                         .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.8)
+                        .frame(width: 36)
                 } else {
                     Dumbbell()
                 }

@@ -2,25 +2,24 @@ import { registerPlugin } from '@capacitor/core'
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
-  aiSearchFoods,
   deleteSavedMeal,
   getRecentFoods,
   getSavedMeals,
   isNative,
-  markFoodUsed,
   MEALS,
   randomId,
   saveFoodEntry,
-  searchFoods,
   type FoodEntry,
   type FoodResult,
   type Meal,
   type SavedMeal,
 } from '../api'
 import { read, write } from '../cache'
+import { aiSearchFoods } from '../claude'
 import { useHasClaudeKey } from '../claudeKey'
 import { AiErrorNotice, Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
 import { localDate, realDay } from '../dates'
+import { isBarcode, searchFoods } from '../foodSearch'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { ScanFlow } from '../ScanFlow'
@@ -37,8 +36,7 @@ const TABS: { value: Tab; label: string }[] = [
 const TAB_KEY = 'forge.foodTab'
 const lastTab = () => TABS.find((t) => t.value === read(TAB_KEY))?.value
 const VERIFIED_KEY = 'forge.foodVerifiedOnly'
-// found: the search result it came from, if it did.
-type Choice = FoodChoice & { servings: number; source: FoodEntry['source']; found?: FoodResult }
+type Choice = FoodChoice & { servings: number; source: FoodEntry['source'] }
 
 /** Add food to a day's meal (/calories/add?date=…&meal=…): search, a recent food, a saved meal, or your own numbers. */
 export default function AddFoodPage() {
@@ -61,11 +59,6 @@ export default function AddFoodPage() {
     await saveFoodEntry(randomId(), { date, meal: mealId, name: food.name, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
     navigate(back, { replace: true })
   }
-  const logChosen = async (choice: Choice, food: FoodChoice & { servings: number }, mealId: Meal) => {
-    await log(food, food.servings, mealId, choice.source)
-    // Not waited on, and a failure doesn't matter: it only orders search results.
-    if (choice.found) markFoodUsed(choice.found).catch(() => {})
-  }
   // A saved meal logs each of its foods, in order.
   const logMeal = async (saved: SavedMeal) => {
     for (const item of saved.items) await saveFoodEntry(randomId(), { ...item, date, meal, source: 'manual' })
@@ -81,7 +74,7 @@ export default function AddFoodPage() {
       {tab === 'search' && (
         <FoodSearch
           meal={meal}
-          onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search', found: food })}
+          onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search' })}
           onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })}
           onQuickAdd={() => chooseTab('quick')}
         />
@@ -97,7 +90,7 @@ export default function AddFoodPage() {
           initialServings={chosen.servings}
           initialMeal={meal}
           submitLabel="Add"
-          onSubmit={(food, mealId) => logChosen(chosen, food, mealId)}
+          onSubmit={(food, mealId) => log(food, food.servings, mealId, chosen.source)}
           onClose={() => setChosen(undefined)}
         />
       )}
@@ -113,7 +106,6 @@ function mealAt(now: Date): Meal {
 
 // The iPhone's camera barcode scanner (plugins/barcode-scanner). Cancel rejects with the code "CANCELED".
 const BarcodeScanner = registerPlugin<{ scan(): Promise<{ code: string }> }>('BarcodeScanner')
-const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
 
 /**
  * Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. Your recent foods
@@ -128,7 +120,8 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
 }) {
   const recent = usePolling(getRecentFoods, '/food-log/recent')
   const [query, setQuery] = useState('')
-  const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
+  // `searching`: the foods so far; more may come from USDA or Open Food Facts.
+  const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string; searching?: boolean }>()
   // AI search's answer, for the query it was asked for (no foods or error yet: still looking).
   const [aiFound, setAiFound] = useState<{ query: string; foods?: FoodResult[]; error?: string }>()
   const [scanError, setScanError] = useState<string>()
@@ -152,17 +145,22 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
     }
   }
 
-  // Search as you type, once you pause: each new keystroke cancels the last search.
+  // Search as you type, once you pause: each new keystroke cancels the last search. Foods show as they come; USDA's
+  // portions can come after the search is done.
   useEffect(() => {
     if (q.length < 2) return
     const controller = new AbortController()
+    let done = false
     const timer = setTimeout(
       () =>
-        searchFoods(q, controller.signal).then(
-          (foods) => setFound({ query: q, foods }),
+        searchFoods(q, controller.signal, (foods) => setFound({ query: q, foods, searching: !done })).then(
+          (foods) => {
+            done = true
+            setFound({ query: q, foods })
+          },
           (error: Error) => !controller.signal.aborted && setFound({ query: q, error: error.message }),
         ),
-      350,
+      250,
     )
     return () => {
       clearTimeout(timer)
@@ -172,7 +170,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
 
   const current = found?.query === q ? found : undefined
   const ai = aiFound?.query === q ? aiFound : undefined
-  // Only when tapped: each AI search costs money and counts as a scan. An answer for an older query is dropped.
+  // Only when tapped: each AI search costs money on your Anthropic account. An answer for an older query is dropped.
   const askAi = () => {
     const asked = q
     const answer = (next: NonNullable<typeof aiFound>) => setAiFound((last) => (last?.query === asked ? next : last))
@@ -183,22 +181,21 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
     )
   }
   // With a Claude key saved, once a name search has answered, and before AI has been asked about it, or again after it failed.
-  const canAskAi = !!hasKey && !!current && !isBarcode(q) && (!ai || !!ai.error)
+  const canAskAi = !!hasKey && !!current && !current.searching && !isBarcode(q) && (!ai || !!ai.error)
   const aiButtonLabel = `Search with AI for “${q}”`
   // 8 at most, so the search results stay in sight.
   const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, q))).slice(0, 8) : []
   const often = q.length < 2 ? mostLogged(recent.data ?? [], meal).filter((entry) => timesLogged(entry, meal) > 0).slice(0, 8) : []
-  // A scanned barcode's food opens by itself, once.
+  // A scanned barcode's food opens by itself, once, when the search is done: Open Food Facts can answer first with its
+  // copy, which USDA's then replaces.
   useEffect(() => {
-    if (!scanned.current || current?.query !== scanned.current || current.foods?.length !== 1) return
+    if (!scanned.current || current?.query !== scanned.current || current.searching || current.foods?.length !== 1) return
     scanned.current = undefined
     onChoose(current.foods[0])
   }, [current, onChoose])
   // A barcode finds a packaged food, never a verified one, so Verified only doesn't apply to it.
   const canFilter = !isBarcode(q) && !!current?.foods?.length
   const shown = canFilter && verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
-  // FatSecret's free plan asks for this credit wherever its foods show.
-  const fromFatSecret = shown?.some((food) => food.source === 'fatsecret')
   return (
     <>
       <div className="flex gap-2">
@@ -226,9 +223,11 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
           ))}
         </Group>
       )}
-      {q.length >= 2 && !current && <Status loading rows={3} />}
-      {current?.error && <Notice tone="error">{current.error}</Notice>}
-      {current?.foods?.length === 0 &&
+      {q.length >= 2 && (!current || (current.searching && !current.foods?.length)) && <Status loading rows={3} />}
+      {current?.searching && !!current.foods?.length && <p className="px-1 text-[13px] text-muted">Searching…</p>}
+      {/* Can't reach USDA or Open Food Facts: not a failure, your foods above still work. */}
+      {current?.error && <Notice>{current.error}</Notice>}
+      {current?.foods?.length === 0 && !current.searching &&
         (isBarcode(q) ? (
           <p className="px-1 text-muted">{`No food with barcode ${q} in USDA or Open Food Facts. Search by its name, or Scan a Label.`}</p>
         ) : (
@@ -260,15 +259,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
         </p>
       )}
       {shown && shown.length > 0 && (
-        <Group
-          footer={
-            fromFatSecret && (
-              <a href="https://www.fatsecret.com" target="_blank" rel="noreferrer" className="text-coral-ink underline">
-                Powered by fatsecret
-              </a>
-            )
-          }
-        >
+        <Group>
           {shown.map((food, i) => (
             <FoodRow key={i} name={food.name} verified={food.verified} ai={food.ai} detail={foodDetail(food)} calories={food.calories} onClick={() => onChoose(food)} />
           ))}

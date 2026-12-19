@@ -13,6 +13,7 @@ import { forgetHealth, healthSupported } from '../health'
 import { HealthSettings } from '../HealthSettings'
 import { formatKcal } from '../nutrition'
 import { eraseAll } from '../store'
+import { forgetServer } from '../moveToPhone'
 import { loadUnit, saveUnit, UNIT_KEY, type Unit } from '../units'
 import { usePolling } from '../usePolling'
 
@@ -27,11 +28,12 @@ export default function SettingsPage() {
 
   // Everything Forge keeps on this phone goes; there's no copy anywhere else.
   const eraseEverything = async () => {
-    if (!confirm("Erase everything you've logged in Forge on this phone? There's no other copy, so this can't be undone. Export your data first if you want to keep it.")) return
+    if (!confirm("Erase everything you've logged in Forge on this phone? There's no other copy, so this can't be undone. Back up your data first if you want to keep it.")) return
     setErasing(true)
     setMessage(undefined)
     try {
       await eraseAll()
+      forgetServer() // or the one-time move from the old server would bring it all back
       saveDraft(undefined)
       for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY]) write(key, null)
       forgetHealth()

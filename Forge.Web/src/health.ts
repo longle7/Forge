@@ -2,7 +2,6 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { getActivity, getExercises, getWeighIns, getWorkouts, saveActivity, saveWeighIn, saveWorkout, saveWorkoutHealth, type Exercise, type HeartRatePoint, type WeighIn, type Workout, type WorkoutHealth, type WorkoutInput } from './api'
 import { read, readJson, write } from './cache'
 import { addDays, localDate } from './dates'
-import { REFRESH } from './usePolling'
 
 /** A workout from Apple Health (plugins/health), recorded by the Apple Watch or another app. Times in ms since 1970. */
 export interface WatchWorkout {
@@ -76,6 +75,15 @@ export const requestHealthAccess = () => Health.requestAccess()
 export function disconnectHealth() {
   write(CONNECTED_KEY, null)
   write(SYNCED_KEY, null)
+}
+
+/**
+ * After Restore from Backup: the Watch workouts the backup has count as brought in, and the next sync looks back again
+ * (as far as a first sync does), so ones done since the backup was made come back.
+ */
+export function healthRestored(workouts: Workout[]) {
+  write(SYNCED_KEY, null)
+  write(SEEN_KEY, JSON.stringify(workouts.filter((w) => w.source === 'health').map((w) => w.id)))
 }
 
 /** After Erase All Data: forget everything about Apple Health on this phone, too. */
@@ -283,12 +291,10 @@ async function sync(): Promise<number> {
   const to = localDate(new Date(startedAt))
   const from = addDays(to, -6)
   const [days, saved] = await Promise.all([healthActiveEnergy(from, to), getActivity(from, to)])
-  let changed = count > 0
   for (const day of days) {
     const kcal = Math.min(10_000, Math.round(day.value))
     if (kcal === 0 || saved.find((s) => s.date === day.date)?.kcal === kcal) continue
     await saveActivity(day.date, kcal)
-    changed = true
   }
 
   // Weights from the last 30 days, so a scale that syncs late, or a weigh-in from before you allowed weight, still
@@ -296,9 +302,7 @@ async function sync(): Promise<number> {
   const [scale, weighIns] = await Promise.all([healthDaily('bodyMass', addDays(to, -29), to), getWeighIns()])
   for (const weighIn of newWeighIns(scale, weighIns)) {
     await saveWeighIn(weighIn.date, weighIn.weight)
-    changed = true
   }
-  if (changed) window.dispatchEvent(new Event(REFRESH))
   return count
 }
 

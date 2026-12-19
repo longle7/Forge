@@ -53,6 +53,7 @@ jobs:
         working-directory: Forge.Web
         env:
           VITE_API_URL: ${{ vars.API_URL }}
+          VITE_USDA_API_KEY: ${{ secrets.USDA_API_KEY }}
         run: |
           npm ci
           npm run build

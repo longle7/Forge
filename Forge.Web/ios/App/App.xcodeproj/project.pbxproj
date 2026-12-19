@@ -23,6 +23,10 @@
 		7A11CE000000000000000007 /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11CE000000000000000006 /* MainViewController.swift */; };
 		7A11CE000000000000000009 /* WorkoutLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11CE000000000000000008 /* WorkoutLiveActivity.swift */; };
 		7A11CE00000000000000000C /* LiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7A11CE00000000000000000B /* LiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7B11CE000000000000000001 /* TimeOutMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B11CE000000000000000004 /* TimeOutMonitor.swift */; };
+		7B11CE000000000000000014 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7B11CE000000000000000013 /* PrivacyInfo.xcprivacy */; };
+		7B11CE000000000000000002 /* TimeOutPlans.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B11CE000000000000000005 /* TimeOutPlans.swift */; };
+		7B11CE000000000000000003 /* TimeOutMonitor.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 7B11CE000000000000000008 /* TimeOutMonitor.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -32,6 +36,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 7A11CE00000000000000000E;
 			remoteInfo = LiveActivity;
+		};
+		7B11CE00000000000000000E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7B11CE00000000000000000A;
+			remoteInfo = TimeOutMonitor;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -43,6 +54,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				7A11CE00000000000000000C /* LiveActivity.appex in Embed Foundation Extensions */,
+				7B11CE000000000000000003 /* TimeOutMonitor.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -68,6 +80,12 @@
 		7A11CE000000000000000008 /* WorkoutLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivity.swift; sourceTree = "<group>"; };
 		7A11CE00000000000000000A /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		7A11CE00000000000000000B /* LiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		7B11CE000000000000000004 /* TimeOutMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeOutMonitor.swift; sourceTree = "<group>"; };
+		7B11CE000000000000000005 /* TimeOutPlans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TimeOutPlans.swift; path = "../../plugins/screen-time/ios/Sources/ForgeScreenTime/TimeOutPlans.swift"; sourceTree = SOURCE_ROOT; };
+		7B11CE000000000000000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		7B11CE000000000000000013 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		7B11CE000000000000000007 /* TimeOutMonitor.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TimeOutMonitor.entitlements; sourceTree = "<group>"; };
+		7B11CE000000000000000008 /* TimeOutMonitor.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TimeOutMonitor.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -86,6 +104,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7B11CE00000000000000000C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -95,6 +120,7 @@
 				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
 				504EC3061FED79650016851F /* App */,
 				7A11CE00000000000000000D /* LiveActivity */,
+				7B11CE000000000000000009 /* TimeOutMonitor */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -104,6 +130,7 @@
 			children = (
 				504EC3041FED79650016851F /* App.app */,
 				7A11CE00000000000000000B /* LiveActivity.appex */,
+				7B11CE000000000000000008 /* TimeOutMonitor.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -137,6 +164,18 @@
 			path = LiveActivity;
 			sourceTree = "<group>";
 		};
+		7B11CE000000000000000009 /* TimeOutMonitor */ = {
+			isa = PBXGroup;
+			children = (
+				7B11CE000000000000000004 /* TimeOutMonitor.swift */,
+				7B11CE000000000000000005 /* TimeOutPlans.swift */,
+				7B11CE000000000000000006 /* Info.plist */,
+				7B11CE000000000000000007 /* TimeOutMonitor.entitlements */,
+				7B11CE000000000000000013 /* PrivacyInfo.xcprivacy */,
+			);
+			path = TimeOutMonitor;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -153,6 +192,7 @@
 			);
 			dependencies = (
 				7A11CE000000000000000014 /* PBXTargetDependency */,
+				7B11CE00000000000000000F /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -179,6 +219,23 @@
 			productReference = 7A11CE00000000000000000B /* LiveActivity.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		7B11CE00000000000000000A /* TimeOutMonitor */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 7B11CE000000000000000010 /* Build configuration list for PBXNativeTarget "TimeOutMonitor" */;
+			buildPhases = (
+				7B11CE00000000000000000B /* Sources */,
+				7B11CE00000000000000000C /* Frameworks */,
+				7B11CE00000000000000000D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = TimeOutMonitor;
+			productName = TimeOutMonitor;
+			productReference = 7B11CE000000000000000008 /* TimeOutMonitor.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -194,6 +251,9 @@
 						ProvisioningStyle = Automatic;
 					};
 					7A11CE00000000000000000E = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					7B11CE00000000000000000A = {
 						CreatedOnToolsVersion = 26.0;
 					};
 				};
@@ -216,6 +276,7 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				7A11CE00000000000000000E /* LiveActivity */,
+				7B11CE00000000000000000A /* TimeOutMonitor */,
 			);
 		};
 /* End PBXProject section */
@@ -239,6 +300,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7B11CE00000000000000000D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7B11CE000000000000000014 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -266,6 +335,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		7B11CE00000000000000000B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7B11CE000000000000000001 /* TimeOutMonitor.swift in Sources */,
+				7B11CE000000000000000002 /* TimeOutPlans.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -273,6 +351,11 @@
 			isa = PBXTargetDependency;
 			target = 7A11CE00000000000000000E /* LiveActivity */;
 			targetProxy = 7A11CE000000000000000013 /* PBXContainerItemProxy */;
+		};
+		7B11CE00000000000000000F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 7B11CE00000000000000000A /* TimeOutMonitor */;
+			targetProxy = 7B11CE00000000000000000E /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -509,6 +592,56 @@
 			};
 			name = Release;
 		};
+		7B11CE000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = TimeOutMonitor/TimeOutMonitor.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TimeOutMonitor/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Forge;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.longledev.forge.TimeOutMonitor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		7B11CE000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = TimeOutMonitor/TimeOutMonitor.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TimeOutMonitor/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Forge;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.longledev.forge.TimeOutMonitor;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -535,6 +668,15 @@
 			buildConfigurations = (
 				7A11CE000000000000000016 /* Debug */,
 				7A11CE000000000000000017 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		7B11CE000000000000000010 /* Build configuration list for PBXNativeTarget "TimeOutMonitor" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7B11CE000000000000000011 /* Debug */,
+				7B11CE000000000000000012 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

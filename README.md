@@ -43,7 +43,7 @@ runs it on every pull request, and builds the iPhone app (unsigned) to catch nat
 
 - `Forge.Web/src`: the app. `store.ts` is your data on the phone, `api.ts` reads and writes it (and makes the
   lookups), `draft.ts` is the workout in progress, `workouts.ts` the PR and formatting logic, `pages/` the screens
-- `Forge.Web/plugins`: Forge's own native plugins (barcode scanner, Apple Health, Keychain)
+- `Forge.Web/plugins`: Forge's own native plugins (barcode scanner, Apple Health, Keychain, Screen Time)
 - `Forge.Web/ios`: the iPhone project Capacitor builds into
 
 ## iPhone app (TestFlight)

@@ -16,6 +16,7 @@ import {
   musclesWorked,
   nameWithEquipment,
   REGIONS,
+  searchMatches,
   tapChip,
   type Muscle,
   type MuscleFilter,
@@ -25,7 +26,8 @@ import { POSES } from './poses'
 const builtIns = builtInExercises.map((exercise) => exercise.name)
 
 it('has a catalog entry for every built-in, and none for anything else', () => {
-  expect(builtIns).toHaveLength(179)
+  expect(builtIns).toHaveLength(202) // 179 originals, and 23 machine and Smith machine lifts
+  expect(new Set(builtInExercises.map((exercise) => exercise.id)).size).toBe(202)
   expect(Object.keys(LIFTS).sort()).toEqual([...builtIns].sort())
 })
 
@@ -58,6 +60,7 @@ it.each([
   ['Kettlebell Swing (Kettlebell)', 'kettlebell'],
   ['Pull Apart (Band)', 'band'],
   ['zercher squat (barbell)', 'barbell'],
+  ['Squat (Smith Machine)', 'machine'],
   ['Pull Up', 'bodyweight'],
   ['Barbell Shrug', 'bodyweight'], // only equipment in parentheses counts
   ['Squat (Paused)', 'bodyweight'],
@@ -91,6 +94,19 @@ it('has a GIF in public/lifts for every lift animation, and none for a lift you 
   expect(readdirSync(folder).sort()).toEqual(named.sort())
   for (const file of named) expect(readFileSync(new URL(file, folder)).subarray(0, 6).toString()).toMatch(/^GIF8[79]a$/)
   expect(liftInfo({ name: 'Zercher Thing (Barbell)', muscleGroup: 'Legs' }).animation).toBeUndefined()
+})
+
+it.each([
+  ['deltoid fly', 'Reverse Pec Deck (Machine)', true], // by another name
+  ['delt fly machine', 'Reverse Pec Deck (Machine)', true], // words from both names, in any order
+  ['smith squat', 'Squat (Smith Machine)', true],
+  ['smith squat', 'Split Squat (Smith Machine)', true],
+  ['squat smith', 'Romanian Deadlift (Smith Machine)', false],
+  ['ench', 'Bench Press (Barbell)', false], // the start of a word, not the middle
+  ['', 'Push Up', true],
+  ['жим лёжа', 'Жим лёжа (Barbell)', true], // a lift you named in another alphabet
+])('searching %j finds %s: %s', (query, name, found) => {
+  expect(searchMatches({ name }, query)).toBe(found)
 })
 
 it.each([

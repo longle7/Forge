@@ -1,10 +1,9 @@
 import { Capacitor } from '@capacitor/core'
 import { builtInExercises } from './builtInExercises'
 import { read, write } from './cache'
-import { getKey } from './claudeKey'
 import { get, set, update } from './store'
 
-// Types mirror the Forge API responses (camelCase JSON).
+// What Forge keeps: the shapes saved on the phone (store.ts), the same as the old server's JSON.
 
 export interface Exercise {
   id: number
@@ -86,7 +85,22 @@ export interface Profile {
   restDayCalorieAdjust?: number // 0 or less: calories off the goal on rest days in the weekly plan, from carbs
 }
 
-/** A daily habit and its check-offs (the last 400 days). */
+/** What has to be done each day before a Time Out plan's apps unlock. */
+export type UnlockRules = Pick<Profile, 'unlockAfterWorkout' | 'unlockAfterMeals' | 'unlockAfterWeighIn' | 'unlockAfterHabits'>
+
+/**
+ * A Time Out plan: apps blocked until today's goals are met, or once they've been used for the daily limit. Which apps
+ * is kept by the iPhone (Apple's picker hands Forge only tokens it can't read or back up), so here it's just a count.
+ */
+export interface TimeOutPlan {
+  id: string // made up by the app
+  name: string
+  goals: UnlockRules
+  dailyLimitMinutes?: number | null // null or missing = no limit
+  appCount: number // apps, categories, and websites chosen
+}
+
+/** A daily habit and its check-offs. */
 export interface Habit {
   id: string // made up by the app
   name: string
@@ -168,7 +182,7 @@ export interface FoodEntry extends Nutrition, Micros {
   serving: string // "1 cup (227 g)"
   servings: number
   source: 'manual' | 'search' | 'label' | 'photo' | 'voice'
-  timesLogged?: Partial<Record<Meal, number>> // how often you've logged this food at each meal; only from /food-log/recent
+  timesLogged?: Partial<Record<Meal, number>> // how often you've logged this food at each meal; only from getRecentFoods
 }
 
 export type FoodEntryInput = Omit<FoodEntry, 'id'>
@@ -176,8 +190,7 @@ export type FoodEntryInput = Omit<FoodEntry, 'id'>
 /**
  * A food from search, per one serving. `grams`: grams (or ml) in that serving, when known, so it can be logged by
  * weight; `portions`: the household measures a generic food comes in, its serving first. `ai`: found by AI search, so
- * an estimate. `source`: where the numbers came from, when the app has to say so: an AI food's website (or
- * "estimate"), or "fatsecret".
+ * an estimate. `source`: where an AI food's numbers came from: its website, or "estimate".
  */
 export interface FoodResult extends Nutrition, Micros {
   name: string
@@ -268,13 +281,19 @@ const upsert = <T,>(list: T[], same: (x: T) => boolean, item: T) => (list.some(s
 
 const notFound = () => new Error("We couldn't find that. It may have been deleted.")
 
-export const getExercises = async () => byName([...builtInExercises, ...get('exercises')])
+// A built-in you'd already added under the same name yourself is left out: yours keeps its history, and it's one row.
+export async function getExercises() {
+  const yours = get('exercises')
+  const named = new Set(yours.map((e) => e.name.toLowerCase()))
+  return byName([...builtInExercises.filter((e) => !named.has(e.name.toLowerCase())), ...yours])
+}
 export async function addExercise(name: string, muscleGroup: string): Promise<Exercise> {
   const all = await getExercises()
   const trimmed = name.trim()
   if (all.some((e) => e.name.localeCompare(trimmed, undefined, { sensitivity: 'base' }) === 0)) throw new Error(`There's already an exercise called ${trimmed}.`)
   // From 10,000 up, clear of the server's IDs: one added before moveToPhone.ts brings the server's over can't clash.
-  const exercise = { id: Math.max(9_999, ...all.map((e) => e.id)) + 1, name: trimmed, muscleGroup, isCustom: true }
+  // After your own lifts only, so the built-ins numbered from 1,000,000 don't push it up.
+  const exercise = { id: Math.max(9_999, ...all.filter((e) => e.isCustom).map((e) => e.id)) + 1, name: trimmed, muscleGroup, isCustom: true }
   await update('exercises', (list) => [...list, exercise])
   return exercise
 }
@@ -338,6 +357,19 @@ export const checkHabit = (id: string, date: string, count: number) =>
       return { ...h, checks: (count > 0 ? [...others, { date, count }] : others).sort((a, b) => a.date.localeCompare(b.date)) }
     }),
   )
+
+/** Screen Time watches at most about 20 schedules for an app, and each plan uses one. */
+export const MAX_TIMEOUT_PLANS = 10
+/** In the order they were made. */
+export const getTimeOutPlans = async () => get('timeoutPlans')
+export async function saveTimeOutPlan(plan: TimeOutPlan): Promise<TimeOutPlan> {
+  const plans = get('timeoutPlans')
+  if (plans.length >= MAX_TIMEOUT_PLANS && !plans.some((p) => p.id === plan.id)) throw new Error(`You can have up to ${MAX_TIMEOUT_PLANS} plans.`)
+  const saved = { ...plan, name: plan.name.trim() || 'Time Out' }
+  await update('timeoutPlans', (list) => upsert(list, (p) => p.id === plan.id, saved))
+  return saved
+}
+export const deleteTimeOutPlan = (id: string) => update('timeoutPlans', (list) => list.filter((p) => p.id !== id))
 
 /** Oldest first, ready to chart. */
 export const getWeighIns = async () => [...get('weighIns')].sort((a, b) => a.date.localeCompare(b.date))
@@ -441,57 +473,10 @@ export async function saveRoutine(id: string, input: Omit<Routine, 'id'>): Promi
 /** Workouts started from it stay. */
 export const deleteRoutine = (id: string) => update('routines', (list) => list.filter((r) => r.id !== id))
 
-export const searchFoods = (query: string, signal?: AbortSignal) => api<FoodResult[]>(`/foods?q=${encodeURIComponent(query)}`, { signal })
-/** A food from search was logged: Forge's food catalog keeps it, so search finds it sooner, for everyone. */
-export const markFoodUsed = (food: FoodResult) =>
-  api<void>('/foods/used', { method: 'POST', body: JSON.stringify({ name: food.name, brand: food.brand, ai: food.ai }) })
-
-/** A food read from a photo, per one serving, for you to check before logging. */
-export interface ScannedFood extends Nutrition, Micros {
-  name: string // "" when the label doesn't show the product's name
-  serving: string // "1/2 cup (40 g)", or "150 g" for a food on a plate
-}
-
-// Claude takes a few seconds to read a photo or a description, and up to ~20 to look a food up on the web: allow
-// longer than ordinary requests.
-const SCAN_TIMEOUT_MS = 60_000
-
-// The header with your own Claude API key (claudeKey.ts), sent on AI requests and nowhere else.
-const claudeKeyHeader = (key: string) => ({ 'X-Anthropic-Key': key })
-
-// An AI request (/scan/*), with your own Claude API key when one is saved, so Anthropic bills your account.
-async function askClaude<T>(path: string, init: RequestInit): Promise<T> {
-  const key = await getKey()
-  return api<T>(path, key ? { ...init, headers: claudeKeyHeader(key) } : init)
-}
-
-const photoForm = (photo: Blob) => {
-  const form = new FormData()
-  form.append('image', photo, 'photo.jpg')
-  return { method: 'POST', body: form, signal: timeoutSignal(SCAN_TIMEOUT_MS) }
-}
-
-/** One serving of a packaged food, read from a photo of its Nutrition Facts label. */
-export const scanLabel = (photo: Blob) => askClaude<ScannedFood>('/scan/label', photoForm(photo))
-
-/** Each food on a plate, with an estimated portion, read from a photo. */
-export const scanMeal = (photo: Blob) => askClaude<ScannedFood[]>('/scan/meal', photoForm(photo))
-
-/** Each food in what you said you ate ("two eggs and toast"), with an estimated portion. */
-export const describeMeal = (text: string) =>
-  askClaude<ScannedFood[]>('/scan/describe', { method: 'POST', body: JSON.stringify({ text }), signal: timeoutSignal(SCAN_TIMEOUT_MS) })
-
-/** Foods matching what was typed into search, looked up on the web by Claude, for when search doesn't have it. Counts as a scan. */
-export const aiSearchFoods = (query: string) =>
-  askClaude<FoodResult[]>('/scan/search', { method: 'POST', body: JSON.stringify({ query }), signal: timeoutSignal(SCAN_TIMEOUT_MS) })
-
-/** Resolves if Anthropic takes `key` (a free call); rejects with what to show if not. */
-export const checkClaudeKey = (key: string) => api<void>('/scan/key-check', { method: 'POST', headers: claudeKeyHeader(key) })
-
 export const isNative = Capacitor.isNativePlatform()
 
-// ponytail: food search and AI scans still go through the Forge server, which wants an ID: an anonymous one made up on
-// this device. They move onto the phone too (straight to USDA, Open Food Facts, and Anthropic), and this goes with them.
+// ponytail: the one-time move from the old Forge server (moveToPhone.ts) still sends the anonymous ID made up on this
+// device; this goes when the server does.
 const USER_ID_KEY = 'forge.userId'
 let sessionUserId: string | undefined
 function userId(): string {

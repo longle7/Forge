@@ -5,6 +5,7 @@ import { loadDraft } from './draft'
 import { syncHealth } from './health'
 import { Icon, type IconName } from './icons'
 import { endWorkout, isLive } from './liveActivity'
+import { movePending } from './moveToPhone'
 import AddFoodPage from './pages/AddFoodPage'
 import CaloriesPage from './pages/CaloriesPage'
 import ExercisePage from './pages/ExercisePage'
@@ -24,6 +25,7 @@ import TimeOutPage from './pages/TimeOutPage'
 import WorkoutDetailPage from './pages/WorkoutDetailPage'
 import WorkoutsPage from './pages/WorkoutsPage'
 import { PrivacyPage, SupportPage, TermsPage } from './pages/LegalPages'
+import { watchLocks } from './screenTime'
 import Welcome from './Welcome'
 
 const TABS: { to: string; label: string; icon: IconName }[] = [
@@ -38,12 +40,16 @@ export default function App() {
   // Apple Health: bring in new Watch workouts when the app opens or comes back (syncHealth keeps it to every 5 minutes).
   useEffect(() => {
     const sync = () => {
-      if (!document.hidden) syncHealth().catch(() => {}) // offline or not allowed: next time
+      // Not before your data has come over from the old server: synced first, the phone's copy would win over it.
+      if (!document.hidden && !movePending()) syncHealth().catch(() => {}) // not allowed: next time
     }
     sync()
     document.addEventListener('visibilitychange', sync)
     return () => document.removeEventListener('visibilitychange', sync)
   }, [])
+
+  // Time Out: block or unblock each plan's apps as you log.
+  useEffect(() => watchLocks(), [])
 
   // A Live Activity left up when no workout is going (the app closed before it could end it) comes down at launch.
   useEffect(() => {
