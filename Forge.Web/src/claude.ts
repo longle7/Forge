@@ -10,6 +10,7 @@ import { tidy } from './foodSearch'
 export interface ScannedFood extends Nutrition, Micros {
   name: string // "" when the label doesn't show the product's name
   serving: string // "1/2 cup (40 g)", or "150 g" for a food on a plate
+  servings?: number // how many of that serving, when it isn't 1 ("2 eggs", worked out on the phone)
 }
 
 const API_URL = 'https://api.anthropic.com/v1'

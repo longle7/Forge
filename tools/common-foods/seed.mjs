@@ -160,7 +160,7 @@ export default [
   { name: "Pasta", aliases: ["spaghetti", "noodles", "penne"], fdcId: 169737, portion: "1 cup spaghetti not packed" },
   { name: "Whole wheat pasta", aliases: [], fdcId: 168910, portion: "1 cup spaghetti not packed" },
   { name: "Egg noodles", aliases: [], fdcId: 169732, portion: "1 cup" },
-  { name: "White bread", aliases: ["bread"], fdcId: 174924, portion: "1 slice" },
+  { name: "White bread", aliases: ["bread", "toast"], fdcId: 174924, portion: "1 slice" },
   { name: "Whole wheat bread", aliases: ["wheat bread"], fdcId: 172688, portion: "1 slice" },
   { name: "Multigrain bread", aliases: [], fdcId: 168013, portion: "1 slice regular", label: "1 slice" },
   { name: "Sourdough bread", aliases: ["sourdough", "french bread"], fdcId: 172675, portion: "1 oz" },

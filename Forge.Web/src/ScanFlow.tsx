@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
-import { isNative, MEALS, randomId, saveFoodEntry, type Meal } from './api'
+import { getRecentFoods, isNative, MEALS, randomId, saveFoodEntry, type Meal } from './api'
 import { base64, describeMeal, scanLabel, scanMeal, type ScannedFood } from './claude'
 import { getKey, useHasClaudeKey } from './claudeKey'
 import { AiErrorNotice, field, Notice, plainButton, primaryButton, Sheet, tintedButton } from './components'
@@ -7,6 +7,7 @@ import { Icon, type IconName } from './icons'
 import { haptic } from './notify'
 import { formatKcal, MICROS, optionalNumber } from './nutrition'
 import { parseLabel, rows } from './labelParse'
+import { parseMeal } from './mealParse'
 import { BarcodeScanner, giveScanConsent, hasScanConsent, shrinkPhoto } from './photo'
 import { useAction } from './usePolling'
 
@@ -20,7 +21,7 @@ type Item = { name: string; serving: string; servings: string; calories: string;
 const toItem = (food: ScannedFood): Item => ({
   name: food.name,
   serving: food.serving,
-  servings: '1',
+  servings: String(food.servings ?? 1),
   calories: String(food.calories),
   protein: String(food.protein),
   carbs: String(food.carbs),
@@ -47,7 +48,7 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
     setStep({ kind, at: 'reading' })
     try {
       const foods =
-        typeof input === 'string' ? await describeMeal(input)
+        typeof input === 'string' ? await readMeal(input)
         : kind === 'label' ? [await readLabel(input)]
         : await scanMeal(await shrinkPhoto(input))
       setStep({ kind, at: 'review', items: foods.map(toItem) })
@@ -137,6 +138,18 @@ async function readLabel(photo: File): Promise<ScannedFood> {
   if (onPhone?.confident) return onPhone.food
   if (onPhone && !(await getKey())) return onPhone.food
   return scanLabel(await shrinkPhoto(photo))
+}
+
+/**
+ * Say a Meal works out simple meals ("2 eggs and a slice of toast") on the phone first, from your recent foods and the
+ * everyday foods: free, and instant. Claude reads it only when the phone can't vouch for every food; without a Claude
+ * key, what the phone matched is still there to fix by hand.
+ */
+async function readMeal(text: string): Promise<ScannedFood[]> {
+  const onPhone = parseMeal(text, await getRecentFoods())
+  if (onPhone.confident) return onPhone.foods
+  if (onPhone.foods.length && !(await getKey())) return onPhone.foods
+  return describeMeal(text)
 }
 
 const tile = 'rounded-2xl bg-surface p-4 shadow-[0_1px_2px_rgb(42_31_26/0.06)] focus-within:ring-2 focus-within:ring-coral active:scale-[0.99]'
