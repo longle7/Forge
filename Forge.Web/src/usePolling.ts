@@ -8,7 +8,8 @@ interface PollState<T> {
 }
 
 // What each key reads from store.ts, so a save to another collection (a food on the Calories tab) doesn't read your
-// workouts and exercises again and re-render everything that uses them. Apple Health keys read none. A key not listed
+// workouts and exercises again and re-render everything that uses them. Apple Health keys read HealthKit, so they read
+// again when a Health sync brings something in (it saves the day's active calories, which grow all day). A key not listed
 // reads again after every save.
 const READS: [prefix: string, reads: Collection[]][] = [
   ['/workouts', ['workouts']],
@@ -23,7 +24,7 @@ const READS: [prefix: string, reads: Collection[]][] = [
   ['/timeout-plans', ['timeoutPlans']],
   ['/food-log', ['foodLog']],
   ['/activity', ['activity']],
-  ['health:', []],
+  ['health:', ['activity']],
 ]
 export const readsOf = (key: string) => READS.find(([prefix]) => key.startsWith(prefix))?.[1] ?? COLLECTIONS
 
