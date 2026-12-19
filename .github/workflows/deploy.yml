@@ -1,8 +1,7 @@
 name: Deploy
 
 # After CI passes on main, the website goes to Azure Static Web Apps (App Store Connect links to its privacy and terms
-# pages). SWA_DEPLOY_TOKEN is a repository secret; API_URL is the old Forge server, used only by the one-time move of
-# your data onto the phone (src/moveToPhone.ts).
+# pages). SWA_DEPLOY_TOKEN is a repository secret.
 on:
   workflow_run:
     workflows: [CI]
@@ -52,7 +51,6 @@ jobs:
       - name: Build
         working-directory: Forge.Web
         env:
-          VITE_API_URL: ${{ vars.API_URL }}
           VITE_USDA_API_KEY: ${{ secrets.USDA_API_KEY }}
         run: |
           npm ci
