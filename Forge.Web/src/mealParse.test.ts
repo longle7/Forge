@@ -49,6 +49,17 @@ describe('parseMeal', () => {
     expect(read('a bowl of oatmeal').confident).toBe(false)
   })
 
+  it("isn't sure of a cup of something added with no amount (coffee with milk is a splash)", () => {
+    expect(read('coffee with milk')).toEqual({ confident: false, foods: ['1 × Coffee [1 cup (237 g)]', '1 × 2% milk [1 cup (244 g)]'] })
+    expect(read('coffee with a cup of milk').confident).toBe(true)
+    expect(read('coffee and milk').confident).toBe(true)
+  })
+
+  it('never throws on odd input, and never takes an endless amount', () => {
+    for (const text of ['1/0 eggs', '/', '%%%', 'and and with', '...', '0 eggs', '1e999 eggs', 'x'.repeat(5000)]) expect(() => parseMeal(text, [])).not.toThrow()
+    expect(parseMeal('1/0 eggs', []).foods.every((f) => Number.isFinite(f.servings))).toBe(true)
+  })
+
   it('finds nothing in nothing', () => {
     expect(read('')).toEqual({ confident: false, foods: [] })
     expect(read('  ,  and ')).toEqual({ confident: false, foods: [] })

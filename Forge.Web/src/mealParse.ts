@@ -44,6 +44,7 @@ interface Said {
   amount: number
   unit?: string
   food: string
+  counted: boolean // an amount or unit was said
 }
 
 /** "a slice of toast" as 1, slice, "toast". */
@@ -60,14 +61,13 @@ function said(part: string): Said {
   const [first, ...rest] = text.split(' ')
   const unit = rest.length ? unitOf(first) : undefined
   if (unit) text = rest.join(' ')
-  return { amount, unit, food: text.replace(/^of\s+/, '').replace(/_/g, ' ').replace(/[.\s]+$/, '') }
+  return { amount, unit, food: text.replace(/^of\s+/, '').replace(/_/g, ' ').replace(/[.\s]+$/, ''), counted: !!value || !!unit }
 }
 
 function amountOf(word: string): number | undefined {
   const [top, bottom] = word.split('/')
-  if (bottom) return Number(top) / Number(bottom) || undefined
-  if (/^\d/.test(word)) return Number(word) || undefined
-  return NUMBERS[word.replace(/ of$/, '').replace(/^half an?$/, 'half')]
+  const value = bottom ? Number(top) / Number(bottom) : /^\d/.test(word) ? Number(word) : NUMBERS[word.replace(/ of$/, '').replace(/^half an?$/, 'half')]
+  return value && Number.isFinite(value) ? value : undefined // "1/0" isn't an amount
 }
 
 const scanned = (f: ScannedFood & { servings: number }): ScannedFood => ({
@@ -127,10 +127,11 @@ export function parseMeal(text: string, recent: FoodEntry[]): { foods: ScannedFo
   const names = recent.map((f) => f.name.toLowerCase()).filter((n) => JOINER.test(n))
   for (const name of [...names, ...EVERYDAY_JOINED].sort((a, b) => b.length - a.length)) joined = joined.replaceAll(name, name.replace(/ /g, '_'))
 
-  const parts = joined
-    .split(/[,;]|\.(?!\d)|\b(?:and|with|plus)\b/)
-    .map(said)
-    .filter((p) => p.food)
+  const pieces = joined.split(/([,;]|\.(?!\d)|\b(?:and|with|plus)\b)/) // with the joiners, at odd indexes
+  const parts = pieces.flatMap((piece, i) => (i % 2 ? [] : [{ ...said(piece), added: pieces[i - 1] === 'with' }])).filter((p) => p.food)
   const found = parts.map((p) => fromRecent(p, recent) ?? fromEveryday(p))
-  return { foods: found.flatMap((f) => (f ? [f.food] : [])), confident: parts.length > 0 && found.every((f) => f?.sure) }
+  // Something added "with" no amount ("coffee with milk") is a splash or a spoonful, not a cup: a cup-sized serving
+  // of it is left to Claude, or to you.
+  const sure = (f: (typeof found)[number], i: number) => f?.sure && !(parts[i].added && !parts[i].counted && /\bcups?\b/.test(f.food.serving))
+  return { foods: found.flatMap((f) => (f ? [f.food] : [])), confident: parts.length > 0 && found.every(sure) }
 }
