@@ -34,6 +34,8 @@ export default function SettingsPage() {
       await eraseAll()
       saveDraft(undefined)
       for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY]) write(key, null)
+      // What the old server version left behind (its sign-in, unsent saves, ID, and cached copies of your data).
+      for (const key of ['forge.token', 'forge.outbox', 'forge.userId', ...Object.keys(localStorage).filter((k) => k.startsWith('forge.cache.'))]) write(key, null)
       forgetHealth()
       await removeKey()
       setMessage('Your data was erased. Forge starts fresh on this phone.')

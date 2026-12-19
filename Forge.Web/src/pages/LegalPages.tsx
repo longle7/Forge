@@ -155,9 +155,8 @@ export function PrivacyPage() {
 
       <Section title="If you used Forge before December 2026">
         <p>
-          Forge used to keep what you logged on our server, under your Sign in with Apple account. The first time you open
-          this version, it copies that data to your phone, once. We'll delete the server and its copy when we shut it down;
-          email <Email /> to have yours deleted sooner.
+          Forge used to keep what you logged on our server, under your Sign in with Apple account. We'll delete the server
+          and its copy when we shut it down; email <Email /> to have yours deleted sooner.
         </p>
       </Section>
 
