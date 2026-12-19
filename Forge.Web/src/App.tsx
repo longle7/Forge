@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router'
 import { ErrorBoundary, NotFound } from './components'
 import { loadDraft } from './draft'
@@ -6,27 +6,31 @@ import { syncHealth } from './health'
 import { Icon, type IconName } from './icons'
 import { endWorkout, isLive } from './liveActivity'
 import { movePending } from './moveToPhone'
-import AddFoodPage from './pages/AddFoodPage'
-import CaloriesPage from './pages/CaloriesPage'
-import ExercisePage from './pages/ExercisePage'
-import ExercisesPage from './pages/ExercisesPage'
-import MaxesPage from './pages/MaxesPage'
-import HabitsPage from './pages/HabitsPage'
-import HistoryPage from './pages/HistoryPage'
 import HomePage from './pages/HomePage'
 import LoggerPage from './pages/LoggerPage'
-import LogWorkoutPage from './pages/LogWorkoutPage'
-import PlanDayPage from './pages/PlanDayPage'
-import ProgressPage from './pages/ProgressPage'
-import RoutinePage from './pages/RoutinePage'
-import SettingsPage from './pages/SettingsPage'
-import SetupPage from './pages/SetupPage'
-import TimeOutPage from './pages/TimeOutPage'
-import WorkoutDetailPage from './pages/WorkoutDetailPage'
 import WorkoutsPage from './pages/WorkoutsPage'
-import { PrivacyPage, SupportPage, TermsPage } from './pages/LegalPages'
 import { watchLocks } from './screenTime'
 import Welcome from './Welcome'
+
+// Launch needs only Home, Workouts and the logger; every other page loads the first time it opens.
+const AddFoodPage = lazy(() => import('./pages/AddFoodPage'))
+const CaloriesPage = lazy(() => import('./pages/CaloriesPage'))
+const ExercisePage = lazy(() => import('./pages/ExercisePage'))
+const ExercisesPage = lazy(() => import('./pages/ExercisesPage'))
+const MaxesPage = lazy(() => import('./pages/MaxesPage'))
+const HabitsPage = lazy(() => import('./pages/HabitsPage'))
+const HistoryPage = lazy(() => import('./pages/HistoryPage'))
+const LogWorkoutPage = lazy(() => import('./pages/LogWorkoutPage'))
+const PlanDayPage = lazy(() => import('./pages/PlanDayPage'))
+const ProgressPage = lazy(() => import('./pages/ProgressPage'))
+const RoutinePage = lazy(() => import('./pages/RoutinePage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const SetupPage = lazy(() => import('./pages/SetupPage'))
+const TimeOutPage = lazy(() => import('./pages/TimeOutPage'))
+const WorkoutDetailPage = lazy(() => import('./pages/WorkoutDetailPage'))
+const PrivacyPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.PrivacyPage })))
+const TermsPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.TermsPage })))
+const SupportPage = lazy(() => import('./pages/LegalPages').then((m) => ({ default: m.SupportPage })))
 
 const TABS: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Home', icon: 'home' },
@@ -75,36 +79,40 @@ export default function App() {
 function Pages() {
   const { pathname } = useLocation()
   return (
-    // Keyed by page so moving to another page clears a crash.
-    <ErrorBoundary key={pathname}>
-      {/* New for each page (the boundary is keyed by it), so every page change plays the enter animation. */}
-      <div className="page-enter space-y-4">
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/workouts" element={<WorkoutsPage />} />
-          <Route path="/workouts/active" element={<LoggerPage />} />
-          <Route path="/workouts/history" element={<HistoryPage />} />
-          <Route path="/workouts/log" element={<LogWorkoutPage />} />
-          <Route path="/workouts/history/:id" element={<WorkoutDetailPage />} />
-          <Route path="/workouts/exercises" element={<ExercisesPage />} />
-          <Route path="/workouts/maxes" element={<MaxesPage />} />
-          <Route path="/workouts/exercises/:id" element={<ExercisePage />} />
-          <Route path="/workouts/plan/:day" element={<PlanDayPage />} />
-          <Route path="/workouts/routines/:id" element={<RoutinePage />} />
-          <Route path="/calories" element={<CaloriesPage />} />
-          <Route path="/calories/add" element={<AddFoodPage />} />
-          <Route path="/setup" element={<SetupPage />} />
-          <Route path="/habits" element={<HabitsPage />} />
-          <Route path="/timeout" element={<TimeOutPage />} />
-          <Route path="/progress" element={<ProgressPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/privacy" element={<PrivacyPage />} />
-          <Route path="/terms" element={<TermsPage />} />
-          <Route path="/support" element={<SupportPage />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </div>
-    </ErrorBoundary>
+    // Page changes are transitions, so while a page's code loads, the page you're on stays up. Outside the keyed
+    // boundary on purpose: a Suspense new on each page would blank it instead.
+    <Suspense>
+      {/* Keyed by page so moving to another page clears a crash. */}
+      <ErrorBoundary key={pathname}>
+        {/* New for each page (the boundary is keyed by it), so every page change plays the enter animation. */}
+        <div className="page-enter space-y-4">
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/workouts" element={<WorkoutsPage />} />
+            <Route path="/workouts/active" element={<LoggerPage />} />
+            <Route path="/workouts/history" element={<HistoryPage />} />
+            <Route path="/workouts/log" element={<LogWorkoutPage />} />
+            <Route path="/workouts/history/:id" element={<WorkoutDetailPage />} />
+            <Route path="/workouts/exercises" element={<ExercisesPage />} />
+            <Route path="/workouts/maxes" element={<MaxesPage />} />
+            <Route path="/workouts/exercises/:id" element={<ExercisePage />} />
+            <Route path="/workouts/plan/:day" element={<PlanDayPage />} />
+            <Route path="/workouts/routines/:id" element={<RoutinePage />} />
+            <Route path="/calories" element={<CaloriesPage />} />
+            <Route path="/calories/add" element={<AddFoodPage />} />
+            <Route path="/setup" element={<SetupPage />} />
+            <Route path="/habits" element={<HabitsPage />} />
+            <Route path="/timeout" element={<TimeOutPage />} />
+            <Route path="/progress" element={<ProgressPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/privacy" element={<PrivacyPage />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="/support" element={<SupportPage />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </div>
+      </ErrorBoundary>
+    </Suspense>
   )
 }
 
