@@ -80,6 +80,10 @@ export const get = <K extends Collection>(name: K): Data[K] => data[name]
 
 // Saves of one collection run one after another, so an older copy never lands after a newer one.
 const saving = new Map<Collection, Promise<void>>()
+// Collections with a save waiting its turn. It writes the collection as it is when it starts, so changes made before
+// then join it: a burst of changes is one write of the whole file, not one each. Nothing waits on a timer, so leaving
+// the app never strands a change that isn't on its way to disk.
+const queued = new Set<Collection>()
 
 async function persist(name: Collection, text: string) {
   if (!native) {
@@ -102,10 +106,15 @@ async function persist(name: Collection, text: string) {
 export function set<K extends Collection>(name: K, value: Data[K]): Promise<void> {
   data = { ...data, [name]: value }
   window.dispatchEvent(new Event(CHANGED))
-  const text = JSON.stringify(value)
-  const saved = (saving.get(name) ?? Promise.resolve()).catch(() => {}).then(() => persist(name, text))
-  saving.set(name, saved)
-  return saved
+  if (!queued.has(name)) {
+    queued.add(name)
+    const saved = (saving.get(name) ?? Promise.resolve()).catch(() => {}).then(() => {
+      queued.delete(name)
+      return persist(name, JSON.stringify(data[name]))
+    })
+    saving.set(name, saved)
+  }
+  return saving.get(name)!
 }
 
 /** `set` with a change worked out from the collection as it is now. */
