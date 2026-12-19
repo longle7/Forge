@@ -82,7 +82,7 @@ export interface LiftInfo {
   pattern: Pattern
   pose: Pose
   cues: string[] // form cues, a few words each
-  animation?: string // public/lifts/<animation>.gif, ExerciseDB's of this exact lift; none if it had no good match
+  animation?: string // public/lifts/<animation>.webp, ExerciseDB's of this exact lift; none if it had no good match
   regions?: Region[] // the parts of its main muscles it favors, only where that's well established
   aka?: string[] // other names gyms use for it, so a search for "deltoid fly" finds Reverse Pec Deck
 }
