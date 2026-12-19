@@ -13,7 +13,19 @@ export interface ScannedFood extends Nutrition, Micros {
 }
 
 const API_URL = 'https://api.anthropic.com/v1'
-const MODEL = 'claude-opus-5-5'
+// The cheapest model that does each job well. Reading a label and listing foods from words is transcription and
+// arithmetic: Haiku. Judging portions on a plate and looking up a menu on the web take Sonnet. max_tokens fits each
+// answer (a label is ~150 tokens, a meal ~80 per food, plus low-effort thinking) with room to spare: a cut-off answer
+// is unreadable, so it errs high.
+interface Feature {
+  model: string
+  maxTokens: number
+  searchTheWeb?: boolean
+}
+const LABEL: Feature = { model: 'claude-haiku-5-5', maxTokens: 2048 }
+const SAID_MEAL: Feature = { model: 'claude-haiku-5-5', maxTokens: 4096 }
+const MEAL_PHOTO: Feature = { model: 'claude-sonnet-5-5', maxTokens: 4096 }
+const SEARCH: Feature = { model: 'claude-sonnet-5-5', maxTokens: 8192, searchTheWeb: true }
 // Claude takes a few seconds to read a photo or a description, and up to ~20 to look a food up on the web.
 const SCAN_TIMEOUT_MS = 60_000
 
@@ -120,25 +132,25 @@ interface SearchedFood extends MealItem {
 
 /** One serving of a packaged food, read from a photo of its Nutrition Facts label. */
 export async function scanLabel(photo: Blob): Promise<ScannedFood> {
-  const label = await ask<LabelReading>(await image(photo), LABEL_INSTRUCTIONS, LABEL_SCHEMA, 'that photo')
+  const label = await ask<LabelReading>(await image(photo), LABEL_INSTRUCTIONS, LABEL_SCHEMA, 'that photo', LABEL)
   if (!label.found) throw new Error("Couldn't find a nutrition label in that photo. Try again with the whole label in view.")
   return { ...nutrition(label), name: label.name.trim(), serving: label.serving.trim() || '1 serving' }
 }
 
 /** Each food on a plate, with an estimated portion, read from a photo. */
 export const scanMeal = async (photo: Blob) =>
-  foods(await ask<{ items: MealItem[] }>(await image(photo), MEAL_INSTRUCTIONS, MEAL_SCHEMA, 'that photo'), "Couldn't spot any food in that photo. Try again with the plate in view.")
+  foods(await ask<{ items: MealItem[] }>(await image(photo), MEAL_INSTRUCTIONS, MEAL_SCHEMA, 'that photo', MEAL_PHOTO), "Couldn't spot any food in that photo. Try again with the plate in view.")
 
 /** Each food in what you said you ate ("two eggs and toast"), with an estimated portion. */
 export const describeMeal = async (text: string) =>
   foods(
-    await ask<{ items: MealItem[] }>({ type: 'text', text: text.trim().slice(0, 1000) }, DESCRIPTION_INSTRUCTIONS, MEAL_SCHEMA, 'that'),
+    await ask<{ items: MealItem[] }>({ type: 'text', text: text.trim().slice(0, 1000) }, DESCRIPTION_INSTRUCTIONS, MEAL_SCHEMA, 'that', SAID_MEAL),
     'Couldn\'t pick out any food in that. Try saying what you ate, like "two eggs and toast".',
   )
 
 /** Foods matching what was typed into search, looked up on the web by Claude (3 searches at most), best match first. */
 export async function aiSearchFoods(query: string): Promise<FoodResult[]> {
-  const reading = await ask<{ foods: SearchedFood[] }>({ type: 'text', text: query.trim().slice(0, 100) }, SEARCH_INSTRUCTIONS, SEARCH_SCHEMA, 'that', true)
+  const reading = await ask<{ foods: SearchedFood[] }>({ type: 'text', text: query.trim().slice(0, 100) }, SEARCH_INSTRUCTIONS, SEARCH_SCHEMA, 'that', SEARCH)
   const found = reading.foods
     .filter((f) => f.name.trim() && f.calories <= MAX_CALORIES && [f.grams, f.calories, f.protein, f.carbs, f.fat, f.fiber, f.sugar, f.sodium].every((n) => n == null || n >= 0))
     // Cut to what a food log entry holds, so a wordy answer still logs.
@@ -191,9 +203,12 @@ async function send(init: RequestInit): Promise<Response> {
 }
 
 // `food` (a photo, or the words) comes first, then the instructions for it. `what` names it in error messages. With
-// `searchTheWeb`, Claude may search the web (the API runs the searches; a turn it pauses is sent back as it came, to
+// `feature.searchTheWeb`, Claude may search the web (the API runs the searches; a turn it pauses is sent back as it came, to
 // carry on) and answers by calling report_foods; otherwise it answers with structured output.
-async function ask<T>(food: object, instructions: string, schema: { required: string[] }, what: string, searchTheWeb = false): Promise<T> {
+async function ask<T>(food: object, instructions: string, schema: { required: string[] }, what: string, feature: Feature): Promise<T> {
+  const { model, maxTokens, searchTheWeb } = feature
+  // A safety decline (very unlikely for food) is retried by a fallback model within the call; Haiku has none.
+  const fallback = !model.startsWith('claude-haiku')
   const key = await getKey()
   if (!key) throw new Error('Add your Claude API key in Settings to use AI features.')
   const signal = timeoutSignal(SCAN_TIMEOUT_MS)
@@ -203,12 +218,11 @@ async function ask<T>(food: object, instructions: string, schema: { required: st
   for (let resumes = 0; ; resumes++) {
     const response = await send({
       method: 'POST',
-      // A safety decline (very unlikely for food) is retried by a fallback model within this call.
-      headers: { ...headers(key), 'content-type': 'application/json', 'anthropic-beta': 'server-side-fallback-2026-07-01' },
+      headers: { ...headers(key), 'content-type': 'application/json', ...(fallback && { 'anthropic-beta': 'server-side-fallback-2026-07-01' }) },
       body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 16000,
-        fallbacks: 'default', // the API picks the fallback by refusal category
+        model,
+        max_tokens: maxTokens,
+        ...(fallback && { fallbacks: 'default' }), // the API picks the fallback by refusal category
         system: SYSTEM_PROMPT,
         // Reading a label or looking up a food is quick work: low effort keeps each scan fast and inexpensive.
         output_config: searchTheWeb ? { effort: 'low' } : { effort: 'low', format: { type: 'json_schema', schema } },

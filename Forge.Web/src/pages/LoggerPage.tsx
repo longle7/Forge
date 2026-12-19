@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useNavigate } from 'react-router'
 import { getExercises, getMaxes, getWorkouts, isCardio, saveWorkout, type Exercise, type TestedMax, type Workout, type WorkoutSet } from '../api'
 import { readJson, write } from '../cache'
@@ -34,7 +34,6 @@ import {
   platesPerSide,
   plural,
   previousFor,
-  previousSets,
   recentExercises,
   recentSessions,
   SET_KINDS,
@@ -43,6 +42,15 @@ import {
   suggestWeight,
 } from '../workouts'
 import { estimatedMax } from '../maxes'
+
+/** `fn`, keeping each answer: for an exercise's history, which stays the same while you log. */
+function remember<T>(fn: (exerciseId: number) => T): (exerciseId: number) => T {
+  const answers = new Map<number, T>()
+  return (exerciseId) => {
+    if (!answers.has(exerciseId)) answers.set(exerciseId, fn(exerciseId))
+    return answers.get(exerciseId)!
+  }
+}
 
 /** Rest after a checked-off set: 90 seconds, unless you choose another length for the exercise (kept on this device). */
 const REST_SECONDS = 90
@@ -147,11 +155,15 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     draft.exercises.map((ex, i) => (i !== e ? ex : { ...ex, sets: ex.sets.map((set, j) => (j !== s ? set : { ...set, ...change })) }))
 
   const excludeId = draft.editing ? draft.id : undefined
-  const previous = (exerciseId: number) => previousSets(workouts, exerciseId, excludeId)
+  // Your history doesn't change while you log, but the page renders on every keystroke and every second (the clock),
+  // so each exercise's last 3 workouts and best before today are worked out once.
+  const sessions = useMemo(() => remember((exerciseId: number) => recentSessions(workouts, exerciseId, excludeId, 3)), [workouts, excludeId])
+  const bestBefore = useMemo(() => remember((exerciseId: number) => estimatedMax(workouts.filter((w) => w.id !== draft.id), tested, exerciseId)?.value), [workouts, tested, draft.id])
+  const previous = (exerciseId: number) => sessions(exerciseId)[0] ?? []
   // The weight to try for set `s`, from the last 3 workouts with this exercise and the sets checked off so far.
   const suggestionFor = (ex: DraftExercise, s: number) =>
     suggestWeight({
-      history: recentSessions(workouts, ex.exerciseId, excludeId, 3),
+      history: sessions(ex.exerciseId),
       today: ex.sets.map((set) => toSet(ex.exerciseId, set)),
       index: s,
       sets: ex.sets,
@@ -346,7 +358,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     const pr = livePr(workouts, ex.exerciseId, done, draft.editing ? draft.id : undefined)
     // The best estimated 1-rep max checked off so far, next to your best before this workout.
     const bestToday = Math.max(0, ...done.filter((s) => s && isLift(s)).map((s) => oneRepMax(s!.weight, s!.reps)))
-    const bestBefore = bestToday ? estimatedMax(workouts.filter((w) => w.id !== draft.id), tested, ex.exerciseId)?.value : undefined
+    const best = bestToday ? bestBefore(ex.exerciseId) : undefined
     const labels = setLabels(ex.sets)
     const menu = (
       <ExerciseMenu
@@ -449,7 +461,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
           </div>
           {bestToday > 0 && (
             <p className="mt-2 text-[13px] text-muted tabular-nums">
-              Est. 1-rep max today {showWeight(bestToday, true)}{bestBefore ? ` · best ${showWeight(bestBefore, true)}` : ''}
+              Est. 1-rep max today {showWeight(bestToday, true)}{best ? ` · best ${showWeight(best, true)}` : ''}
             </p>
           )}
           <button onClick={() => addSet(e)} className={`mt-2 ${plainButton}`}>

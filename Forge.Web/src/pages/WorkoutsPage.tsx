@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { deleteRoutine, getExercises, getPlan, getRoutines, getWorkouts, isCardio, type PlanDay, type Routine, type Workout } from '../api'
-import { Card, dangerButton, Group, Notice, Page, plainButton, primaryButton, SectionTitle, Sheet, Status, tintedButton, WorkoutRow } from '../components'
+import { Card, dangerButton, DayDot, Group, Notice, Page, plainButton, primaryButton, SectionTitle, Sheet, Status, tintedButton, WorkoutRow } from '../components'
 import { addDays, DAY_NAMES, localDate, weekday } from '../dates'
 import { emptyDraft, loadDraft, planDraft, repeatDraft, routineDraft, saveDraft, useStartWorkout, type Draft } from '../draft'
 import { Icon } from '../icons'
@@ -9,14 +9,13 @@ import { planFor, workedOut } from '../plan'
 import { dayLink, DOT_LABELS, weekStatuses } from '../progress'
 import { failure, useAction, useNow, usePolling } from '../usePolling'
 import { exerciseNames, filterWorkouts, formatDay, formatTime, groupSets, personalRecords, plural, setsSummary } from '../workouts'
-import { DayDot } from './ProgressPage'
 
 /** The Workouts tab: today's workout, this week's plan, your routines, recent history, the exercise list, and your maxes. */
 export default function WorkoutsPage() {
   const today = localDate(useNow(60_000))
   const workouts = usePolling(getWorkouts, '/workouts')
   const plan = usePolling(getPlan, '/plan')
-  const records = personalRecords(workouts.data ?? [])
+  const records = useMemo(() => personalRecords(workouts.data ?? []), [workouts.data])
   // Logged and Apple Watch workouts apart, so a month of Watch walks can't push your lifts out of sight.
   const logged = filterWorkouts(workouts.data ?? [], 'logged').slice(0, 3)
   const watch = filterWorkouts(workouts.data ?? [], 'watch').slice(0, 3)

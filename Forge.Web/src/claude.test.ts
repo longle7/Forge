@@ -32,7 +32,7 @@ const photo = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: 'imag
 afterEach(() => storage.set('forge.claudeKey', 'sk-ant-test'))
 
 describe('Scan a Label', () => {
-  it('sends the photo with the schema, fallback and key, and reads one serving, rounded', async () => {
+  it('sends the photo to Haiku with the schema and key, and reads one serving, rounded', async () => {
     const sent = anthropic(answer({ found: true, name: ' Rolled Oats ', serving: '1/2 cup (40 g)', calories: 150.4, protein: 5.04, carbs: 27, fat: 3, fiber: 4, sugar: 1, sodium: 0.4 }))
 
     expect(await scanLabel(photo)).toEqual({ name: 'Rolled Oats', serving: '1/2 cup (40 g)', calories: 150, protein: 5, carbs: 27, fat: 3, fiber: 4, sugar: 1, sodium: 0 })
@@ -43,10 +43,11 @@ describe('Scan a Label', () => {
       'x-api-key': 'sk-ant-test',
       'anthropic-version': '2026-10-21',
       'anthropic-dangerous-direct-browser-access': 'true',
-      'anthropic-beta': 'server-side-fallback-2026-07-01',
       'content-type': 'application/json',
     })
-    expect(body).toMatchObject({ model: 'claude-opus-5-5', max_tokens: 16000, fallbacks: 'default', output_config: { effort: 'low', format: { type: 'json_schema' } } })
+    expect(headers['anthropic-beta']).toBeUndefined() // Haiku has no server-side fallback
+    expect(body).toMatchObject({ model: 'claude-haiku-5-5', max_tokens: 2048, output_config: { effort: 'low', format: { type: 'json_schema' } } })
+    expect(body.fallbacks).toBeUndefined()
     expect(body.tools).toBeUndefined() // no web search for a label
     expect(body.output_config.format.schema).toMatchObject({ additionalProperties: false, required: expect.arrayContaining(['found', 'sodium']) })
     expect(body.messages[0].content[0]).toEqual({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: '/9j/4A==' } })
@@ -65,11 +66,13 @@ describe('Scan a Label', () => {
 
 describe('Snap a Meal and Say a Meal', () => {
   it('lists each food with its portion, dropping nameless ones', async () => {
-    anthropic(answer({ items: [
+    const sent = anthropic(answer({ items: [
       { name: 'Grilled chicken breast', grams: 150.4, calories: 248, protein: 46, carbs: 0, fat: 5.4, fiber: 0, sugar: 0, sodium: 104 },
       { name: ' ', grams: 10, calories: 10, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0, sodium: 0 },
     ] }))
     expect(await scanMeal(photo)).toEqual([{ name: 'Grilled chicken breast', serving: '150 g', calories: 248, protein: 46, carbs: 0, fat: 5.4, fiber: 0, sugar: 0, sodium: 104 }])
+    expect(sent[0].headers['anthropic-beta']).toBe('server-side-fallback-2026-07-01')
+    expect(sent[0].body).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 4096, fallbacks: 'default' })
   })
 
   it('sends the words instead of a photo, and says so when there is no food', async () => {
@@ -78,6 +81,7 @@ describe('Snap a Meal and Say a Meal', () => {
     expect(sent[0].body.messages[0].content.map((c: { type: string }) => c.type)).toEqual(['text', 'text'])
     expect(sent[0].body.messages[0].content[0].text).toBe('two scrambled eggs')
     expect(sent[0].body.output_config.format.schema.required).toEqual(['items'])
+    expect(sent[0].body).toMatchObject({ model: 'claude-haiku-5-5', max_tokens: 4096 })
   })
 })
 
@@ -101,6 +105,7 @@ describe('Search with AI', () => {
     expect(foods.slice(2).map((f) => [f.name.length, f.brand?.length, f.serving.length, f.source?.length])).toEqual([[200, 100, 100, 100]])
     const { body } = sent[0]
     expect(body.messages[0].content[0].text).toBe('chipotle chicken bowl')
+    expect(body).toMatchObject({ model: 'claude-sonnet-5-5', max_tokens: 8192, fallbacks: 'default' })
     expect(body.tools[0]).toEqual({ type: 'web_search_20260318', name: 'web_search', max_uses: 3 })
     expect(body.tools[1]).toMatchObject({ name: 'report_foods', strict: true, input_schema: { type: 'object', additionalProperties: false, required: ['foods'] } })
     expect(body.tools[1].input_schema.properties.foods.items.required).toContain('source')
