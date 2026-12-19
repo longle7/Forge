@@ -52,9 +52,10 @@ No Mac needed: `.github/workflows/testflight.yml` builds the app on a GitHub Mac
 it to the testers. Run it from Actions, or `gh workflow run testflight.yml -f notes="What's new"`; the top of that file
 lists its options and the App Store Connect key secrets it needs.
 
-## Website (Azure)
+## Website (GitHub Pages)
 
-The same web app is also a website, on Azure Static Web Apps (`forge-web`, Free): App Store Connect links to its
-privacy and terms pages. Merging to `main` deploys it once CI passes (`.github/workflows/deploy.yml`, with the
-`SWA_DEPLOY_TOKEN` secret). Its security headers are in `Forge.Web/public/staticwebapp.config.json`: **a new service
-the app calls must be added to `connect-src` there**, or the website can't reach it.
+The same web app is also a website, on GitHub Pages (free for a public repo) at https://longle7.github.io/Forge/: App
+Store Connect links to its [privacy](https://longle7.github.io/Forge/privacy),
+[terms](https://longle7.github.io/Forge/terms) and [support](https://longle7.github.io/Forge/support) pages. Merging
+to `main` deploys it once CI passes (`.github/workflows/deploy.yml`). Its Content Security Policy is a meta tag that
+workflow adds: **a new service the app calls must be added to `connect-src` there**, or the website can't reach it.
