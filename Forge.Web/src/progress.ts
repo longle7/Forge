@@ -15,9 +15,13 @@ export function plannedDays(plan: PlanDay[], workouts: Workout[], from: string, 
   const start = planStart(plan)
   if (!start) return []
   const trained = new Set(workouts.map(workoutDay))
+  const planned = new Set(plan.map((p) => p.dayOfWeek))
   const days: { day: string; done: boolean }[] = []
-  for (let day = from > start ? from : start; day <= today; day = addDays(day, 1)) {
-    if (!planFor(plan, day)) continue
+  // One date stepped a day at a time, as addDays does, without reading each day back from text twice: streak walks
+  // every day since the plan started.
+  const date = parseDate(from > start ? from : start)
+  for (let day = localDate(date); day <= today; date.setDate(date.getDate() + 1), day = localDate(date)) {
+    if (!planned.has(date.getDay())) continue
     const done = trained.has(day)
     if (day === today && !done) continue
     days.push({ day, done })
