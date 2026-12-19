@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { achievementStats, newlyEarned } from '../achievements'
 import { deleteWorkout, getExercises, getPlan, getProfile, getRoutines, getWorkouts, randomId, saveRoutine, type Exercise, type Routine, type Workout, type WorkoutSet } from '../api'
@@ -55,7 +55,8 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
   const byId = new Map(exercises.data?.map((e) => [e.id, e]))
   const names = new Map(exercises.data?.map((e) => [e.id, e.name]))
   // groupSets keeps the same set objects, so PRs are looked up by object.
-  const prs = personalRecords(workouts).get(workout.id) ?? new Set()
+  const records = useMemo(() => personalRecords(workouts), [workouts])
+  const prs = records.get(workout.id) ?? new Set()
   const routine = routines.data?.find((r) => r.id === routineId) // the one this workout was started from, if any
 
   // Repeat and Edit both open a workout in the logger.
@@ -184,7 +185,11 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
 function NewBadges({ workout, workouts }: { workout: Workout; workouts: Workout[] }) {
   const plan = usePolling(getPlan, '/plan')
   // The plan sets each week's streak goal, so badges wait for it.
-  const badges = plan.data ? newlyEarned(achievementStats(workouts.filter((w) => w.id !== workout.id), plan.data), achievementStats(workouts, plan.data)) : []
+  // Worked out once, not again each time the page around it renders (Share, a message).
+  const badges = useMemo(
+    () => (plan.data ? newlyEarned(achievementStats(workouts.filter((w) => w.id !== workout.id), plan.data), achievementStats(workouts, plan.data)) : []),
+    [workouts, workout.id, plan.data],
+  )
   const earned = badges.length > 0
   useEffect(() => {
     if (earned) void haptic('success')

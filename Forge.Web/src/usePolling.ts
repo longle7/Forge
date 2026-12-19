@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CHANGED } from './store'
+import { CHANGED, COLLECTIONS, get, type Collection } from './store'
 
 interface PollState<T> {
   data: T | undefined
@@ -7,9 +7,29 @@ interface PollState<T> {
   updatedAt: Date | undefined
 }
 
+// What each key reads from store.ts, so a save to another collection (a food on the Calories tab) doesn't read your
+// workouts and exercises again and re-render everything that uses them. Apple Health keys read none. A key not listed
+// reads again after every save.
+const READS: [prefix: string, reads: Collection[]][] = [
+  ['/workouts', ['workouts']],
+  ['/exercises', ['exercises']],
+  ['/maxes', ['maxes']],
+  ['/profile', ['profile']],
+  ['/plan', ['plan']],
+  ['/habits', ['habits']],
+  ['/weigh-ins', ['weighIns']],
+  ['/routines', ['routines']],
+  ['/saved-meals', ['savedMeals']],
+  ['/timeout-plans', ['timeoutPlans']],
+  ['/food-log', ['foodLog']],
+  ['/activity', ['activity']],
+  ['health:', []],
+]
+export const readsOf = (key: string) => READS.find(([prefix]) => key.startsWith(prefix))?.[1] ?? COLLECTIONS
+
 /**
- * Calls `fetcher` when mounted, when `key` changes, and whenever your data changes (store.ts), so every open page
- * shows a save at once. `key` names what's read (its old API path), so a new key starts empty, not with the last key's
+ * Calls `fetcher` when mounted, when `key` changes, and whenever the data it reads changes (store.ts), so every open
+ * page shows a save at once. `key` names what's read (its old API path), so a new key starts empty, not with the last key's
  * data. Keeps the last data when a read fails. `reload()` reads again now, e.g. for Try Again.
  */
 export function usePolling<T>(fetcher: () => Promise<T>, key: string): PollState<T> & { reload: () => void } {
@@ -25,16 +45,24 @@ export function usePolling<T>(fetcher: () => Promise<T>, key: string): PollState
 
   useEffect(() => {
     let cancelled = false
-    const load = () =>
+    const reads = readsOf(key)
+    // store.ts replaces a collection when it changes, so the same arrays mean nothing this key reads has changed.
+    let seen = reads.map(get)
+    const load = () => {
+      seen = reads.map(get)
       fetcher().then(
         (data) => !cancelled && setState({ key, data, error: undefined, updatedAt: new Date() }),
         (error: Error) => !cancelled && setState((s) => ({ ...s, key, error })),
       )
+    }
+    const changed = () => {
+      if (reads.some((name, i) => get(name) !== seen[i])) load()
+    }
     load()
-    window.addEventListener(CHANGED, load)
+    window.addEventListener(CHANGED, changed)
     return () => {
       cancelled = true
-      window.removeEventListener(CHANGED, load)
+      window.removeEventListener(CHANGED, changed)
     }
     // fetcher is recreated every render, so `key` (not fetcher) identifies what is being read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
