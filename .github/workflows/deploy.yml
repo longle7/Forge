@@ -57,8 +57,9 @@ jobs:
           cache-dependency-path: Forge.Web/package-lock.json
 
       # The site lives under /Forge/. Pages can't rewrite every path to index.html, so 404.html is a copy of it: a deep
-      # link like /Forge/privacy loads the app, which shows the page. Pages can't set headers either, so the CSP is a
-      # meta tag, added here and not in index.html because the dev server's inline scripts would break under it.
+      # link loads the app, which shows the page. The legal pages App Store Connect links to get their own copies (Pages
+      # serves privacy.html at /Forge/privacy), so they answer 200, not 404. Pages can't set headers either, so the CSP
+      # is a meta tag, added here and not in index.html because the dev server's inline scripts would break under it.
       # (frame-ancestors and the other headers can't be set from a page.)
       - name: Build
         working-directory: Forge.Web
@@ -70,7 +71,7 @@ jobs:
           npm run build -- --base=/Forge/
           sed -i "s|<head>|<head><meta http-equiv=\"Content-Security-Policy\" content=\"$CSP\" />|" dist/index.html
           grep -q Content-Security-Policy dist/index.html
-          cp dist/index.html dist/404.html
+          for page in 404 privacy terms support; do cp dist/index.html "dist/$page.html"; done
 
       - uses: actions/upload-pages-artifact@v5
         with:
