@@ -75,9 +75,10 @@ export function parseLabel(lines: string[]): { food: ScannedFood; confident: boo
   for (const [nutrient, { name, unit }] of Object.entries(NUTRIENTS) as [Nutrient, (typeof NUTRIENTS)[Nutrient]][]) {
     const i = label.findIndex((line) => name.test(line))
     if (i < 0) continue
-    // The amount is on the name's line, or (a big calorie number, or a row split in two) on the next one.
+    // The amount is on the name's line, or (a big calorie number, or a row split in two) on the next one, when that line
+    // is only numbers: "Total Fat 10%" over "Saturated Fat 1g" is a missed fat amount, not 1 g of fat.
     const rest = label[i].slice(label[i].search(name)).replace(name, '')
-    read[nutrient] = amount(rest, unit) ?? (label[i + 1] && !Object.values(NUTRIENTS).some((n) => n.name.test(label[i + 1])) ? amount(label[i + 1], unit) : undefined)
+    read[nutrient] = amount(rest, unit) ?? (label[i + 1] && !/[a-z]{3}/.test(label[i + 1]) ? amount(label[i + 1], unit) : undefined)
   }
   if (Object.values(read).every((n) => n === undefined)) return undefined
 

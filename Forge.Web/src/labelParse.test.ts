@@ -85,6 +85,17 @@ Calories per gram: Fat 9 Carbohydrate 4 Protein 4`
     expect(read?.confident).toBe(false) // no protein read
   })
 
+  it("doesn't take the next row's amount when a gram amount is missed", () => {
+    // Fat's grams weren't read; Saturated Fat's 1 g isn't the fat, and 4×4 + 4×15 + 9×1 = 85 would pass for 90.
+    const bar = ['Calories 90', 'Total Fat 10%', 'Saturated Fat 1g 5%', 'Total Carbohydrate 15g 5%', 'Protein 4g']
+    expect(parseLabel(bar)).toMatchObject({ food: { fat: 0 }, confident: false })
+  })
+
+  it('is confident about a zero-calorie label (diet soda)', () => {
+    const soda = ['Serving size 1 can (355mL)', 'Calories 0', 'Total Fat 0g 0%', 'Sodium 40mg 2%', 'Total Carbohydrate 0g 0%', 'Total Sugars 0g', 'Protein 0g']
+    expect(parseLabel(soda)).toMatchObject({ food: { calories: 0, fat: 0, carbs: 0, protein: 0, sodium: 40, serving: '1 can (355mL)' }, confident: true })
+  })
+
   it("isn't confident when the numbers don't add up", () => {
     // 4×3 + 4×37 + 9×8 = 232, not 730: a misread digit.
     expect(parseLabel(lines(CLEAN.replace('Calories 230', 'Calories 730')))?.confident).toBe(false)
