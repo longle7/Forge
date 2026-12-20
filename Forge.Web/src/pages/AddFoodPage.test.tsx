@@ -67,3 +67,14 @@ it("doesn't log an amount that isn't a number", async () => {
   expect(screen.queryByRole('dialog', { name: 'Add Food' })).toBeNull()
   expect(get('foodLog')).toEqual([])
 })
+
+it('logs 1.5 servings typed with a decimal comma, as the keypad does in comma regions', async () => {
+  await openApp('/calories/add?meal=lunch')
+  fireEvent.change(await screen.findByRole('searchbox', { name: /Search foods/ }), { target: { value: 'greek yogurt' } })
+  fireEvent.click(await screen.findByRole('button', { name: /Greek yogurt, plain, nonfat/ }))
+  const sheet = screen.getByRole('dialog', { name: 'Add Food' })
+  fireEvent.change(within(sheet).getByRole('textbox', { name: 'Amount' }), { target: { value: '1,5' } })
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Add' }))
+  expect(await screen.findByRole('heading', { name: 'Lunch · 150 kcal' })).toBeTruthy()
+  expect(get('foodLog')).toEqual([expect.objectContaining({ serving: '1 container (170 g)', servings: 1.5 })])
+})

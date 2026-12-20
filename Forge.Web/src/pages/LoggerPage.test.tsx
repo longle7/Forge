@@ -102,3 +102,18 @@ it('Discard asks first, then drops the workout', async () => {
   expect(loadDraft()).toBeUndefined()
   expect(get('workouts')).toEqual([])
 })
+
+it('saves a run of 1.5 miles typed with a decimal comma, as the keypad does in comma regions', async () => {
+  await openApp('/workouts')
+  fireEvent.click(await screen.findByRole('button', { name: 'Start Workout' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Add Exercise' }))
+  const picker = screen.getByRole('dialog', { name: 'Add Exercise' })
+  fireEvent.change(within(picker).getByRole('searchbox', { name: 'Search exercises' }), { target: { value: 'running' } })
+  fireEvent.click(within(picker).getByRole('button', { name: /^Running/ }))
+  type('Set 1 distance in miles', '1,5')
+  type('Set 1 time, in minutes or minutes:seconds', '12,5')
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Set 1 done' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Finish Workout' }))
+  await screen.findByRole('heading', { level: 1, name: /Workout/ })
+  expect(get('workouts')[0].sets).toEqual([expect.objectContaining({ distance: 1.5, durationSeconds: 750 })])
+})

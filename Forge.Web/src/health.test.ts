@@ -193,7 +193,7 @@ it('syncHealth saves each collection once, however much a first sync brings in',
   // A frozen day, and days counted on the calendar: 24-hour steps from the real clock gave two of the same date across
   // a DST change (11 pm to midnight in New York, in the weeks after it), and only 9 weigh-ins.
   vi.useFakeTimers({ toFake: ['Date'] })
-  onTestFinished(() => vi.useRealTimers())
+  onTestFinished(() => void vi.useRealTimers())
   vi.setSystemTime(new Date(2026, 10, 14, 23, 30))
   const noon = (i: number) => new Date(2026, 9, 25 + i, 12).getTime() // Oct 25 + i, crossing Nov 1
   const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(noon(i))), value: value(i) }))

@@ -40,6 +40,9 @@ export const weightStep = (unit = loadUnit()) => fromInput(LOAD_STEP[unit], unit
 // the draft's own check.
 const convertText = (text: string, convert: (value: number) => number) => (text.trim() && Number.isFinite(Number(text)) ? String(convert(Number(text))) : text)
 
+/** A number field's text with the keypad's decimal comma ("1,5" in comma regions) as a point, so it reads as 1.5. */
+export const decimalText = (text: string) => text.replace(',', '.')
+
 /** A draft's weight (pounds, as text) as text in your unit, for a field. */
 export const toInputText = (lb: string, unit = loadUnit()) => (unit === 'lb' ? lb : convertText(lb, (value) => toDisplay(value, unit)))
 

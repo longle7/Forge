@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { saveWeighIn } from './api'
 import { field, Notice, plainButton, Sheet } from './components'
 import { haptic } from './notify'
-import { fromInput, toDisplay, unitLabel, unitName } from './units'
+import { decimalText, fromInput, toDisplay, unitLabel, unitName } from './units'
 import { useAction } from './usePolling'
 
 /** Log today's weight (from Home or Progress). Calls `onSaved` once it's saved; the owner closes the sheet. */
@@ -34,7 +34,7 @@ export function WeighInSheet({ day, current, onSaved, onClose }: { day: string; 
       <form id="weigh-in" onSubmit={save} className="space-y-3">
         <label className="block">
           <span className="text-[15px] text-muted">Today's weight ({unitLabel()})</span>
-          <input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" placeholder={toDisplay(185).toFixed(1)} className={`${field} min-h-14 text-center text-[28px] font-bold`} />
+          <input value={weight} onChange={(e) => setWeight(decimalText(e.target.value))} inputMode="decimal" placeholder={toDisplay(185).toFixed(1)} className={`${field} min-h-14 text-center text-[28px] font-bold`} />
         </label>
         {error && <Notice tone="error">{error}</Notice>}
       </form>

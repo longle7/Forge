@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { deleteMax, randomId, saveMax, type TestedMax } from './api'
 import { dangerButton, field, Notice, plainButton, Sheet, Stepper } from './components'
 import { haptic } from './notify'
-import { fromInput, toDisplay, unitLabel, unitName } from './units'
+import { decimalText, fromInput, toDisplay, unitLabel, unitName } from './units'
 import { oneRepMax, showWeight } from './workouts'
 import { useAction } from './usePolling'
 
@@ -58,7 +58,7 @@ export function TestedMaxSheet({ exerciseId, max, today, onSaved, onClose }: {
           <input
             value={weight}
             onChange={(e) => {
-              setWeight(e.target.value)
+              setWeight(decimalText(e.target.value))
               setError(undefined)
             }}
             inputMode="decimal"
