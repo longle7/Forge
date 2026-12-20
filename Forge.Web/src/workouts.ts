@@ -41,8 +41,11 @@ export const isLift = (set: WorkoutSet) => set.weight > 0 && !isCardioSet(set) &
 const score = (set: WorkoutSet) =>
   isCardioSet(set) ? set.distance || (set.durationSeconds ?? 0) / 60 : set.weight > 0 ? oneRepMax(set.weight, set.reps) : set.reps
 
-/** Oldest first, for sort. */
-export const byStart = (a: Workout, b: Workout) => Date.parse(a.startedAt) - Date.parse(b.startedAt)
+/** A copy, oldest first. Each start is read once, not on every comparison. */
+export function oldestFirst(workouts: Workout[]): Workout[] {
+  const start = new Map(workouts.map((w) => [w, Date.parse(w.startedAt)]))
+  return [...workouts].sort((a, b) => start.get(a)! - start.get(b)!)
+}
 
 /**
  * Each workout's PRs (the set objects themselves): for every exercise, the workout's best set when it beats all
@@ -51,7 +54,7 @@ export const byStart = (a: Workout, b: Workout) => Date.parse(a.startedAt) - Dat
 export function personalRecords(workouts: Workout[]): Map<string, Set<WorkoutSet>> {
   const best = new Map<number, number>() // exerciseId → best score so far
   const records = new Map<string, Set<WorkoutSet>>()
-  for (const workout of [...workouts].sort(byStart)) {
+  for (const workout of oldestFirst(workouts)) {
     const top = new Map<number, number>() // exerciseId → index of this workout's best set
     workout.sets.forEach((set, i) => {
       const t = top.get(set.exerciseId)

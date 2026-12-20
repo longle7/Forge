@@ -25,7 +25,7 @@ export function LiftFigure({ pose, equipment, className }: { pose: Pose; equipme
  * the muscles worked, so it sits on a white tile, in dark mode too. Decorative: the lift's name is always next to it.
  */
 export function LiftAnimation({ animation, large = false }: { animation: string; large?: boolean }) {
-  return <img src={`/lifts/${animation}.gif`} alt="" width={large ? 192 : 48} height={large ? 192 : 48} loading="lazy" decoding="async" className={tile(large)} />
+  return <img src={`/lifts/${animation}.webp`} alt="" width={large ? 192 : 48} height={large ? 192 : 48} loading="lazy" decoding="async" className={tile(large)} />
 }
 
 // The white tile an animation sits on, also used for a figure, so every lift's picture is the same size and the names

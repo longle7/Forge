@@ -10,6 +10,7 @@ import { tidy } from './foodSearch'
 export interface ScannedFood extends Nutrition, Micros {
   name: string // "" when the label doesn't show the product's name
   serving: string // "1/2 cup (40 g)", or "150 g" for a food on a plate
+  servings?: number // how many of that serving, when it isn't 1 ("2 eggs", worked out on the phone)
 }
 
 const API_URL = 'https://api.anthropic.com/v1'
@@ -299,10 +300,13 @@ function cut(text: string | null, max: number) {
   return text && text.length > max ? text.slice(0, max).trimEnd() : text
 }
 
-// The photo as base64, for Claude's image block.
-async function image(photo: Blob) {
+/** The photo as base64. */
+export async function base64(photo: Blob): Promise<string> {
   const bytes = new Uint8Array(await photo.arrayBuffer())
   let binary = ''
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  return { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: btoa(binary) } }
+  return btoa(binary)
 }
+
+// The photo as Claude's image block.
+const image = async (photo: Blob) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: await base64(photo) } })

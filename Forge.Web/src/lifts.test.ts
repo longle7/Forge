@@ -88,11 +88,11 @@ it('knows a built-in by its name, and only by its own entries', () => {
 })
 
 // The animations ship inside the app, so each one a lift names must be there, and nothing else.
-it('has a GIF in public/lifts for every lift animation, and none for a lift you added', () => {
+it('has a WebP in public/lifts for every lift animation, and none for a lift you added', () => {
   const folder = new URL('../public/lifts/', import.meta.url)
-  const named = Object.values(LIFTS).flatMap((lift) => (lift.animation ? [`${lift.animation}.gif`] : []))
+  const named = Object.values(LIFTS).flatMap((lift) => (lift.animation ? [`${lift.animation}.webp`] : []))
   expect(readdirSync(folder).sort()).toEqual(named.sort())
-  for (const file of named) expect(readFileSync(new URL(file, folder)).subarray(0, 6).toString()).toMatch(/^GIF8[79]a$/)
+  for (const file of named) expect(readFileSync(new URL(file, folder)).toString('latin1', 8, 12)).toBe('WEBP')
   expect(liftInfo({ name: 'Zercher Thing (Barbell)', muscleGroup: 'Legs' }).animation).toBeUndefined()
 })
 
