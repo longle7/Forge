@@ -89,11 +89,11 @@ const FIELDS: Record<keyof Data, Record<string, Kind>> = {
   workouts: { id: 'string', name: 'string', startedAt: 'string', finishedAt: 'string', sets: 'array' },
   profile: { calorieGoal: 'number', proteinGoal: 'number', carbsGoal: 'number', fatGoal: 'number' },
   plan: { dayOfWeek: 'number', name: 'string', exercises: 'array' },
-  habits: { id: 'string', name: 'string', dailyTarget: 'number', days: 'number', checks: 'array' },
+  habits: { id: 'string', name: 'string', dailyTarget: 'number', days: 'number', createdAt: 'string', checks: 'array' },
   weighIns: { date: 'string', weight: 'number' },
   activity: { date: 'string', kcal: 'number' },
   maxes: { id: 'string', exerciseId: 'number', date: 'string', weight: 'number', reps: 'number' },
-  foodLog: { id: 'string', date: 'string', meal: 'string', name: 'string', calories: 'number', servings: 'number' },
+  foodLog: { id: 'string', date: 'string', meal: 'string', name: 'string', serving: 'string', servings: 'number', calories: 'number', protein: 'number', carbs: 'number', fat: 'number' },
   savedMeals: { id: 'string', name: 'string', items: 'array' },
   routines: { id: 'string', name: 'string', sets: 'array' },
   timeoutPlans: { id: 'string', name: 'string', goals: 'record', appCount: 'number' },
@@ -101,7 +101,11 @@ const FIELDS: Record<keyof Data, Record<string, Kind>> = {
 
 const hasFields = (record: unknown, fields: Record<string, Kind>) =>
   isRecord(record) &&
-  Object.entries(fields).every(([field, kind]) => (kind === 'array' ? Array.isArray(record[field]) : kind === 'record' ? isRecord(record[field]) : typeof record[field] === kind))
+  Object.entries(fields).every(([field, kind]) => {
+    const value = record[field]
+    // A number that's too big for JSON (1e999) parses as Infinity, which is saved as null.
+    return kind === 'array' ? Array.isArray(value) : kind === 'record' ? isRecord(value) : kind === 'number' ? Number.isFinite(value) : typeof value === kind
+  })
 
 /**
  * A backup file's contents, checked before anything is replaced: the right format, and each collection a list of
@@ -130,8 +134,15 @@ export function readBackup(text: string): Backup {
   return { forgeBackup, date, data: { ...data, timeoutPlans: data.timeoutPlans ?? plansFromProfile(data.profile) } }
 }
 
-/** Replaces everything on this phone with the backup's. */
+/** Replaces everything on this phone with the backup's, or, if it can't all be saved (phone full), nothing. */
 export async function restoreBackup({ data }: Backup): Promise<void> {
-  await Promise.all(COLLECTIONS.map((name) => set(name, data[name])))
+  const before = makeBackup().data
+  try {
+    await Promise.all(COLLECTIONS.map((name) => set(name, data[name])))
+  } catch (error) {
+    // Never half the backup and half what was there: put back what was there.
+    await Promise.allSettled(COLLECTIONS.map((name) => set(name, before[name])))
+    throw error
+  }
   healthRestored(data.workouts)
 }
