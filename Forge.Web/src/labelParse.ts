@@ -43,8 +43,8 @@ type Nutrient = keyof typeof NUTRIENTS
 const FOOTNOTE = /daily values? .*(?:tells|based)|calories a day|calorie diet|per gram/
 
 // A number as OCR reads it (lowercased), with what follows it: "8g", "8 g", "160mg", "23o", "og" (o for 0), "lg" (l for
-// 1), "8q", "0,5g", "10%".
-const AMOUNT = /(?<![a-z\d])([\dol]+(?:[.,][\do]+)?)\s*(m[g9q]|g|q)?(?![a-z])\s*(%)?/g
+// 1), "8q", "0,5g", "10%". The whole number, never part of it: "360kcal" isn't 36.
+const AMOUNT = /(?<![a-z\d])([\dol]+(?:[.,][\do]+)?)(?![\dol])\s*(m[g9q]|g|q)?(?![a-z])\s*(%)?/g
 
 // The first amount in `text` in `unit`, skipping percentages. g is often read as 9, so a unitless gram amount that
 // ends in 9 (89 for 8g) is read as that: labels print a unit with every gram amount.
@@ -56,7 +56,8 @@ function amount(text: string, unit: string): number | undefined {
     if (unit === 'g' && !found && /^\d\d+$/.test(digits) && digits.endsWith('9')) [digits, found] = [digits.slice(0, -1), 'g']
     if (found && found !== unit) return undefined // "Sodium Total Carbohydrate 30g": sodium's amount is missing
     // A comma before 3 digits is a thousands separator (1,200mg), otherwise a decimal point (0,5g).
-    return Number(/,\d{3}$/.test(digits) ? digits.replace(',', '') : digits.replace(',', '.'))
+    const n = Number(/,\d{3}$/.test(digits) ? digits.replace(',', '') : digits.replace(',', '.'))
+    return Number.isFinite(n) ? n : undefined // 400 digits in a row are a misread, not Infinity
   }
 }
 
@@ -67,7 +68,8 @@ function amount(text: string, unit: string): number | undefined {
  */
 export function parseLabel(lines: string[]): { food: ScannedFood; confident: boolean } | undefined {
   const tidy = lines.map((line) => line.replace(/\s+/g, ' ').trim())
-  const all = tidy.map((line) => line.toLowerCase())
+  // "Calories 110 % Daily Value*" (a Canadian label's row): its % is the heading's, not the calories'.
+  const all = tidy.map((line) => line.toLowerCase().replace(/%\s*(?:daily value|valeur quotidienne)/g, ''))
   const end = all.findIndex((line) => FOOTNOTE.test(line))
   const label = end < 0 ? all : all.slice(0, end)
 
@@ -104,10 +106,11 @@ export function parseLabel(lines: string[]): { food: ScannedFood; confident: boo
   }
 }
 
-// "Serving size 2/3 cup (55g)" → "2/3 cup (55g)", on its line or the next; "(559)" is read back as "(55g)".
+// "Serving size 2/3 cup (55g)" → "2/3 cup (55g)", on its line or the next; "(559)" is read back as "(55g)". A Canadian
+// or EU label's "Per 1 cup (250 mL) / pour 1 tasse (250 mL)" → "1 cup (250 mL)".
 function servingSize(label: string[]): string {
   const i = label.findIndex((line) => /serving s[il1]ze/i.test(line))
-  if (i < 0) return ''
+  if (i < 0) return label.map((line) => line.match(/^per\s+(\d[^/]*)/i)?.[1].trim()).find(Boolean) ?? ''
   const size = label[i].replace(/.*serving s[il1]ze\s*:?/i, '').trim() || label[i + 1] || ''
   return size.replace(/(\d)\s*[9q]\)/g, '$1g)').trim()
 }
