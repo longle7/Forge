@@ -187,19 +187,6 @@ it.each([
   expect(newWeighIns(scale, [{ date: '2026-10-22', weight: 182 }])).toEqual(weighIns)
 })
 
-it('syncHealth saves each collection once, however much a first sync brings in', async () => {
-  storage.set('forge.healthConnected', '1')
-  await openStore()
-  const start = Date.now() - 20 * 86_400_000
-  const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(start + i * 86_400_000)), value: value(i) }))
-  health.workouts.mockResolvedValue({ workouts: Array.from({ length: 12 }, (_, i) => ({ uuid: `W${i}`, activity: 'running', start: start + i * 86_400_000, end: start + i * 86_400_000 + 1_800_000, source: 'Workout' })) })
-  health.heartRate.mockResolvedValue({ points: [] })
-  health.daily.mockImplementation(({ type }: { type: string }) => Promise.resolve({ days: type === 'bodyMass' ? days(10, (i) => 180 + i / 10) : days(7, (i) => 400 + i) }))
-
-  expect(await syncHealth(true)).toBe(12)
-  expect(saves.sort()).toEqual(['activity', 'weighIns', 'workouts'])
-  expect([get('workouts').length, get('activity').length, get('weighIns').length]).toEqual([12, 7, 10])
-})
 
 // HealthKit data is outside input: other apps write to it, and the Watch hands things over late or twice.
 describe('odd Health data', () => {
@@ -223,11 +210,9 @@ describe('odd Health data', () => {
   })
 
   describe('across daylight saving', () => {
-    const zone = process.env.TZ
-    afterEach(() => {
-      if (zone === undefined) delete process.env.TZ
-      else process.env.TZ = zone
-    })
+    // Put back by name: Node doesn't go back to the system's zone when TZ is deleted.
+    const zone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+    afterEach(() => void (process.env.TZ = zone))
 
     it.each([
       // Clocks go back an hour at 2 AM on 1 November 2026: 11 PM to 7 AM is 9 hours asleep.
@@ -246,7 +231,7 @@ describe('odd Health data', () => {
   })
 })
 
-describe('syncing odd Health data', () => {
+describe('syncHealth', () => {
   const NOW = Date.parse('2026-10-10T12:00:00Z')
   const run = (uuid: string, start: number, minutes = 30, extra: Partial<WatchWorkout> = {}): WatchWorkout => ({ uuid, activity: 'running', start, end: start + minutes * 60_000, source: 'Workout', ...extra })
   const hoursAgo = (h: number) => NOW - h * 3_600_000
@@ -261,8 +246,21 @@ describe('syncing odd Health data', () => {
     health.workouts.mockReset()
     health.heartRate.mockReset().mockResolvedValue({ points: [] })
     health.daily.mockReset().mockResolvedValue({ days: [] })
+    saves.length = 0
   })
   afterEach(() => vi.useRealTimers())
+
+  it('syncHealth saves each collection once, however much a first sync brings in', async () => {
+    const start = Date.now() - 20 * 86_400_000
+    const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(start + i * 86_400_000)), value: value(i) }))
+    health.workouts.mockResolvedValue({ workouts: Array.from({ length: 12 }, (_, i) => ({ uuid: `W${i}`, activity: 'running', start: start + i * 86_400_000, end: start + i * 86_400_000 + 1_800_000, source: 'Workout' })) })
+    health.heartRate.mockResolvedValue({ points: [] })
+    health.daily.mockImplementation(({ type }: { type: string }) => Promise.resolve({ days: type === 'bodyMass' ? days(10, (i) => 180 + i / 10) : days(7, (i) => 400 + i) }))
+
+    expect(await syncHealth(true)).toBe(12)
+    expect(saves.sort()).toEqual(['activity', 'weighIns', 'workouts'])
+    expect([get('workouts').length, get('activity').length, get('weighIns').length]).toEqual([12, 7, 10])
+  })
 
   it('brings in a workout Health lists twice (or in two cases of its ID) once', async () => {
     health.workouts.mockResolvedValue({ workouts: [run('AAA-1', hoursAgo(5)), run('aaa-1', hoursAgo(5)), run('BBB-2', hoursAgo(3))] })
