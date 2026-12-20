@@ -45,9 +45,10 @@ export const toInputText = (lb: string, unit = loadUnit()) => (unit === 'lb' ? l
 
 /**
  * What you typed in a weight field, in your unit, as a draft's weight (pounds, as text). A decimal comma (the keypad's
- * in comma regions: "22,5") reads as a point; else the weight would save as 0.
+ * in comma regions: "22,5") reads as a point; else the weight would save as 0. A comma before exactly three digits is
+ * a thousands separator ("1,000" lb on the leg press), not 1 lb.
  */
 export function fromInputText(text: string, unit = loadUnit()) {
-  const typed = text.replace(',', '.')
+  const typed = text.replace(/,(?=\d{3}(?!\d))/g, '').replace(',', '.')
   return unit === 'lb' ? typed : convertText(typed, (value) => fromInput(value, unit))
 }

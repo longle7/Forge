@@ -244,6 +244,14 @@ describe('kilograms, kept in pounds', () => {
     expect(personalRecords(await api.getWorkouts()).get(repeat.id)!.size).toBe(0)
   })
 
+  it('steps up mid-workout (3 reps over on the last set) to the same pounds as typing that kg', () => {
+    const kg = (typed: string) => Number(fromInputText(typed))
+    const set = (weight: number, reps: number) => ({ exerciseId: BENCH, weight, reps })
+    // 22.5 kg: one where adding 2.5 kg in pounds lands 0.01 lb off typing 25.
+    const hint = suggestWeight({ history: [[set(kg('22.5'), 8)]], today: [set(kg('22.5'), 11)], index: 1, sets: [{ reps: '8' }, { reps: '8' }], legs: false })!
+    expect(hint.weight).toBe(kg('25'))
+  })
+
   it('reads a decimal comma in a weight, as the keypad types it in comma regions', async () => {
     const set = (weight: string) => ({ weight, reps: '12', done: true })
     const saved = await finish(draftOn('2026-12-14', [{ exerciseId: LATERAL, sets: [set(fromInputText('12,5')), set(fromInputText('27,5', 'lb'))] }]))
