@@ -303,12 +303,20 @@ describe('odd answers', () => {
       offFood('Oats, kJ only', { 'energy-kj_100g': 1550, energy_100g: 1550 }),
       offFood('Oats, negative', { 'energy-kcal_100g': -370 }),
       offFood('Oats, impossible', { 'energy-kcal_100g': 37_000 }), // more than pure fat (900 kcal per 100 g)
-      offFood('Oats, Infinity', { 'energy-kcal_100g': 1e400 }),
       offFood('Oats, no nutriments', null),
     ] } }
     const foods = await search('oats')
     expect(foods.map((f) => f.name).sort()).toEqual(['Oats &#99999999; flakes', 'Rolled oats']) // the escape left as sent
     expect(foods.find((f) => f.name === 'Rolled oats')).toMatchObject({ brand: 'Quaker', calories: 370, protein: 13 })
+  })
+
+  it('a number too big for JSON (1e400 reads as Infinity) is unknown', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      new URL(url).host === 'api.nal.usda.gov'
+        ? new Response('{"foods":[{"description":"Oats A","dataType":"Branded","foodNutrients":[{"nutrientNumber":"208","unitName":"KCAL","value":1e400}]},' +
+            '{"description":"Oats B","dataType":"Branded","foodNutrients":[{"nutrientNumber":"208","unitName":"KCAL","value":380},{"nutrientNumber":"203","unitName":"G","value":1e400}]}]}')
+        : new Response('{"hits":[{"product_name":"Oats C","nutriments":{"energy-kcal_100g":1e400}}]}'))
+    expect((await search('oats')).map((f) => [f.name, f.calories, f.protein])).toEqual([['Oats B', 380, 0]])
   })
 
   it('reads a brand given as text, not a list of tags', async () => {
