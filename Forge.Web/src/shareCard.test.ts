@@ -5,11 +5,12 @@ import { cardStats, fitList, fitText, heartRateLine, liftText, setsText, workout
 // Every character is half the font size wide.
 const measure = (text: string, size: number) => text.length * size * 0.5
 
+// Times are local (1 pm), so each workout falls on the day it says in every time zone.
 const workout = (fields: Partial<Workout>): Workout => ({
   id: 'w',
   name: 'Push Day',
-  startedAt: '2026-10-17T17:00:00Z',
-  finishedAt: '2026-10-17T18:05:00Z',
+  startedAt: new Date(2026, 9, 17, 13, 0).toISOString(),
+  finishedAt: new Date(2026, 9, 17, 14, 5).toISOString(),
   sets: [],
   ...fields,
 })
@@ -153,7 +154,7 @@ describe('workoutText', () => {
 
 describe('liftText', () => {
   const session = (day: number, sets: [number, number][]) =>
-    workout({ id: `w${day}`, startedAt: `2026-12-${String(day).padStart(2, '0')}T17:00:00Z`, sets: sets.map(([weight, reps]) => ({ exerciseId: 1, weight, reps })) })
+    workout({ id: `w${day}`, startedAt: new Date(2026, 11, day, 13).toISOString(), sets: sets.map(([weight, reps]) => ({ exerciseId: 1, weight, reps })) })
 
   it('lists the last 5 sessions oldest first, then the best set and estimated max', () => {
     const workouts = [11, 9, 7, 5, 3, 1].map((day) => session(day, day === 1 ? [[205, 1]] : [[185, 5], [185, 5], [185, 5]])) // newest first

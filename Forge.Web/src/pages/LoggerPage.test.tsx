@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { fireEvent, screen, within } from '@testing-library/react'
+import { expect, it, vi } from 'vitest'
+import { loadDraft } from '../draft'
+import { get } from '../store'
+import { openApp } from '../testUi'
+
+const input = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement
+const type = (name: string, value: string) => fireEvent.change(input(name), { target: { value } })
+
+async function startWithBench() {
+  await openApp('/workouts')
+  fireEvent.click(await screen.findByRole('button', { name: 'Start Workout' }))
+  expect(await screen.findByRole('textbox', { name: 'Workout name' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Add Exercise' }))
+  const picker = screen.getByRole('dialog', { name: 'Add Exercise' })
+  fireEvent.change(within(picker).getByRole('searchbox', { name: 'Search exercises' }), { target: { value: 'bench press (barbell)' } })
+  fireEvent.click(within(picker).getByRole('button', { name: /^Bench Press \(Barbell\)/ }))
+  expect(screen.queryByRole('dialog', { name: 'Add Exercise' })).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Bench Press (Barbell)' })).toBeTruthy()
+}
+
+it('logs a workout: an exercise, sets edited and checked off, one deleted from its menu, then Finish saves it', async () => {
+  await startWithBench()
+  type('Workout name', 'Push Day')
+
+  type('Set 1 weight in pounds', '135')
+  type('Set 1 reps', '8')
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Set 1 done' }))
+  expect(screen.getByRole('checkbox', { name: 'Set 1 done' }).getAttribute('aria-checked')).toBe('true')
+
+  // A new set starts as a copy of the last one, not checked off.
+  fireEvent.click(screen.getByRole('button', { name: 'Add Set' }))
+  expect(input('Set 2 weight in pounds').value).toBe('135')
+  type('Set 2 weight in pounds', '145')
+  type('Set 2 reps', '6')
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Set 2 done' }))
+
+  // A third set, deleted from its menu (as VoiceOver does), then brought back with Undo and deleted again.
+  fireEvent.click(screen.getByRole('button', { name: 'Add Set' }))
+  type('Set 3 reps', '4')
+  fireEvent.change(screen.getByRole('combobox', { name: 'Set 3' }), { target: { value: 'delete' } })
+  expect(screen.queryByRole('textbox', { name: 'Set 3 reps' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+  expect(input('Set 3 reps').value).toBe('4')
+  fireEvent.change(screen.getByRole('combobox', { name: 'Set 3' }), { target: { value: 'delete' } })
+  expect(screen.getByText('2 of 2 sets', { exact: false })).toBeTruthy()
+
+  // A reload mid-workout loses nothing: every change is on the phone.
+  expect(loadDraft()?.exercises[0].sets.map((s) => [s.weight, s.reps, s.done])).toEqual([
+    ['135', '8', true],
+    ['145', '6', true],
+  ])
+
+  fireEvent.click(screen.getByRole('button', { name: 'Finish Workout' }))
+  expect(await screen.findByRole('heading', { level: 1, name: 'Push Day' })).toBeTruthy()
+  const [saved] = get('workouts')
+  expect(window.location.pathname).toBe(`/workouts/history/${saved.id}`)
+  expect(saved).toMatchObject({ name: 'Push Day', sets: [{ exerciseId: 1, weight: 135, reps: 8 }, { exerciseId: 1, weight: 145, reps: 6 }] })
+  expect(JSON.parse(localStorage.getItem('forge.data.workouts')!)).toEqual([saved])
+  expect(loadDraft()).toBeUndefined()
+})
+
+it('deletes a set by swiping it to its Delete button', async () => {
+  await startWithBench()
+  type('Set 1 reps', '10')
+  fireEvent.click(screen.getByRole('button', { name: 'Add Set' }))
+  type('Set 2 reps', '9')
+
+  const row = input('Set 2 reps').parentElement!
+  fireEvent.pointerDown(row, { pointerType: 'touch', clientX: 300, clientY: 20 })
+  fireEvent.pointerMove(row, { pointerType: 'touch', clientX: 180, clientY: 24 })
+  fireEvent.pointerUp(row, { pointerType: 'touch', clientX: 180, clientY: 24 })
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Set 2' }))
+
+  expect(screen.queryByRole('textbox', { name: 'Set 2 reps' })).toBeNull()
+  expect(input('Set 1 reps').value).toBe('10')
+  expect(loadDraft()?.exercises[0].sets).toHaveLength(1)
+})
+
+it("won't finish with no set checked off, and keeps the workout going", async () => {
+  await startWithBench()
+  type('Set 1 reps', '8')
+  fireEvent.click(screen.getByRole('button', { name: 'Finish Workout' }))
+  expect(screen.getByText('Check off at least one set (✓) to save this workout.')).toBeTruthy()
+  expect(get('workouts')).toEqual([])
+  expect(loadDraft()).toBeDefined()
+})
+
+it('asks for reps before checking off a set with none (and nothing from last time to fill in)', async () => {
+  await startWithBench()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Set 1 done' }))
+  expect(screen.getByText('Enter the reps first, then check the set off.')).toBeTruthy()
+  expect(screen.getByRole('checkbox', { name: 'Set 1 done' }).getAttribute('aria-checked')).toBe('false')
+})
+
+it('Discard asks first, then drops the workout', async () => {
+  await startWithBench()
+  vi.stubGlobal('confirm', () => true)
+  fireEvent.click(screen.getByRole('button', { name: 'Discard Workout' }))
+  expect(await screen.findByRole('button', { name: 'Start Workout' })).toBeTruthy()
+  expect(loadDraft()).toBeUndefined()
+  expect(get('workouts')).toEqual([])
+})

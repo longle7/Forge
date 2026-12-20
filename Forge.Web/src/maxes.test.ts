@@ -8,11 +8,12 @@ const DEADLIFT = 7
 const PULL_UP = 8
 
 const set = (exerciseId: number, weight: number, reps: number): WorkoutSet => ({ exerciseId, weight, reps })
+// 5 pm local, so each workout falls on Oct `day` in every time zone.
 const workout = (day: number, sets: WorkoutSet[]): Workout => ({
   id: `w${day}`,
   name: 'Workout',
-  startedAt: `2026-10-${String(day).padStart(2, '0')}T21:00:00Z`,
-  finishedAt: `2026-10-${String(day).padStart(2, '0')}T22:00:00Z`,
+  startedAt: new Date(2026, 9, day, 17).toISOString(),
+  finishedAt: new Date(2026, 9, day, 18).toISOString(),
   sets,
 })
 const tested = (exerciseId: number, date: string, weight: number, reps = 1): TestedMax => ({ id: `${exerciseId}-${date}`, exerciseId, date, weight, reps })

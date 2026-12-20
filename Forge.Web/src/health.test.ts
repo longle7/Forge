@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Exercise, Workout } from './api'
 import { addDays, localDate } from './dates'
 import { matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
@@ -190,9 +190,14 @@ it.each([
 it('syncHealth saves each collection once, however much a first sync brings in', async () => {
   storage.set('forge.healthConnected', '1')
   await openStore()
-  const start = Date.now() - 20 * 86_400_000
-  const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(start + i * 86_400_000)), value: value(i) }))
-  health.workouts.mockResolvedValue({ workouts: Array.from({ length: 12 }, (_, i) => ({ uuid: `W${i}`, activity: 'running', start: start + i * 86_400_000, end: start + i * 86_400_000 + 1_800_000, source: 'Workout' })) })
+  // A frozen day, and days counted on the calendar: 24-hour steps from the real clock gave two of the same date across
+  // a DST change (11 pm to midnight in New York, in the weeks after it), and only 9 weigh-ins.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  onTestFinished(() => vi.useRealTimers())
+  vi.setSystemTime(new Date(2026, 10, 14, 23, 30))
+  const noon = (i: number) => new Date(2026, 9, 25 + i, 12).getTime() // Oct 25 + i, crossing Nov 1
+  const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(noon(i))), value: value(i) }))
+  health.workouts.mockResolvedValue({ workouts: Array.from({ length: 12 }, (_, i) => ({ uuid: `W${i}`, activity: 'running', start: noon(i), end: noon(i) + 1_800_000, source: 'Workout' })) })
   health.heartRate.mockResolvedValue({ points: [] })
   health.daily.mockImplementation(({ type }: { type: string }) => Promise.resolve({ days: type === 'bodyMass' ? days(10, (i) => 180 + i / 10) : days(7, (i) => 400 + i) }))
 
