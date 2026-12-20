@@ -261,8 +261,9 @@ export async function addExercise(name: string, muscleGroup: string): Promise<Ex
   const trimmed = name.trim()
   if (all.some((e) => e.name.localeCompare(trimmed, undefined, { sensitivity: 'base' }) === 0)) throw new Error(`There's already an exercise called ${trimmed}.`)
   // From 10,000 up, clear of the IDs the old Forge server gave lifts you added there, which are still on phones.
-  // After your own lifts only, so the built-ins numbered from 1,000,000 don't push it up.
-  const exercise = { id: Math.max(9_999, ...all.filter((e) => e.isCustom).map((e) => e.id)) + 1, name: trimmed, muscleGroup, isCustom: true }
+  // After your own lifts only (all of them: one in an older file may lack isCustom), so the built-ins numbered from
+  // 1,000,000 don't push it up.
+  const exercise = { id: Math.max(9_999, ...get('exercises').map((e) => e.id)) + 1, name: trimmed, muscleGroup, isCustom: true }
   await update('exercises', (list) => [...list, exercise])
   return exercise
 }
