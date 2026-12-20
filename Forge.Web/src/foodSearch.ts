@@ -252,8 +252,16 @@ async function usdaSearch(query: string, dataType: string[], requireAllWords: bo
     body: JSON.stringify({ query, pageSize: 50, dataType, requireAllWords }),
     signal: withTimeout(signal, SEARCH_TIMEOUT_MS),
   })
-  return (await json<{ foods?: UsdaFood[] }>(response)).foods ?? []
+  return list((await json<{ foods?: UsdaFood[] }>(response))?.foods)
 }
+
+// What a service sent as a list of foods, without anything in it that isn't one.
+const list = <T,>(found: T[] | undefined): T[] => (Array.isArray(found) ? found.filter((f) => typeof f === 'object' && f !== null) : [])
+
+// A nutrient amount as sent: a number, not negative or Infinity; otherwise unknown. Calories per 100 g are also no more
+// than pure fat's 900 allows.
+const sane = (value: unknown) => (typeof value === 'number' && value >= 0 && Number.isFinite(value) ? value : null)
+const saneCalories = (value: number | null) => (value !== null && value <= 1000 ? value : null)
 
 // The forms of a barcode USDA might have stored. A UPC-E (8 digits, from a small package like a soda can) is stored as
 // the UPC-A it stands for, so that's added too.
@@ -327,10 +335,10 @@ const withoutYieldNote = (text: string) => text.replace(/\s*\(yield[^)]*\)/g, ''
 // (or 100 ml). A nutrient the food doesn't list stays null: unknown, not zero.
 function usdaResult(food: UsdaFood, portions: UsdaPortion[] | undefined): Found | null {
   const nutrient = (...numbers: string[]) =>
-    numbers.map((n) => food.foodNutrients?.find((x) => x.nutrientNumber === n && x.unitName?.toUpperCase() !== 'KJ')?.value).find((v) => v != null) ?? null
+    numbers.map((n) => sane(list(food.foodNutrients).find((x) => x.nutrientNumber === n && String(x.unitName).toUpperCase() !== 'KJ')?.value)).find((v) => v !== null) ?? null
 
-  const calories = nutrient('208', '957', '958')
-  if (calories === null || !food.description?.trim()) return null // nothing to log without calories
+  const calories = saneCalories(nutrient('208', '957', '958'))
+  if (calories === null || typeof food.description !== 'string' || !food.description.trim()) return null // nothing to log without calories
 
   // Branded products have a label serving (e.g. 170 g, "3/4 cup"), generic foods their first household portion (e.g.
   // "1 piece", 29 g); a food with neither is per 100 g.
@@ -339,7 +347,7 @@ function usdaResult(food: UsdaFood, portions: UsdaPortion[] | undefined): Found 
   const [labelSize, unit, household] = portion
     ? [portion.gramWeight, 'g', portionLabel(portion)]
     : [food.servingSize, servingUnit === 'G' || servingUnit === 'GRM' ? 'g' : servingUnit === 'ML' || servingUnit === 'MLT' ? 'ml' : null, food.householdServingFullText]
-  const size = labelSize && labelSize > 0 && unit ? labelSize : null
+  const size = typeof labelSize === 'number' && labelSize > 0 && unit ? labelSize : null
   const perServing = size === null ? 1 : size / 100
   const amount = size === null ? '100 g' : `${round(size, 1)} ${unit}`
   const per = (n: number | null, digits: number) => (n === null ? null : round(n * perServing, digits))
@@ -422,14 +430,14 @@ async function offSearch(q: string, signal?: AbortSignal): Promise<OffProduct[]>
   const terms = words(q).join(' ')
   if (!terms) return [] // an empty search would list any products at all
   const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(terms)}&page_size=50&fields=${OFF_FIELDS},brands`
-  return (await offGet<{ hits?: OffProduct[] }>(url, signal))?.hits ?? []
+  return list((await offGet<{ hits?: OffProduct[] }>(url, signal))?.hits)
 }
 
 // OFF finds a barcode however it's written (UPC-A, its 13-digit form, UPC-E). Its brands come as text here, so the tags
 // are asked for instead, as a search gives them.
 async function offProduct(code: string, signal?: AbortSignal): Promise<OffProduct[]> {
   const found = await offGet<{ product?: OffProduct }>(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS},brands_tags`, signal)
-  return found?.product ? [found.product] : []
+  return list([found?.product as OffProduct])
 }
 
 // A GET to Open Food Facts; undefined when it has no such product (404). search.openfoodfacts.org answers
@@ -449,12 +457,9 @@ async function offGet<T>(url: string, signal?: AbortSignal): Promise<T | undefin
 // Nutriments are per 100 g (or 100 ml), and a serving is serving_quantity of those, so one serving is
 // value × quantity / 100: OFF works out its own *_serving values the same way. Sodium comes in g.
 function offResult(product: OffProduct): Found | null {
-  const per100 = (name: string) => {
-    const value = product.nutriments?.[`${name}_100g`]
-    return typeof value === 'number' ? value : null
-  }
-  const calories = per100('energy-kcal')
-  if (calories === null || !product.product_name?.trim()) return null // nothing to log without calories
+  const per100 = (name: string) => sane(product.nutriments?.[`${name}_100g`])
+  const calories = saneCalories(per100('energy-kcal'))
+  if (calories === null || typeof product.product_name !== 'string' || !product.product_name.trim()) return null // nothing to log without calories
 
   const quantity = Number(product.serving_quantity)
   const size = quantity > 0 ? quantity : null
@@ -485,8 +490,10 @@ function offResult(product: OffProduct): Found | null {
 }
 
 // The first brand tag, readable: "xx:butcher-s-speciality" is "Butcher S Speciality"; "Coke" stays as typed.
-function offBrand(tags: string[] | undefined): string | null {
-  const brand = tags?.[0]?.split(':').at(-1)?.trim()
+function offBrand(tags: string[] | string | undefined): string | null {
+  // A product's brands can come as text ("Kirkland Signature, Costco"): its first.
+  const first = typeof tags === 'string' ? tags.split(',')[0] : tags?.[0]
+  const brand = typeof first === 'string' ? first.split(':').at(-1)?.trim() : undefined
   return !brand || brand !== brand.toLowerCase() ? tidy(brand) : titleCase(brand.replace(/-/g, ' '))
 }
 
@@ -495,5 +502,7 @@ const ENTITIES: Record<string, string> = { quot: '"', amp: '&', apos: "'", lt: '
 const decodeHtml = (text: string) =>
   text.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (entity, code: string) =>
     code[0] !== '#' ? (ENTITIES[code.toLowerCase()] ?? entity)
-    : String.fromCodePoint(code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : Number(code.slice(1))),
+    : codePoint(code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : Number(code.slice(1))) ?? entity,
   )
+// The character, or undefined for a number that names none (String.fromCodePoint would throw).
+const codePoint = (n: number) => (n <= 0x10ffff ? String.fromCodePoint(n) : undefined)
