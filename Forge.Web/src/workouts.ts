@@ -216,6 +216,12 @@ export function progressionStep(previous: WorkoutSet[], targets: number[], legs:
 /** One step up in weight, in pounds: 5 lb or 2.5 kg in your unit, twice that for legs. */
 const loadStep = (legs: boolean) => (legs ? 2 : 1) * weightStep()
 
+/**
+ * `lb` a step heavier, in pounds. Added in your unit, so a weight taken from suggestions week after week is the same as
+ * typing it (2.5 kg is 5.51 lb only to the 0.01 lb a weight is kept to, which would add up).
+ */
+const heavier = (lb: number, legs: boolean) => fromInput(toDisplay(lb) + (legs ? 2 : 1) * LOAD_STEP[loadUnit()])
+
 /** `lb` less `percent`%, rounded down to a weight you can load (a 5 lb or 2.5 kg step in your unit), and at least one step. */
 function lighter(lb: number, percent: number): number {
   const step = LOAD_STEP[loadUnit()]
@@ -249,7 +255,7 @@ export function suggestWeight({ history, today, index, sets, legs }: {
   const latest = today.slice(0, index).findLast((s) => s && isLift(s))
   if (latest) {
     const result = `${latest.reps}/${reps} last set`
-    if (latest.reps >= reps + 3) return { weight: latest.weight + loadStep(legs), reps, reason: `hit ${result}` }
+    if (latest.reps >= reps + 3) return { weight: heavier(latest.weight, legs), reps, reason: `hit ${result}` }
     if (latest.reps <= reps - 3) return { weight: lighter(latest.weight, 5), reps, reason: `missed reps: ${result}` }
     return { weight: latest.weight, reps, reason: `${latest.reps >= reps ? 'hit' : 'got'} ${result}` }
   }
@@ -257,7 +263,7 @@ export function suggestWeight({ history, today, index, sets, legs }: {
   const timeBefore = previousFor(history[1] ?? [], sets, index)
   if (lastTime.reps < reps && timeBefore && timeBefore.reps < reps) return { weight: lighter(lastTime.weight, 10), reps, reason: 'missed reps twice: deload' }
   const step = progressionStep(history[0], sets.filter((s) => !isWarmup(s)).map((s) => Number(s.reps)), legs)
-  return { weight: lastTime.weight + step, reps, reason: step ? 'every rep last time' : 'as last time' }
+  return { weight: step ? heavier(lastTime.weight, legs) : lastTime.weight, reps, reason: step ? 'every rep last time' : 'as last time' }
 }
 
 /** A standard bar and its plates, in each unit. */
