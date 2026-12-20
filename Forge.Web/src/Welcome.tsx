@@ -49,7 +49,7 @@ export default function Welcome() {
     >
       <div className="space-y-4">
         <div className="flex items-center gap-3">
-          <img src="/favicon.svg" alt="" className="size-12 rounded-2xl" />
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-12 rounded-2xl" />
           <h2 id="welcome-title" className="text-[22px] font-bold">
             Welcome to Forge
           </h2>

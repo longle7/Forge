@@ -59,7 +59,8 @@ export default function App() {
   }, [])
 
   return (
-    <BrowserRouter>
+    // The website lives under /Forge/ on GitHub Pages; the iPhone app and local runs use /.
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
       {/* Under the iPhone's clock and battery, what scrolls by is blurred, as in iOS apps. 0 px tall in a browser. */}
       <div className="fixed inset-x-0 top-0 z-10 h-[env(safe-area-inset-top)] bg-canvas/85 backdrop-blur-md" aria-hidden />
       {/* Bottom padding keeps the last item clear of the tab bar and the iPhone home indicator. */}
