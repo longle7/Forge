@@ -5,22 +5,28 @@ import type { Habit } from './api'
 import { FIRST_REMINDER_ID, habitReminders, loadReminders } from './habits'
 
 const REST_ID = 1
+let resting = Promise.resolve()
 
 /**
  * In the iPhone app: a notification when the rest timer ends (`at`, ms since epoch), so it reaches you even with the
  * phone locked; undefined cancels it. The first one asks for permission. On the website it does nothing: the page
  * chimes instead, while it's open.
  */
-export async function notifyRestEnd(at: number | undefined) {
-  if (!Capacitor.isNativePlatform()) return
-  try {
-    await LocalNotifications.cancel({ notifications: [{ id: REST_ID }] })
-    if (!at || at <= Date.now()) return
-    if ((await LocalNotifications.requestPermissions()).display !== 'granted') return
-    await LocalNotifications.schedule({ notifications: [{ id: REST_ID, title: 'Rest is up', body: 'Time for your next set.', schedule: { at: new Date(at) } }] })
-  } catch {
-    // no notification: the timer on screen still counts down
-  }
+export function notifyRestEnd(at: number | undefined): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return Promise.resolve()
+  // One at a time, like remindHabits: a rest cancelled right after it started (the workout closed) could otherwise
+  // finish its cancel first, and the start schedule "Rest is up" after the workout's over.
+  resting = resting.then(async () => {
+    try {
+      await LocalNotifications.cancel({ notifications: [{ id: REST_ID }] })
+      if (!at || at <= Date.now()) return
+      if ((await LocalNotifications.requestPermissions()).display !== 'granted') return
+      await LocalNotifications.schedule({ notifications: [{ id: REST_ID, title: 'Rest is up', body: 'Time for your next set.', schedule: { at: new Date(at) } }] })
+    } catch {
+      // no notification: the timer on screen still counts down
+    }
+  })
+  return resting
 }
 
 // One reschedule at a time: two at once (quick taps on Water) could interleave, leaving the older one's reminders up.

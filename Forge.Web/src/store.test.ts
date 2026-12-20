@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WeighIn } from './api'
 
 // The browser build of store.ts: localStorage, and change events on window.
@@ -23,4 +23,122 @@ it('writes quick changes to a collection once, newest last, with no timer to wai
   await add(4) // a change after that save is a save of its own
   expect(writes.map((w) => JSON.parse(w).length)).toEqual([3, 4])
   vi.useRealTimers()
+})
+
+// The iPhone build: a JSON file per collection in the app's Data folder, through Capacitor's Filesystem, here a Map.
+describe('on the iPhone', () => {
+  const disk = new Map<string, string>()
+  const refuse = { write: undefined as string | undefined, rename: false, read: false }
+  const missing = () => new Error('File does not exist.')
+  const tick = () => Promise.resolve()
+
+  async function iPhoneStore() {
+    vi.resetModules()
+    vi.doMock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true } }))
+    vi.doMock('@capacitor/filesystem', () => ({
+      Directory: { Data: 'DATA' },
+      Encoding: { UTF8: 'utf8' },
+      Filesystem: {
+        readFile: async ({ path }: { path: string }) => {
+          await tick()
+          if (refuse.read) throw new Error('The operation couldn’t be completed. Operation not permitted')
+          if (!disk.has(path)) throw missing()
+          return { data: disk.get(path) }
+        },
+        writeFile: async ({ path, data }: { path: string; data: string }) => {
+          await tick()
+          if (refuse.write && path.includes(refuse.write)) {
+            disk.set(path, data.slice(0, 5)) // the phone filled up partway through
+            throw new Error('No space left on device')
+          }
+          disk.set(path, data)
+        },
+        rename: async ({ from, to }: { from: string; to: string }) => {
+          await tick()
+          if (refuse.rename) throw new Error('rename failed')
+          if (!disk.has(from)) throw missing()
+          disk.set(to, disk.get(from)!)
+          disk.delete(from)
+        },
+      },
+    }))
+    return import('./store')
+  }
+
+  beforeEach(() => {
+    disk.clear()
+    Object.assign(refuse, { write: undefined, rename: false, read: false })
+  })
+  afterEach(() => {
+    vi.doUnmock('@capacitor/core')
+    vi.doUnmock('@capacitor/filesystem')
+  })
+
+  it('saves through a draft moved over the file, so no draft is left behind', async () => {
+    const store = await iPhoneStore()
+    await store.openStore()
+    await store.set('weighIns', [{ date: '2026-12-13', weight: 180 }])
+    expect([...disk.keys()]).toEqual(['forge/weighIns.json'])
+    expect(JSON.parse(disk.get('forge/weighIns.json')!)).toEqual([{ date: '2026-12-13', weight: 180 }])
+  })
+
+  it("opens with a whole draft left by a crash before the move: it's the newest", async () => {
+    disk.set('forge/weighIns.json', '[{"date":"2026-12-12","weight":181}]')
+    disk.set('forge/weighIns.json.saving', '[{"date":"2026-12-12","weight":181},{"date":"2026-12-13","weight":180}]')
+    const store = await iPhoneStore()
+    await store.openStore()
+    expect(store.get('weighIns')).toHaveLength(2)
+  })
+
+  it('opens with the file before a draft cut off mid-write', async () => {
+    disk.set('forge/weighIns.json', '[{"date":"2026-12-12","weight":181}]')
+    disk.set('forge/weighIns.json.saving', '[{"date":"2026-12-12","wei')
+    const store = await iPhoneStore()
+    await store.openStore()
+    expect(store.get('weighIns')).toEqual([{ date: '2026-12-12', weight: 181 }])
+  })
+
+  // Regression: the first save of a collection cut off (the app killed mid-write) left only a damaged draft, and every
+  // launch after that stopped at "Forge couldn't read your saved weighIns".
+  it.each([['cut off', '[{"da'], ['empty', '']])('opens with nothing saved when the only copy is a draft %s mid-write', async (_, draft) => {
+    disk.set('forge/weighIns.json.saving', draft)
+    const store = await iPhoneStore()
+    await store.openStore()
+    expect(store.get('weighIns')).toEqual([])
+  })
+
+  it("won't open over a saved file it can't read, so the next save can't overwrite it", async () => {
+    disk.set('forge/foodLog.json', '[{"id":"a"')
+    const store = await iPhoneStore()
+    await expect(store.openStore()).rejects.toThrow("Forge couldn't read your saved foodLog.")
+    expect(disk.get('forge/foodLog.json')).toBe('[{"id":"a"')
+  })
+
+  it("won't open as empty when the phone refuses to read (not a missing file)", async () => {
+    disk.set('forge/weighIns.json', '[]')
+    refuse.read = true
+    const store = await iPhoneStore()
+    await expect(store.openStore()).rejects.toThrow('not permitted')
+  })
+
+  it('reads a collection saved as null as empty', async () => {
+    disk.set('forge/habits.json', 'null')
+    const store = await iPhoneStore()
+    await store.openStore()
+    expect(store.get('habits')).toEqual([])
+  })
+
+  it('says why a save failed, keeps the saved file whole, and saves the next change', async () => {
+    disk.set('forge/weighIns.json', '[{"date":"2026-12-12","weight":181}]')
+    const store = await iPhoneStore()
+    await store.openStore()
+    refuse.write = 'weighIns'
+    await expect(store.set('weighIns', [])).rejects.toThrow('No space left')
+    expect(disk.get('forge/weighIns.json')).toBe('[{"date":"2026-12-12","weight":181}]')
+
+    refuse.write = undefined
+    await store.set('weighIns', [{ date: '2026-12-13', weight: 180 }])
+    expect(JSON.parse(disk.get('forge/weighIns.json')!)).toEqual([{ date: '2026-12-13', weight: 180 }])
+    expect(disk.has('forge/weighIns.json.saving')).toBe(false)
+  })
 })
