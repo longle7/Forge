@@ -176,7 +176,7 @@ const ASLEEP = new Set([1, 3, 4, 5])
  * ponytail: naps count as sleep (after 6 PM, toward the next morning); split them out by time of day if that misleads.
  */
 export function sleepByNight(samples: SleepSample[]): HealthDay[] {
-  const asleep = samples.filter((s) => ASLEEP.has(s.value)).sort((a, b) => a.start - b.start)
+  const asleep = samples.filter((s) => ASLEEP.has(s.value) && s.end > s.start).sort((a, b) => a.start - b.start) // an app can write an end before its start
   const merged: { start: number; end: number }[] = []
   for (const { start, end } of asleep) {
     const last = merged.at(-1)
@@ -275,7 +275,9 @@ async function sync(): Promise<number> {
   const fresh: { w: WatchWorkout; id: string; points: HeartRatePoint[] }[] = []
   for (const w of watch) {
     const id = w.uuid.toLowerCase()
-    if (seen.has(id) || w.end > startedAt) continue // already in, or still going
+    // Already in (Health can list one twice), still going, or ending before it starts (another app's mistake).
+    if (seen.has(id) || w.end > startedAt || !(w.end > w.start)) continue
+    seen.add(id)
     fresh.push({ w, id, points: (await Health.heartRate({ start: w.start, end: w.end })).points })
   }
   // Saved all together, with nothing awaited in between: store.ts writes changes made together as one write of the
@@ -286,7 +288,6 @@ async function sync(): Promise<number> {
       return match ? saveWorkoutHealth(match.id, workoutHealth(w, points)) : saveWorkout(id, toForgeWorkout(w, exercises, points))
     }),
   )
-  for (const { id } of fresh) seen.add(id)
   write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a day of overlap
   write(SYNCED_KEY, String(startedAt))
 
@@ -298,7 +299,7 @@ async function sync(): Promise<number> {
   await Promise.all(
     days.flatMap((day) => {
       const kcal = Math.min(10_000, Math.round(day.value))
-      return kcal === 0 || saved.find((s) => s.date === day.date)?.kcal === kcal ? [] : [saveActivity(day.date, kcal)]
+      return kcal <= 0 || saved.find((s) => s.date === day.date)?.kcal === kcal ? [] : [saveActivity(day.date, kcal)]
     }),
   )
 
