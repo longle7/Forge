@@ -1,8 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Exercise, Workout } from './api'
-import { addDays } from './dates'
-import { matchWorkout, newWeighIns, recovery, sleepByNight, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
+import { addDays, localDate } from './dates'
+import { matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
+import { get, openStore } from './store'
 import { workoutTotals } from './workouts'
+
+// The iPhone app's Health plugin, and the browser build of store.ts (localStorage, change events on window), for sync.
+const health = vi.hoisted(() => ({ workouts: vi.fn(), heartRate: vi.fn(), daily: vi.fn() }))
+vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false, getPlatform: () => 'ios' }, registerPlugin: () => health }))
+const storage = new Map<string, string>()
+const saves: string[] = []
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => storage.get(k) ?? null,
+  setItem: (k: string, v: string) => void (storage.set(k, v), k.startsWith('forge.data.') && saves.push(k.slice(11))),
+  removeItem: (k: string) => void storage.delete(k),
+})
+vi.stubGlobal('window', new EventTarget())
 
 const at = (time: string) => Date.parse(`2026-10-10T${time}:00Z`)
 const watch = (activity: string, start: string, end: string, extra: Partial<WatchWorkout> = {}): WatchWorkout => ({
@@ -172,4 +185,18 @@ it.each([
   { name: 'skips weights the API would refuse', scale: [{ date: '2026-10-21', value: 30 }, { date: '2026-10-20', value: 1200 }], weighIns: [] },
 ])('newWeighIns $name', ({ scale, weighIns }) => {
   expect(newWeighIns(scale, [{ date: '2026-10-22', weight: 182 }])).toEqual(weighIns)
+})
+
+it('syncHealth saves each collection once, however much a first sync brings in', async () => {
+  storage.set('forge.healthConnected', '1')
+  await openStore()
+  const start = Date.now() - 20 * 86_400_000
+  const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(start + i * 86_400_000)), value: value(i) }))
+  health.workouts.mockResolvedValue({ workouts: Array.from({ length: 12 }, (_, i) => ({ uuid: `W${i}`, activity: 'running', start: start + i * 86_400_000, end: start + i * 86_400_000 + 1_800_000, source: 'Workout' })) })
+  health.heartRate.mockResolvedValue({ points: [] })
+  health.daily.mockImplementation(({ type }: { type: string }) => Promise.resolve({ days: type === 'bodyMass' ? days(10, (i) => 180 + i / 10) : days(7, (i) => 400 + i) }))
+
+  expect(await syncHealth(true)).toBe(12)
+  expect(saves.sort()).toEqual(['activity', 'weighIns', 'workouts'])
+  expect([get('workouts').length, get('activity').length, get('weighIns').length]).toEqual([12, 7, 10])
 })

@@ -1,6 +1,5 @@
 import { Capacitor } from '@capacitor/core'
 import { builtInExercises } from './builtInExercises'
-import { read, write } from './cache'
 import { get, set, update } from './store'
 
 // What Forge keeps: the shapes saved on the phone (store.ts), the same as the old server's JSON.
@@ -228,47 +227,15 @@ export class ApiError extends Error {
   }
 }
 
-// The old Forge server. The TestFlight build sets its address: VITE_API_URL=https://api.example.com npm run build
-const API_URL = import.meta.env.VITE_API_URL ?? '/api'
-
 /** Give up on a request after this long, so a stalled connection (weak gym signal) shows an error, not a spinner forever. */
 export const REQUEST_TIMEOUT_MS = 15_000
 export const TIMEOUT_MESSAGE = 'This is taking too long. Check your internet connection and try again.'
-export const NETWORK_MESSAGE = "Couldn't connect. Food search and AI need the internet; logging doesn't."
 
 /** AbortSignal.timeout, which iOS has only from 16 (Forge runs on 15): aborts with a TimeoutError after `ms`. */
 export function timeoutSignal(ms: number): AbortSignal {
   const controller = new AbortController()
   setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms)
   return controller.signal
-}
-
-// fetch with a timeout; a request that gets no answer becomes an ApiError with status 0 and a message to show.
-async function request(url: string, init?: RequestInit): Promise<Response> {
-  try {
-    return await fetch(url, { ...init, signal: init?.signal ?? timeoutSignal(REQUEST_TIMEOUT_MS) })
-  } catch (error) {
-    throw new ApiError(0, (error as Error).name === 'TimeoutError' ? TIMEOUT_MESSAGE : NETWORK_MESSAGE)
-  }
-}
-
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await request(`${API_URL}${path}`, {
-    ...init,
-    headers: {
-      // JSON bodies say so; a FormData body (a photo) lets the browser set its own multipart type.
-      ...(typeof init?.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
-      'X-User-Id': userId(),
-      ...init?.headers,
-    },
-  })
-  if (!response.ok) {
-    // ASP.NET problem details: { title, errors: { Field: ["message"] } }
-    const problem = await response.json().catch(() => undefined)
-    const firstError = Object.values(problem?.errors ?? {}).flat()[0] as string | undefined
-    throw new ApiError(response.status, firstError ?? problem?.title ?? response.statusText)
-  }
-  return (response.status === 204 ? undefined : response.json()) as Promise<T>
 }
 
 // Your data: read from and saved to this phone (store.ts). These are async like the server calls they replaced, so
@@ -293,7 +260,7 @@ export async function addExercise(name: string, muscleGroup: string): Promise<Ex
   const all = await getExercises()
   const trimmed = name.trim()
   if (all.some((e) => e.name.localeCompare(trimmed, undefined, { sensitivity: 'base' }) === 0)) throw new Error(`There's already an exercise called ${trimmed}.`)
-  // From 10,000 up, clear of the server's IDs: one added before moveToPhone.ts brings the server's over can't clash.
+  // From 10,000 up, clear of the IDs the old Forge server gave lifts you added there, which are still on phones.
   // After your own lifts only, so the built-ins numbered from 1,000,000 don't push it up.
   const exercise = { id: Math.max(9_999, ...all.filter((e) => e.isCustom).map((e) => e.id)) + 1, name: trimmed, muscleGroup, isCustom: true }
   await update('exercises', (list) => [...list, exercise])
@@ -476,16 +443,6 @@ export async function saveRoutine(id: string, input: Omit<Routine, 'id'>): Promi
 export const deleteRoutine = (id: string) => update('routines', (list) => list.filter((r) => r.id !== id))
 
 export const isNative = Capacitor.isNativePlatform()
-
-// ponytail: the one-time move from the old Forge server (moveToPhone.ts) still sends the anonymous ID made up on this
-// device; this goes when the server does.
-const USER_ID_KEY = 'forge.userId'
-let sessionUserId: string | undefined
-function userId(): string {
-  sessionUserId ??= read(USER_ID_KEY) ?? randomId()
-  write(USER_ID_KEY, sessionUserId)
-  return sessionUserId
-}
 
 // randomUUID needs HTTPS; getRandomValues also works over plain HTTP (e.g. testing on a phone over Wi-Fi).
 export const randomId = () =>

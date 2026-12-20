@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import MoveThenApp from './MoveScreen'
+import App from './App'
 import { openStore } from './store'
 import './index.css'
 
@@ -11,7 +11,7 @@ openStore().then(
   () =>
     root.render(
       <StrictMode>
-        <MoveThenApp />
+        <App />
       </StrictMode>,
     ),
   (error: Error) => root.render(<p className="p-6 pt-[calc(env(safe-area-inset-top)+3rem)] text-ink">{error.message} Please contact support.</p>),

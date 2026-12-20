@@ -1,8 +1,8 @@
 import type { PlanDay, Workout } from './api'
-import { addDays, weekday, workoutDay } from './dates'
+import { addDays, localDate, parseDate, workoutDay } from './dates'
 import type { IconName } from './icons'
 import { BIG_THREE } from './maxes'
-import { byStart, formatWeight, isLift, personalRecords, volume } from './workouts'
+import { formatWeight, isLift, oldestFirst, personalRecords, volume } from './workouts'
 
 /** What badges are earned from: totals over your workouts. */
 export interface AchievementStats {
@@ -80,7 +80,11 @@ export const BADGES = TRACKS.flat()
 const weeklyGoal = (plan: PlanDay[]) => plan.length || 2
 
 /** The Monday of `day`'s week: weeks run Monday to Sunday. */
-const weekOf = (day: string) => addDays(day, -((weekday(day) + 6) % 7))
+function weekOf(day: string): string {
+  const date = parseDate(day)
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7))
+  return localDate(date)
+}
 
 /**
  * Weeks in a row, Monday to Sunday, that you trained on enough days: as many as your plan has (any days), or 2 with no
@@ -114,7 +118,7 @@ function statsAfterEach(workouts: Workout[], plan: PlanDay[]): AchievementStats[
   const daysByWeek = new Map<string, Set<string>>() // Monday → the days you trained that week, so far
   const streaks = new Map<string, number>() // Monday → weeks in a row trained enough, through that week
   let stats = NO_STATS
-  return [...workouts].sort(byStart).map((workout) => {
+  return oldestFirst(workouts).map((workout) => {
     const day = workoutDay(workout)
     const monday = weekOf(day)
     const days = (daysByWeek.get(monday) ?? new Set<string>()).add(day)

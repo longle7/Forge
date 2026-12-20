@@ -16,9 +16,6 @@ A React + TypeScript + Tailwind web app, wrapped for iPhone with Capacitor. It f
 - **A workout in progress** is saved as you go, so a reload or a closed app loses nothing.
 - **PRs**: a set is a PR when its estimated one-rep max (Epley) beats every earlier workout's for that exercise (reps,
   for bodyweight exercises).
-- **Moving from the old server.** Until December 2026 data lived on a Forge server on Azure. The first launch of the
-  on-device version copies it onto the phone, once (`src/moveToPhone.ts`); the TestFlight build passes that server's
-  address as `VITE_API_URL`.
 
 ## Run locally
 

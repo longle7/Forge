@@ -272,17 +272,21 @@ async function sync(): Promise<number> {
   const since = (lastHealthSync() ?? startedAt - FIRST_SYNC_DAYS * 86_400_000) - 86_400_000
   const [{ workouts: watch }, workouts, exercises] = await Promise.all([Health.workouts({ since }), getWorkouts(), getExercises()])
   const seen = new Set(readJson<string[]>(SEEN_KEY) ?? [])
-  let count = 0
+  const fresh: { w: WatchWorkout; id: string; points: HeartRatePoint[] }[] = []
   for (const w of watch) {
     const id = w.uuid.toLowerCase()
     if (seen.has(id) || w.end > startedAt) continue // already in, or still going
-    const { points } = await Health.heartRate({ start: w.start, end: w.end })
-    const match = matchWorkout(w, workouts)
-    if (match) await saveWorkoutHealth(match.id, workoutHealth(w, points))
-    else await saveWorkout(id, toForgeWorkout(w, exercises, points))
-    seen.add(id)
-    count++
+    fresh.push({ w, id, points: (await Health.heartRate({ start: w.start, end: w.end })).points })
   }
+  // Saved all together, with nothing awaited in between: store.ts writes changes made together as one write of the
+  // file, not one each (a first sync can bring in dozens). The same for the calories and weights below.
+  await Promise.all(
+    fresh.map(({ w, id, points }) => {
+      const match = matchWorkout(w, workouts)
+      return match ? saveWorkoutHealth(match.id, workoutHealth(w, points)) : saveWorkout(id, toForgeWorkout(w, exercises, points))
+    }),
+  )
+  for (const { id } of fresh) seen.add(id)
   write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a day of overlap
   write(SYNCED_KEY, String(startedAt))
 
@@ -291,19 +295,18 @@ async function sync(): Promise<number> {
   const to = localDate(new Date(startedAt))
   const from = addDays(to, -6)
   const [days, saved] = await Promise.all([healthActiveEnergy(from, to), getActivity(from, to)])
-  for (const day of days) {
-    const kcal = Math.min(10_000, Math.round(day.value))
-    if (kcal === 0 || saved.find((s) => s.date === day.date)?.kcal === kcal) continue
-    await saveActivity(day.date, kcal)
-  }
+  await Promise.all(
+    days.flatMap((day) => {
+      const kcal = Math.min(10_000, Math.round(day.value))
+      return kcal === 0 || saved.find((s) => s.date === day.date)?.kcal === kcal ? [] : [saveActivity(day.date, kcal)]
+    }),
+  )
 
   // Weights from the last 30 days, so a scale that syncs late, or a weigh-in from before you allowed weight, still
   // comes in.
   const [scale, weighIns] = await Promise.all([healthDaily('bodyMass', addDays(to, -29), to), getWeighIns()])
-  for (const weighIn of newWeighIns(scale, weighIns)) {
-    await saveWeighIn(weighIn.date, weighIn.weight)
-  }
-  return count
+  await Promise.all(newWeighIns(scale, weighIns).map((w) => saveWeighIn(w.date, w.weight)))
+  return fresh.length
 }
 
 /** Each day's reading of `type` from Apple Health, `from` to `to` (YYYY-MM-DD); days without one are left out. */

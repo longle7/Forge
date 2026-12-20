@@ -111,7 +111,8 @@ export function PrivacyPage() {
             <strong>Photos you scan</strong> (nutrition labels and meals), <strong>meals you describe</strong>, and{' '}
             <strong>AI searches</strong> go to Anthropic, whose Claude AI works out the nutrition and sends it back, using
             your API key. With Say a Meal, your iPhone (Apple's speech recognition) turns what you say into text first; only
-            the text goes to Anthropic. You're asked before your first scan. AI use is billed to your Anthropic account.
+            the text goes to Anthropic. Scan a Label and Say a Meal are worked out on your iPhone first, and go to Anthropic
+            only when it isn't sure. You're asked before your first scan. AI use is billed to your Anthropic account.
           </li>
           <li>
             <strong>Messages you send us.</strong> If you email us, we receive what you send, and use it only to reply and
@@ -155,9 +156,8 @@ export function PrivacyPage() {
 
       <Section title="If you used Forge before December 2026">
         <p>
-          Forge used to keep what you logged on our server, under your Sign in with Apple account. The first time you open
-          this version, it copies that data to your phone, once. We'll delete the server and its copy when we shut it down;
-          email <Email /> to have yours deleted sooner.
+          Forge used to keep what you logged on our server, under your Sign in with Apple account. We'll delete the server
+          and its copy when we shut it down; email <Email /> to have yours deleted sooner.
         </p>
       </Section>
 
@@ -318,7 +318,7 @@ const QUESTIONS: [string, ReactNode][] = [
   ['How do I get my data on a new phone?', 'Restore the new phone from your iPhone backup, or install Forge and use Settings → Restore from Backup with a file you saved. Restoring replaces everything Forge has on that phone.'],
   ['How are my calorie goals worked out?', 'From your details in Settings → Goals, with the Mifflin-St Jeor formula most dietitians use, adjusted for your activity and goal. You can change any number by hand. On workout days, Forge adds an estimate of what you burned.'],
   ['How do I turn on the AI features?', 'Scan a Label, Snap a Meal, Say a Meal, and Search with AI use your own Claude API key. Create one at console.anthropic.com (Settings → API Keys), then paste it in Forge under Settings → Claude API key. Anthropic bills your account for what you use, so set a monthly spend limit there.'],
-  ['A photo scan got it wrong.', 'Scans are read by AI and are estimates. Check the numbers before you log, and edit them if they look off. A clear, flat, well-lit photo of the label works best.'],
+  ['A photo scan got it wrong.', 'Scans are read by your iPhone or by AI, and are estimates. Check the numbers before you log, and edit them if they look off. A clear, flat, well-lit photo of the label works best.'],
   ['How does Time Out block apps?', "In the iPhone app, each Time Out plan blocks the apps you choose with Apple's Screen Time until that day's goals are done, or once its daily limit is used. Forge asks for Screen Time access the first time you choose apps. Goals start over at midnight, so the apps lock again then. On the website the goals work, but blocking needs the iPhone app."],
   ['How do I delete my data?', "Settings → Erase All Data removes everything Forge keeps on this phone. Deleting the app deletes it too, so save a backup first if you want to keep it."],
 ]
