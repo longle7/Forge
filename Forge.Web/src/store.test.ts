@@ -28,7 +28,7 @@ it('writes quick changes to a collection once, newest last, with no timer to wai
 // The iPhone build: a JSON file per collection in the app's Data folder, through Capacitor's Filesystem, here a Map.
 describe('on the iPhone', () => {
   const disk = new Map<string, string>()
-  const refuse = { write: undefined as string | undefined, rename: false, read: false }
+  const refuse = { write: undefined as string | undefined, once: false, rename: false, read: false }
   const missing = () => new Error('File does not exist.')
   const tick = () => Promise.resolve()
 
@@ -49,6 +49,7 @@ describe('on the iPhone', () => {
           await tick()
           if (refuse.write && path.includes(refuse.write)) {
             disk.set(path, data.slice(0, 5)) // the phone filled up partway through
+            if (refuse.once) refuse.write = undefined
             throw new Error('No space left on device')
           }
           disk.set(path, data)
@@ -67,7 +68,7 @@ describe('on the iPhone', () => {
 
   beforeEach(() => {
     disk.clear()
-    Object.assign(refuse, { write: undefined, rename: false, read: false })
+    Object.assign(refuse, { write: undefined, once: false, rename: false, read: false })
   })
   afterEach(() => {
     vi.doUnmock('@capacitor/core')
@@ -140,5 +141,37 @@ describe('on the iPhone', () => {
     await store.set('weighIns', [{ date: '2026-12-13', weight: 180 }])
     expect(JSON.parse(disk.get('forge/weighIns.json')!)).toEqual([{ date: '2026-12-13', weight: 180 }])
     expect(disk.has('forge/weighIns.json.saving')).toBe(false)
+  })
+
+  describe('Erase All Data', () => {
+    const workout = { id: 'w1', name: 'Push', startedAt: '2026-12-13T17:00:00.000Z', finishedAt: '2026-12-13T18:00:00.000Z', sets: [] }
+    async function usedStore() {
+      disk.set('forge/workouts.json', JSON.stringify([workout]))
+      disk.set('forge/weighIns.json', '[{"date":"2026-12-12","weight":181}]')
+      const store = await iPhoneStore()
+      await store.openStore()
+      return store
+    }
+
+    it('tries a save that failed again (the phone was full until the rest was erased)', async () => {
+      const store = await usedStore()
+      Object.assign(refuse, { write: 'workouts', once: true })
+      await store.eraseAll()
+      expect(store.get('workouts')).toEqual([])
+      expect(disk.get('forge/workouts.json')).toBe('[]')
+    })
+
+    it("says so when it can't finish, and still shows what's left on the phone", async () => {
+      const store = await usedStore()
+      refuse.write = 'workouts'
+      await expect(store.eraseAll()).rejects.toThrow('No space left')
+      expect(store.get('weighIns')).toEqual([])
+      expect(store.get('workouts')).toEqual([workout])
+
+      refuse.write = undefined
+      await store.eraseAll()
+      expect(store.get('workouts')).toEqual([])
+      expect(disk.get('forge/workouts.json')).toBe('[]')
+    })
   })
 })

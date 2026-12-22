@@ -40,7 +40,7 @@ export default function SettingsPage() {
       await removeKey()
       setMessage('Your data was erased. Forge starts fresh on this phone.')
     } catch (error) {
-      setMessage(`Couldn't erase your data: ${(error as Error).message}`)
+      setMessage(`Erasing didn't finish, so some of your data is still on this phone. Tap Erase All Data to try again. (${(error as Error).message})`)
     }
     setErasing(false)
   }
