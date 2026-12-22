@@ -23,17 +23,17 @@ const values = (name: string) => screen.getAllByRole<HTMLInputElement>('textbox'
 it('builds a routine with its own weight for each set and a superset, then starts it with the same sets', async () => {
   await openNew()
   type('Routine name', ' Push A ')
-  addExercise('Bench Press (Barbell)')
+  await addExercise('Bench Press (Barbell)')
   // Starts at 3 sets of 10, no weight.
   expect(input('Bench Press (Barbell) set 3 reps').value).toBe('10')
   type('Bench Press (Barbell) set 1 weight in pounds', '135')
   type('Bench Press (Barbell) set 2 weight in pounds', '140')
   type('Bench Press (Barbell) set 2 reps', '6')
   tap('button', 'Less sets of Bench Press (Barbell)') // the third goes
-  addExercise('Bicep Curl (Dumbbell)')
+  await addExercise('Bicep Curl (Dumbbell)')
   type('Bicep Curl (Dumbbell) set 1 weight in pounds', '32,5') // the keypad's comma
   tap('button', 'Less sets of Bicep Curl (Dumbbell)')
-  addExercise('Triceps Pushdown (Cable)')
+  await addExercise('Triceps Pushdown (Cable)')
   tap('switch', 'Superset Bicep Curl (Dumbbell) with Triceps Pushdown (Cable)')
   tap('button', 'Save')
 
@@ -109,7 +109,7 @@ it("won't save without a name, an exercise, or a set's reps", async () => {
   refused('Give it a name, like Push A.')
   type('Routine name', 'Push A')
   refused('Add at least one exercise.')
-  addExercise('Bench Press (Barbell)')
+  await addExercise('Bench Press (Barbell)')
   type('Bench Press (Barbell) set 2 reps', '')
   refused('Enter the reps for each set.')
   type('Bench Press (Barbell) set 2 reps', '8')
@@ -121,7 +121,7 @@ it("won't save without a name, an exercise, or a set's reps", async () => {
 it('keeps a weight typed in kg: the same in the routine again, and in the logger', async () => {
   await openNew(() => saveUnit('kg'))
   type('Routine name', 'Push A')
-  addExercise('Bench Press (Barbell)')
+  await addExercise('Bench Press (Barbell)')
   type('Bench Press (Barbell) set 1 weight in kilograms', '62.5')
   type('Bench Press (Barbell) set 2 weight in kilograms', '100')
   tap('button', 'Save')

@@ -16,7 +16,7 @@ it("finds a lift by another name gyms use for it, or its words in any order, and
   await open(() => saved('workouts', [workout('w1', '2026-12-15', 'Push Day', [set(42, 200, 5, 'warmup'), set(42, 120, 12), set(42, 130, 8)])]))
   search('butterfly')
   expect(listed()).toEqual(['42'])
-  expect(screen.getByRole('link', { name: /^Pec Deck \(Machine\)/ }).textContent).toContain('120 lb × 12') // 168 lb for one rep; the 130s, 165
+  expect(await screen.findByRole('link', { name: /^Pec Deck \(Machine\).*120 lb × 12$/ })).toBeTruthy() // 168 lb for one rep; the 130s, 165
   search('barbell squat front')
   expect(listed()).toEqual(['15'])
   search('zzz')

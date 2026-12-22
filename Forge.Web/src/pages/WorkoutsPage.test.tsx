@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Routine } from '../api'
 import { loadDraft } from '../draft'
@@ -29,7 +29,7 @@ it('leaves a workout going when you go back, and Continue opens it where you lef
   await openApp('/workouts')
   fireEvent.click(await screen.findByRole('button', { name: 'Start Workout' }))
   await screen.findByRole('textbox', { name: 'Workout name' })
-  addExercise('Squat (Barbell)')
+  await addExercise('Squat (Barbell)')
   type('Set 1 weight in pounds', '185')
   type('Set 1 reps', '5')
   tap('checkbox', 'Set 1 done')
@@ -61,7 +61,8 @@ it("starts a routine with its sets, reps and weights, and last time's weight whe
   expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Workout name' })).value).toBe('Push A')
   expect([input('Warm-up weight in pounds').value, input('Warm-up reps').value]).toEqual(['45', '10'])
   expect([input('Set 1 weight in pounds').value, input('Set 1 reps').value]).toEqual(['135', '8'])
-  expect([input('Set 2 weight in pounds').value, input('Set 2 weight in pounds').placeholder, input('Set 2 reps').value]).toEqual(['', '120', '6'])
+  await waitFor(() => expect(input('Set 2 weight in pounds').placeholder).toBe('120'))
+  expect([input('Set 2 weight in pounds').value, input('Set 2 reps').value]).toEqual(['', '6'])
   expect(screen.getByText(/0 of 3 sets/)).toBeTruthy()
 })
 
@@ -95,7 +96,7 @@ it('deletes a routine only once you confirm, and keeps the workouts done from it
   vi.stubGlobal('confirm', () => true)
   tap('button', 'Delete Routine')
   expect(await screen.findByRole('button', { name: /^Legs/ })).toBeTruthy()
-  await vi.waitFor(() => expect(screen.queryByRole('dialog', { name: 'Push A' })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Push A' })).toBeNull())
   expect(screen.queryByRole('button', { name: /^Push A/ })).toBeNull()
   expect(onPhone('routines')).toEqual([legs])
   expect(onPhone('workouts')).toEqual([done])

@@ -30,19 +30,19 @@ it("plans today, and today's card starts it", async () => {
   expect(screen.getByRole('alert').textContent).toBe('Add at least one exercise, or make it a rest day.')
   expect(get('plan')).toEqual([MONDAY])
 
-  addExercise('Bench Press (Barbell)')
+  await addExercise('Bench Press (Barbell)')
   tap('button', 'More sets of Bench Press (Barbell)')
   tap('button', 'Less reps of Bench Press (Barbell)')
   tap('button', 'Less reps of Bench Press (Barbell)')
-  addExercise('Running')
+  await addExercise('Running')
   tap('button', 'Save Thursday')
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Start Push Day' })) // back on Workouts
+  expect(await screen.findByText('Bench Press (Barbell) 4×8 · Running')).toBeTruthy() // back on Workouts
+  tap('button', 'Start Push Day')
   expect(onPhone('plan')).toEqual([MONDAY, { dayOfWeek: 4, name: 'Push Day', createdAt: at('2026-12-17', 9), exercises: [{ exerciseId: BENCH, sets: 4, reps: 8 }, { exerciseId: RUNNING, sets: 1, reps: 1 }] }])
-  await screen.findByRole('textbox', { name: 'Workout name' })
+  expect(await screen.findByRole('textbox', { name: 'Set 1 distance in miles' })).toBeTruthy()
   expect(loadDraft()).toMatchObject({ name: 'Push Day', exercises: [{ exerciseId: BENCH, sets: Array(4).fill({ weight: '', reps: '8', done: false }) }, { exerciseId: RUNNING, sets: [{ distance: '', time: '' }] }] })
   expect(screen.getAllByRole('textbox', { name: /^Set \d reps$/ })).toHaveLength(4)
-  expect(screen.getByRole('textbox', { name: 'Set 1 distance in miles' })).toBeTruthy()
 })
 
 it('changes a planned day and leaves the others', async () => {

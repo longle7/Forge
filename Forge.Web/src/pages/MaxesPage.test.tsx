@@ -24,8 +24,8 @@ it('totals your big three against your bodyweight, and lists each lift now and a
   expect(await screen.findByText('Your total is 5.00× bodyweight (180 lb).')).toBeTruthy()
   expect(await screen.findByRole('link', { name: /^Deadlift\s*400\s*2.22× bodyweight/ })).toBeTruthy()
   // More than 90 days ago isn't "now".
-  expect(screen.getByRole('link', { name: /^Bench Press \(Barbell\)\s*200 lb · best 300 lb/ })).toBeTruthy()
-  expect(screen.getByRole('link', { name: /^Bicep Curl \(Dumbbell\)\s*None in 90 days · best 40 lb/ })).toBeTruthy()
+  expect(await screen.findByRole('link', { name: /^Bench Press \(Barbell\)\s*200 lb · best 300 lb/ })).toBeTruthy()
+  expect(await screen.findByRole('link', { name: /^Bicep Curl \(Dumbbell\)\s*None in 90 days · best 40 lb/ })).toBeTruthy()
 })
 
 it('sends you to choose an exercise when there are none, and opens a lift', async () => {

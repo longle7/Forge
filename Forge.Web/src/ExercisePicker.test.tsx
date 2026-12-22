@@ -17,6 +17,7 @@ async function open(seed?: () => void) {
   await openApp('/workouts', { seed })
   fireEvent.click(await screen.findByRole('button', { name: 'Start Workout' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Add Exercise' }))
+  await picker().findAllByRole('listitem')
 }
 
 it('finds a lift by a gym name, and Enter picks the one named exactly what you typed', async () => {
@@ -35,7 +36,7 @@ it('lists what you did lately first, and hides lifts you lack the equipment for 
     saveEquipment(HOME_DUMBBELLS)
     saved('workouts', [workout('w1', '2026-12-15', 'Push Day', [set(1, 135, 8), set(28, 30, 10)])])
   })
-  expect(picker().getByRole('heading', { name: 'Recent' }).nextElementSibling!.textContent).toMatch(/^Bicep Curl \(Dumbbell\)/) // not the barbell bench
+  expect((await picker().findByRole('heading', { name: 'Recent' })).nextElementSibling!.textContent).toMatch(/^Bicep Curl \(Dumbbell\)/) // not the barbell bench
   search('bench press')
   expect(rows()).toContain('Bench Press (Dumbbell)')
   expect(rows()).not.toContain('Bench Press (Barbell)')

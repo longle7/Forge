@@ -36,10 +36,10 @@ export const input = (name: string) => screen.getByRole('textbox', { name }) as 
 export const type = (name: string, value: string) => fireEvent.change(input(name), { target: { value } })
 
 /** Add Exercise: searches the picker for a built-in's full name and picks it. */
-export function addExercise(name: string) {
+export async function addExercise(name: string) {
   tap('button', 'Add Exercise')
   const picker = within(screen.getByRole('dialog', { name: 'Add Exercise' }))
   fireEvent.change(picker.getByRole('searchbox', { name: 'Search exercises' }), { target: { value: name } })
-  // The row's name is the lift, then its muscle.
-  fireEvent.click(picker.getAllByRole('button').find((row) => row.textContent?.startsWith(name))!)
+  // The row's name is the lift, then its muscle. The list may still be loading.
+  fireEvent.click((await picker.findAllByRole('button', { name: (row) => row.startsWith(name) }))[0])
 }
