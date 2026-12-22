@@ -263,3 +263,222 @@ describe('ranking', async () => {
     expect(score(query, { name, generic: false })[0]).toBe(everyWord)
   })
 })
+
+// USDA and Open Food Facts are outside input (OFF is crowd-sourced): one odd food never hides the rest, and nothing
+// odd shows as a number.
+const kcal = (value: unknown, unitName = 'KCAL') => ({ nutrientNumber: '208', unitName, value })
+const usdaFood = (description: unknown, over: object = {}) => ({ description, dataType: 'Branded', foodNutrients: [kcal(100)], ...over })
+const offFood = (product_name: unknown, nutriments: object | null = { 'energy-kcal_100g': 100 }, over: object = {}) => ({ product_name, nutriments, ...over })
+
+describe('odd answers', () => {
+
+  it('one USDA food with fields of the wrong type leaves the others', async () => {
+    fake = { usda: { foods: [
+      usdaFood('Plain oats'),
+      usdaFood(42), // a name that isn't text
+      usdaFood('Oats, odd nutrients', { foodNutrients: 'none' }),
+      usdaFood('Oats, text calories', { foodNutrients: [kcal('110')] }),
+      usdaFood('Oats, negative calories', { foodNutrients: [kcal(-100)] }),
+      usdaFood('Oats, calories in kJ only', { foodNutrients: [kcal(1500, 'kJ')] }),
+      usdaFood('Oats, negative protein', { foodNutrients: [kcal(100), { nutrientNumber: '203', unitName: 'G', value: -4 }] }),
+      usdaFood('Oats, odd serving', { servingSize: 'big', servingSizeUnit: 'g' }),
+      usdaFood('Oats, impossible calories', { foodNutrients: [kcal(9000)] }),
+      usdaFood('SALTED OATS', { servingSize: 10, servingSizeUnit: 'g', foodNutrients: [kcal(380), { nutrientNumber: '307', unitName: 'MG', value: 38_000 }] }), // sodium in mg runs high
+      null,
+    ] } }
+    const foods = await search('oats')
+    const named = (name: string) => foods.find((f) => f.name === name)!
+    expect(foods.map((f) => f.name).sort()).toEqual(['Oats, negative protein', 'Oats, odd serving', 'Plain oats', 'Salted Oats'])
+    expect(named('Salted Oats').sodium).toBe(3800)
+    expect(named('Oats, negative protein').protein).toBe(0) // a negative amount is unknown, not taken off
+    expect([named('Oats, odd serving').serving, named('Oats, odd serving').calories]).toEqual(['100 g', 100])
+  })
+
+  it('one Open Food Facts product with odd fields leaves the others', async () => {
+    fake = { usda: 429, off: { hits: [
+      offFood('Rolled oats', { 'energy-kcal_100g': 370, proteins_100g: 13 }, { brands: ['xx:quaker'] }),
+      offFood(['Oats']), // a name that isn't text
+      offFood('Oats &#99999999; flakes'), // an escape for no character
+      offFood('Oats, text calories', { 'energy-kcal_100g': '370' }),
+      offFood('Oats, kJ only', { 'energy-kj_100g': 1550, energy_100g: 1550 }),
+      offFood('Oats, negative', { 'energy-kcal_100g': -370 }),
+      offFood('Oats, impossible', { 'energy-kcal_100g': 37_000 }), // more than pure fat (900 kcal per 100 g)
+      offFood('Oats, no nutriments', null),
+    ] } }
+    const foods = await search('oats')
+    expect(foods.map((f) => f.name).sort()).toEqual(['Oats &#99999999; flakes', 'Rolled oats']) // the escape left as sent
+    expect(foods.find((f) => f.name === 'Rolled oats')).toMatchObject({ brand: 'Quaker', calories: 370, protein: 13 })
+  })
+
+  it('a number too big for JSON (1e400 reads as Infinity) is unknown', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      new URL(url).host === 'api.nal.usda.gov'
+        ? new Response('{"foods":[{"description":"Oats A","dataType":"Branded","foodNutrients":[{"nutrientNumber":"208","unitName":"KCAL","value":1e400}]},' +
+            '{"description":"Oats B","dataType":"Branded","foodNutrients":[{"nutrientNumber":"208","unitName":"KCAL","value":380},{"nutrientNumber":"203","unitName":"G","value":1e400}]}]}')
+        : new Response('{"hits":[{"product_name":"Oats C","nutriments":{"energy-kcal_100g":1e400}}]}'))
+    expect((await search('oats')).map((f) => [f.name, f.calories, f.protein])).toEqual([['Oats B', 380, 0]])
+  })
+
+  // Regression: a serving of 1e400 (Infinity) passed `> 0`, and its calories came out Infinity.
+  it('a serving size too big for JSON, or for one serving, stays per 100 g', async () => {
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = new URL(url)
+      if (u.host !== 'api.nal.usda.gov') return new Response('{"hits":[{"product_name":"Oats C","nutriments":{"energy-kcal_100g":300},"serving_quantity":"1e400"},' +
+        '{"product_name":"Oats D","nutriments":{"energy-kcal_100g":300},"serving_quantity":1e400},{"product_name":"Oats E","nutriments":{"energy-kcal_100g":300},"serving_quantity":1e300}]}')
+      if (!u.pathname.endsWith('/search')) return new Response('[{"fdcId":2,"foodPortions":[{"amount":1,"gramWeight":1e400,"modifier":"cup","measureUnit":{"name":"undetermined"}}]}]')
+      return new Response('{"foods":[{"description":"Oats A","dataType":"Branded","servingSize":1e400,"servingSizeUnit":"g","foodNutrients":[{"nutrientNumber":"208","unitName":"KCAL","value":380}]},' +
+        '{"fdcId":2,"description":"Oats B","dataType":"SR Legacy","foodNutrients":[{"nutrientNumber":"208","unitName":"KCAL","value":380}]}]}')
+    })
+    const foods = await search('oats')
+    expect(foods.map((f) => [f.name, f.serving, f.calories, f.grams]).sort()).toEqual([
+      ['Oats A', '100 g', 380, 100], ['Oats B', '100 g', 380, 100], ['Oats C', '100 g', 300, 100], ['Oats D', '100 g', 300, 100], ['Oats E', '100 g', 300, 100],
+    ])
+    expect(foods.find((f) => f.name === 'Oats B')!.portions ?? []).toEqual([])
+  })
+
+  // Regression: a number where text goes threw, and that service's whole results were lost.
+  it('one food with a number where text goes leaves the others', async () => {
+    fake = {
+      usda: { foods: [
+        usdaFood('Plain oats'),
+        usdaFood('Oats, unit 7', { servingSize: 40, servingSizeUnit: 7 }),
+        usdaFood('Oats, household 5', { servingSize: 40, servingSizeUnit: 'g', householdServingFullText: 5 }),
+        usdaFood('Oats, brand 9', { brandName: 9 }),
+      ] },
+      off: { hits: [
+        offFood('Rolled oats'),
+        offFood('Oats, serving 45', undefined, { serving_quantity: 45, serving_size: 45 }),
+        offFood('Oats, countries 5', undefined, { countries_tags: 5 }),
+        offFood('Oats, brands 7', undefined, { brands_tags: 7 }),
+      ] },
+    }
+    const names = (await search('oats')).map((f) => f.name)
+    expect(names).toEqual(expect.arrayContaining(['Plain oats', 'Rolled oats']))
+  })
+
+  it('reads a brand given as text, not a list of tags', async () => {
+    fake = { usda: 429, off: { hits: [offFood('Peanut butter', undefined, { brands: 'Kirkland Signature, Costco' })] } }
+    expect((await search('peanut butter'))[0].brand).toBe('Kirkland Signature')
+  })
+
+  it('a serving size that makes no sense stays per 100 g', async () => {
+    fake = { usda: 429, off: { hits: [
+      offFood('Granola A', undefined, { serving_quantity: 'abc', serving_size: 'a handful' }),
+      offFood('Granola B', undefined, { serving_quantity: -30 }),
+      offFood('Granola C', undefined, { serving_quantity: '45', serving_size: '1/2 cup (45 g)' }), // a number as text, as OFF sometimes sends
+    ] } }
+    const foods = await search('granola')
+    expect(foods.map((f) => [f.name, f.serving, f.calories])).toEqual([['Granola A', '100 g', 100], ['Granola B', '100 g', 100], ['Granola C', '1/2 cup (45 g)', 45]])
+  })
+
+  it('USDA per 100 ml is shown in ml, and an unknown unit is per 100 g', async () => {
+    fake = { usda: { foods: [
+      usdaFood('ORANGE JUICE', { servingSize: 240, servingSizeUnit: 'MLT', foodNutrients: [kcal(45)] }),
+      usdaFood('ORANGE SODA', { servingSize: 12, servingSizeUnit: 'OZ', foodNutrients: [kcal(50)] }),
+    ] } }
+    expect((await search('orange')).map((f) => [f.name, f.serving, f.calories])).toEqual([['Orange Juice', '240 ml', 108], ['Orange Soda', '100 g', 50]])
+  })
+
+  it('keeps one copy of the same food, from either service or twice from one', async () => {
+    fake = {
+      usda: { foods: [usdaFood('CHEERIOS', { brandOwner: 'General Mills' }), usdaFood('Cheerios', { brandOwner: 'GENERAL MILLS' })] },
+      off: { hits: [offFood('Cheerios', undefined, { brands: ['General Mills'] }), offFood(' cheerios ', undefined, { brands: ['general-mills'] })] },
+    }
+    expect(await search('cheerios')).toHaveLength(1)
+  })
+
+  it('nothing found anywhere is an empty list, not an error', async () => {
+    fake = { usda: { foods: [] }, off: { hits: [] } }
+    expect(await search('zzzqqq')).toEqual([])
+    fake = { usda: {}, off: {} } // no lists at all
+    expect(await search('zzzqqq2')).toEqual([])
+  })
+
+  it('an answer that is not JSON counts as that service being down', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      new URL(url).host === 'api.nal.usda.gov' ? new Response('<html>Gateway Timeout</html>', { status: 200 }) : Response.json({ hits: [offFood('Rice cakes')] }))
+    expect((await search('rice cakes')).map((f) => f.name)).toEqual(['Rice cakes'])
+  })
+
+  it('Open Food Facts failing leaves USDA’s foods', async () => {
+    fake = { usda: { foods: [usdaFood('Brown rice')] }, off: 503 }
+    expect((await search('brown rice')).map((f) => f.name)).toEqual(['Brown rice'])
+  })
+
+  it('a failed search is asked again next time, not kept', async () => {
+    fake = { usda: 500, off: 500 }
+    await expect(search('lentils')).rejects.toThrow('Online search needs the internet')
+    fake = { usda: { foods: [usdaFood('Lentils')] }, off: { hits: [] } }
+    const { searchFoods } = await import('./foodSearch') // the same module: what it kept is still there
+    expect((await searchFoods('lentils')).map((f) => f.name)).toEqual(['Lentils'])
+  })
+
+  it('a search given up before either answers rejects with the abort, and sends no updates', async () => {
+    vi.stubGlobal('fetch', (_: string, init?: RequestInit) => new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))))
+    const controller = new AbortController()
+    const updates: FoodResult[][] = []
+    const searching = (await import('./foodSearch')).searchFoods('chicken', controller.signal, (foods) => updates.push(foods))
+    controller.abort(new DOMException('newer search', 'AbortError'))
+    await expect(searching).rejects.toMatchObject({ name: 'AbortError' })
+    expect(updates).toHaveLength(1) // the everyday foods' (none here), from before
+  })
+
+  it('gives up on a service after 6 s and shows the other’s foods', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      new URL(url).host === 'api.nal.usda.gov'
+        ? new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)))
+        : Promise.resolve(Response.json({ hits: [offFood('Hummus')] })))
+    const searching = (await import('./foodSearch')).searchFoods('hummus')
+    await vi.advanceTimersByTimeAsync(6000)
+    expect((await searching).map((f) => f.name)).toEqual(['Hummus'])
+    vi.useRealTimers()
+  })
+})
+
+describe('the barcode input path', async () => {
+  const { isBarcode } = await import('./foodSearch')
+
+  it.each([
+    ['04963406', true], // UPC-E
+    ['012345678905', true], // UPC-A
+    ['0689544083016', true], // EAN-13
+    ['00012345678905', true], // GTIN-14
+    ['1234567', false], // too short
+    ['123456789012345', false], // too long
+    ['0-12345-67890-5', false], // dashes
+    ['01234567890a', false],
+    ['https://example.com/12345678', false], // a QR code
+    ['١٢٣٤٥٦٧٨', false], // digits, but not ASCII ones
+    ['', false],
+    ['12345678\n', false],
+  ])('%j is a barcode: %s', (code, expected) => {
+    expect(isBarcode(code)).toBe(expected)
+  })
+
+  it('a scanned code with spaces around it is still that barcode', async () => {
+    fake = { off: { product: offFood('Total 0%') } }
+    expect((await search('  0689544083016 \n')).map((f) => f.name)).toEqual(['Total 0%'])
+    expect(requests.find((r) => r.url.host === 'world.openfoodfacts.org')?.url.pathname).toBe('/api/v2/product/0689544083016.json')
+  })
+
+  it.each([['1234567'], ['123456789012345'], ['https://example.com/x?a=1&b=2'], ['../../etc/passwd']])('%j is searched as words, never put in a product URL', async (code) => {
+    await search(code)
+    expect(requests.some((r) => r.url.host === 'world.openfoodfacts.org')).toBe(false)
+    const usda = requests.find((r) => r.url.host === 'api.nal.usda.gov')
+    if (usda) expect(JSON.parse(usda.body!).dataType).toContain('Foundation')
+  })
+
+  it('a barcode nobody has finds nothing, and a 404 from Open Food Facts is not an error', async () => {
+    fake = { usda: { foods: [] }, off: 404 }
+    expect(await search('99999999999999')).toEqual([])
+  })
+
+  it('a barcode search shows one food even when both services have it', async () => {
+    fake = {
+      usda: { foods: [{ description: 'FAGE TOTAL 0%', gtinUpc: '00689544083016', foodNutrients: [{ nutrientNumber: '208', unitName: 'KCAL', value: 54 }] }] },
+      off: { product: offFood('Total 0% Milkfat') },
+    }
+    expect((await search('689544083016')).map((f) => f.name)).toEqual(['Fage Total 0%'])
+  })
+})

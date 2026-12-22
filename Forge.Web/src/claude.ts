@@ -135,7 +135,8 @@ interface SearchedFood extends MealItem {
 export async function scanLabel(photo: Blob): Promise<ScannedFood> {
   const label = await ask<LabelReading>(await image(photo), LABEL_INSTRUCTIONS, LABEL_SCHEMA, 'that photo', LABEL)
   if (!label.found) throw new Error("Couldn't find a nutrition label in that photo. Try again with the whole label in view.")
-  return { ...nutrition(label), name: label.name.trim(), serving: label.serving.trim() || '1 serving' }
+  if (!readable(label, 'serving')) throw new Error("Couldn't read that photo. Try again.")
+  return { ...nutrition(label), name: cut(label.name.trim(), 200), serving: cut(label.serving.trim(), 100) || '1 serving' }
 }
 
 /** Each food on a plate, with an estimated portion, read from a photo. */
@@ -152,8 +153,8 @@ export const describeMeal = async (text: string) =>
 /** Foods matching what was typed into search, looked up on the web by Claude (3 searches at most), best match first. */
 export async function aiSearchFoods(query: string): Promise<FoodResult[]> {
   const reading = await ask<{ foods: SearchedFood[] }>({ type: 'text', text: query.trim().slice(0, 100) }, SEARCH_INSTRUCTIONS, SEARCH_SCHEMA, 'that', SEARCH)
-  const found = reading.foods
-    .filter((f) => f.name.trim() && f.calories <= MAX_CALORIES && [f.grams, f.calories, f.protein, f.carbs, f.fat, f.fiber, f.sugar, f.sodium].every((n) => n == null || n >= 0))
+  const found = (Array.isArray(reading.foods) ? reading.foods : [])
+    .filter((f) => readable(f, 'brand', 'serving', 'source') && amount(f.grams) && f.name.trim())
     // Cut to what a food log entry holds, so a wordy answer still logs.
     .map((f) => ({
       ...nutrition(f),
@@ -187,9 +188,12 @@ async function call(path: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(`${API_URL}${path}`, init)
   } catch (error) {
-    throw new ApiError(0, (error as Error).name === 'TimeoutError' ? TIMEOUT_MESSAGE : 'AI needs the internet. Quick Add works offline.')
+    throw unreachable(error)
   }
 }
+
+// No answer, or one cut off: timed out, or no connection.
+const unreachable = (error: unknown) => new ApiError(0, (error as Error).name === 'TimeoutError' ? TIMEOUT_MESSAGE : 'AI needs the internet. Quick Add works offline.')
 
 // A request to /messages, tried twice more when Anthropic is busy (429, 5xx) or doesn't answer, as its own SDKs do,
 // after the wait it asks for (5 s at most) or 1 s, while the request's time allows.
@@ -234,7 +238,12 @@ async function ask<T>(food: object, instructions: string, schema: { required: st
       signal,
     })
     if (!response.ok) throw await failure(response)
-    message = await response.json()
+    // A body that isn't JSON is unreadable (next line); one cut off as it came in says why.
+    message = await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) return undefined
+      throw unreachable(error)
+    })
+    if (!Array.isArray(message?.content)) throw new Error(`Couldn't read ${what}. Try again.`)
     container = message.container?.id ?? container
     if (message.stop_reason !== 'pause_turn' || resumes === MAX_RESUMES) break
     messages.push({ role: 'assistant', content: message.content })
@@ -275,10 +284,20 @@ async function failure(response: Response): Promise<ApiError> {
 
 // A meal's foods, ready to check and log; `nothingFound` when there are none.
 function foods(meal: { items: MealItem[] }, nothingFound: string): ScannedFood[] {
-  const items = meal.items.filter((i) => i.name.trim() && i.calories >= 0).map((i) => ({ ...nutrition(i), name: i.name.trim(), serving: `${round(i.grams, 0)} g` }))
+  const items = (Array.isArray(meal.items) ? meal.items : [])
+    .filter((i) => readable(i) && amount(i.grams) && i.name.trim())
+    .map((i) => ({ ...nutrition(i), name: cut(i.name.trim(), 200), serving: `${round(i.grams, 0)} g` }))
   if (!items.length) throw new Error(nothingFound)
   return items
 }
+
+// An answer is only shown when it's an object, its numbers are real amounts (not negative, not a string, not 1e400,
+// which JSON reads as Infinity), its calories could be one serving, and its text is text.
+const amount = (n: unknown, max = 100_000) => typeof n === 'number' && n >= 0 && n <= max
+const readable = (r: Reading, ...texts: string[]) =>
+  typeof r === 'object' && r !== null &&
+  [r.name, ...texts.map((t) => (r as unknown as Record<string, unknown>)[t])].every((t) => typeof t === 'string') &&
+  amount(r.calories, MAX_CALORIES) && [r.protein, r.carbs, r.fat].every((n) => amount(n)) && [r.fiber, r.sugar, r.sodium].every((n) => n == null || amount(n))
 
 const nutrition = (n: Reading) => ({
   calories: round(n.calories, 0),
