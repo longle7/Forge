@@ -64,12 +64,13 @@ async function deleteFile(path: string) {
   }
 }
 
+const deleteRestore = async () => (native ? deleteFile(file(RESTORE)) : localStorage.removeItem(browserKey(RESTORE)))
+
 // A save writes a draft file and then moves it over the old one, so a crash mid-write never leaves half a file. A draft
 // still there means the app died in between: newest if it's whole, else the file before it (a damaged draft was never
 // saved, so with no file before it nothing's saved yet). Undefined if nothing's saved yet.
 async function load(name: Collection | typeof RESTORE): Promise<unknown> {
-  if (native && name === RESTORE) await deleteFile(draftFile(name)).catch(() => {}) // a restore that didn't happen
-  else if (native) {
+  if (native && name !== RESTORE) {
     const draft = await readFile(draftFile(name))
     try {
       if (draft !== undefined) return JSON.parse(draft)
@@ -89,13 +90,22 @@ async function load(name: Collection | typeof RESTORE): Promise<unknown> {
 
 /** Reads every collection into memory. main.tsx waits for it before showing anything. */
 export async function openStore(): Promise<void> {
-  const restore = (await load(RESTORE)) as Partial<Data> | undefined
-  const loaded = restore ? COLLECTIONS.map((name) => restore[name]) : await Promise.all(COLLECTIONS.map(load))
+  const [restore, files] = await Promise.allSettled([
+    load(RESTORE),
+    Promise.all(COLLECTIONS.map(load)),
+    native && deleteFile(draftFile(RESTORE)), // a restore that didn't happen
+  ])
+  const restored = restore.status === 'fulfilled' ? (restore.value as Partial<Data> | undefined) : undefined
+  // A power loss can leave the restore's file damaged. Each collection's own is still whole, restored or as it was, so
+  // Forge opens from those. (When the phone refuses every read, this fails instead: nothing is damaged.)
+  if (!restored && files.status === 'rejected') throw files.reason
+  const loaded = restored ? COLLECTIONS.map((name) => restored[name]) : (files as PromiseFulfilledResult<unknown[]>).value
   data = Object.fromEntries(COLLECTIONS.map((name, i) => [name, loaded[i] ?? EMPTY[name]])) as unknown as Data
   // Never saved: the first launch with Time Out plans. Not saved here either, so it's made the same way until you change it.
   if (loaded[COLLECTIONS.indexOf('timeoutPlans')] === undefined) data.timeoutPlans = plansFromProfile(data.profile)
-  unfinished = !!restore
-  await finishRestore().catch(() => {}) // phone full: the next save tries again
+  unfinished = !!restored
+  if (restored) await finishRestore().catch(() => {}) // phone full: the next save tries again
+  else if (restore.status === 'rejected') await deleteRestore().catch(() => {}) // still there: the next launch passes it over too
 }
 
 export const get = <K extends Collection>(name: K): Data[K] => data[name]
@@ -148,18 +158,25 @@ export function set<K extends Collection>(name: K, value: Data[K]): Promise<void
 /** `set` with a change worked out from the collection as it is now. */
 export const update = <K extends Collection>(name: K, change: (current: Data[K]) => Data[K]) => set(name, change(get(name)))
 
+let starting: Promise<void> = Promise.resolve()
 /**
  * Replaces every collection, for Restore from Backup. Once this resolves they're all restored, whatever happens next;
  * if it rejects, nothing has changed. `finishRestore` then saves each one to its own file.
  */
-export async function startRestore(restored: Data): Promise<void> {
-  await finishRestore() // an earlier one first, so its file is gone before this one's is saved
+export const startRestore = (restored: Data): Promise<void> => (starting = saveRestore(restored))
+
+async function saveRestore(restored: Data) {
+  // An earlier one first, and one too damaged to open, so a file there after this is this one's.
+  await finishRestore()
+  await deleteRestore()
   const next = Object.fromEntries(COLLECTIONS.map((name) => [name, restored[name]])) as unknown as Data
   try {
     await persist(RESTORE, JSON.stringify(next))
   } catch (error) {
-    if (native) await Promise.allSettled([draftFile(RESTORE), file(RESTORE)].map(deleteFile))
-    throw error
+    // The move can work and still report an error, and then the next launch would restore. So its file goes; if it can't,
+    // everything is restored after all.
+    const [deleted] = await Promise.allSettled([deleteRestore(), native && deleteFile(draftFile(RESTORE))])
+    if (deleted.status === 'fulfilled') throw error
   }
   unfinished = true
   data = next
@@ -171,7 +188,7 @@ let finishing: Promise<void> | undefined
 export function finishRestore(): Promise<void> {
   if (!unfinished) return Promise.resolve()
   finishing ??= Promise.all(COLLECTIONS.map(save))
-    .then(() => (native ? deleteFile(file(RESTORE)) : localStorage.removeItem(browserKey(RESTORE))))
+    .then(deleteRestore)
     .then(() => void (unfinished = false))
     .finally(() => (finishing = undefined))
   return finishing
@@ -183,6 +200,7 @@ export function finishRestore(): Promise<void> {
  * again: nothing looks erased that isn't. It never puts the erased ones back, as you asked for them to go.
  */
 export async function eraseAll(): Promise<void> {
+  await starting.catch(() => {}) // a restore still being saved would come back over this
   const before = data
   let left = COLLECTIONS
   let error: unknown

@@ -24,20 +24,25 @@ beforeEach(() => {
 function seed() {
   putData({ workouts: [workout], habits: [habit] })
   phone.key = 'sk-ant-test-1234'
+  phone.activity = true
+  localStorage.setItem('forge.activeWorkout', JSON.stringify({ id: 'd1', name: 'Legs', startedAt: workout.startedAt, exercises: [] }))
   phone.reminders.set(1, { id: 1, ...later }) // "Rest is up"
   phone.reminders.set(5000, { id: 5000, ...later }) // the habit's
   for (const [key, value] of Object.entries({ units: '"kg"', equipment: '["bodyweight"]', healthConnected: '1', habitReminders: '{"h1":"08:00"}' })) localStorage.setItem(`forge.${key}`, value)
 }
 
 // Regression: Settings kept showing the old key, units, equipment, and Apple Health until you left the page.
-it('Erase All Data leaves Settings as on a new phone, and no reminders waiting', async () => {
+it('Erase All Data leaves Settings as on a new phone, with no reminders waiting and no Live Activity', async () => {
   await openApp('/settings', { seed })
   expect(await screen.findByText('Saved · ends in 1234')).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Sync Now' })).toBeTruthy()
   expect([chosen(/Kilograms/), chosen(/Bodyweight only/)]).toEqual([true, true])
 
+  expect(phone.activity).toBe(true)
+
   await erase()
   expect(await screen.findByText('Your data was erased. Forge starts fresh on this phone.')).toBeTruthy()
+  expect(phone.activity).toBe(false)
   expect(screen.queryByText(/ends in/)).toBeNull()
   expect(screen.getByRole('button', { name: 'Connect Apple Health' })).toBeTruthy()
   expect([chosen(/Pounds/), chosen(/Full gym/)]).toEqual([true, true])

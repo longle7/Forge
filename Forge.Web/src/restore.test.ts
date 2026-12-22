@@ -9,6 +9,10 @@ const disk = new Map<string, string>()
 /** Which file operation goes wrong, how many of its steps still happen, and how: only that one, all from then on, or Forge is closed there. */
 let fault: { at: number; steps: number; how: 'fails once' | 'fails from then on' | 'closed' } | undefined
 let operations = 0
+/** Something you do in the app as a file operation starts. */
+let during: { at: number; act: () => void } | undefined
+/** A file iOS can't read as text, as a power loss can leave one. */
+let garbled: string | undefined
 
 const settings = new Map<string, string>()
 vi.stubGlobal('localStorage', {
@@ -28,6 +32,7 @@ async function launch() {
     await Promise.resolve()
     if (!running) return new Promise<never>(() => {})
     const number = ++operations
+    if (number === during?.at) during.act()
     if (!fault || number < fault.at || (number > fault.at && fault.how !== 'fails from then on')) return steps.forEach((step) => step())
     steps.slice(0, fault.steps).forEach((step) => step())
     if (fault.how !== 'closed') throw new Error('No space left on device')
@@ -48,6 +53,7 @@ async function launch() {
         await Promise.resolve()
         if (!running) return new Promise(() => {})
         there(path)
+        if (path === garbled) throw new Error("'readFile' failed with: The file couldn’t be opened using text encoding Unicode (UTF-8).")
         return { data: disk.get(path) }
       },
       writeFile: ({ path, data }: { path: string; data: string }) => operation(() => disk.set(path, data.slice(0, data.length / 2)), () => disk.set(path, data)),
@@ -80,7 +86,7 @@ const MINE = everything('mine')
 
 /** A phone with MINE on it: one collection as a crash left it, its newest save still a draft. */
 function usedPhone() {
-  fault = undefined
+  fault = during = garbled = undefined
   disk.clear()
   for (const [name, value] of Object.entries(MINE)) disk.set(`forge/${name}.json`, JSON.stringify(value))
   disk.set('forge/habits.json', '[]')
@@ -95,7 +101,7 @@ afterAll(() => {
 
 /** Opens Forge again with nothing going wrong: it's all of `expected`, a change made now is still there after that, and no restore is left over. */
 async function opensWith(expected: Data[]) {
-  fault = undefined
+  fault = during = undefined
   const forge = await launch()
   await forge.openStore()
   const found = forge.all()
@@ -130,9 +136,11 @@ it('replaces everything, with no older save left to win over it', async () => {
 
 describe.each(Array.from({ length: OPERATIONS }, (_, i) => i + 1))('with file operation %i going wrong', (at) => {
   it.each(['fails once', 'fails from then on'] as const)('is all or nothing when it %s', async (how) => {
-    for (const steps of [0, 1]) {
+    for (const steps of [0, 1, 2]) {
       const { forge, result } = await restoreWith(how, at, steps)
-      expect(result).toBe(at <= 2 ? 'refused' : 'done') // once the whole backup is saved, it can't fail
+      // Once the whole backup is saved, it can't fail: also when its last step said it had, and it can't be taken back.
+      const saved = at > 2 || (at === 2 && steps === 2 && how === 'fails from then on')
+      expect(result).toBe(saved ? 'done' : 'refused')
       const expected = result === 'done' ? BACKUP : MINE
       expect(forge.all()).toEqual(expected)
       await opensWith([expected])
@@ -185,6 +193,68 @@ it('is all of one backup or all of the other when a second restore, after one th
   }
 })
 
+// Regression: Forge never opened again, with every collection's own file there and whole.
+it.each([
+  ['empty', '', false],
+  ['cut off', JSON.stringify(BACKUP).slice(0, 500), false],
+  ['garbled', '\u0000\u0000', true],
+])("opens from each collection's own file when a power loss left the restore's %s", async (_, text, unreadable) => {
+  disk.set('forge/restore.json', text)
+  disk.set('forge/workouts.json', JSON.stringify(BACKUP.workouts)) // as far as the restore got
+  if (unreadable) garbled = 'forge/restore.json'
+  await opensWith([{ ...MINE, workouts: BACKUP.workouts }])
+})
+
+it("opens from the restore when a collection's own file is the damaged one", async () => {
+  disk.set('forge/restore.json', JSON.stringify(BACKUP))
+  disk.set('forge/workouts.json', '')
+  await opensWith([BACKUP])
+})
+
+it('passes over a damaged restore it has no way to delete, and the next restore replaces it', async () => {
+  disk.set('forge/restore.json', '')
+  fault = { at: 1, steps: 0, how: 'fails once' }
+  const forge = await launch()
+  await forge.openStore()
+  expect(forge.all()).toEqual(MINE)
+  await forge.set('foodLog', [])
+
+  // It can't be told from this one's file, so a restore that can't delete it first changes nothing.
+  operations = 0
+  fault = { at: 1, steps: 0, how: 'fails from then on' }
+  expect(await forge.restore()).toBe('refused')
+  await opensWith([{ ...MINE, foodLog: [] }])
+})
+
+describe('with a change made while it saves', () => {
+  const EATEN = [{ id: 'new' }] as unknown as Data['foodLog']
+  it.each(Array.from({ length: OPERATIONS }, (_, i) => i + 1))('at file operation %i, keeps what it said was saved', async (at) => {
+    // Forge stays open, or is closed one to four operations later.
+    for (const closedAt of [Infinity, at + 1, at + 2, at + 3, at + 4]) {
+      usedPhone()
+      const forge = await launch()
+      await forge.openStore()
+      operations = 0
+      fault = { at: closedAt, steps: 1, how: 'closed' }
+      let saved = false
+      let change: Promise<void> | undefined
+      during = { at, act: () => (change = forge.set('foodLog', EATEN).then(() => void (saved = true))) }
+      await forge.restore()
+      await Promise.race([change, forge.closed])
+      const changed = { ...BACKUP, foodLog: EATEN }
+      // Until the whole backup is saved, a change is to what it replaces.
+      if (at <= 2) await opensWith(closedAt === Infinity ? [BACKUP] : [BACKUP, MINE, { ...MINE, foodLog: EATEN }])
+      else await opensWith(saved ? [changed] : [BACKUP, changed])
+    }
+  })
+})
+
+it("keeps a change made after its own file wouldn't delete", async () => {
+  const { forge } = await restoreWith('fails once', OPERATIONS, 0)
+  await forge.set('foodLog', [])
+  await opensWith([{ ...BACKUP, foodLog: [] }])
+})
+
 it('wins over a save still on its way when it starts', async () => {
   const forge = await launch()
   await forge.openStore()
@@ -195,11 +265,42 @@ it('wins over a save still on its way when it starts', async () => {
   await opensWith([BACKUP])
 })
 
+const NOTHING = Object.fromEntries(Object.keys(BACKUP).map((name) => [name, name === 'profile' ? null : []])) as unknown as Data
+
+it("never brings back what Erase All Data said it erased, however much of an unfinished restore's room is gone", async () => {
+  for (let at = 1; at <= 60; at++) {
+    for (const steps of [0, 1, 2]) {
+      const { forge } = await restoreWith('fails from then on', 5, 0)
+      operations = 0
+      fault = { at, steps, how: 'fails from then on' }
+      const erased = await forge.eraseAll().then(() => true, () => false)
+      expect(forge.all()).toEqual(erased ? NOTHING : BACKUP)
+      // Told it isn't finished, it may still be: when the last step worked and only said it hadn't.
+      await opensWith(erased ? [NOTHING] : [BACKUP, NOTHING])
+    }
+  }
+})
+
+it('Erase All Data tapped while a restore is being saved erases that too', async () => {
+  for (const at of [1, 2]) {
+    usedPhone()
+    const forge = await launch()
+    await forge.openStore()
+    operations = 0
+    let erasing: Promise<void> | undefined
+    during = { at, act: () => (erasing = forge.eraseAll()) }
+    expect(await forge.restore()).toBe('done')
+    await erasing
+    expect(forge.all()).toEqual(NOTHING)
+    await opensWith([NOTHING])
+  }
+})
+
 it("doesn't bring an earlier restore back over a later one that didn't work, or over Erase All Data", async () => {
   const { forge } = await restoreWith('fails from then on', 5, 0)
   expect(await forge.restore()).toBe('refused') // the earlier one can't finish yet either
   expect(forge.all()).toEqual(BACKUP)
   fault = undefined
   await forge.eraseAll()
-  await opensWith([Object.fromEntries(Object.keys(BACKUP).map((name) => [name, name === 'profile' ? null : []])) as unknown as Data])
+  await opensWith([NOTHING])
 })

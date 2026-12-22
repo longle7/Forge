@@ -17,6 +17,7 @@ export const phone = {
   full: undefined as string | undefined, // no room for files with this in their path
   reminders: new Map<number, Notification>(), // notifications waiting to go off
   key: null as string | null, // the Keychain's Claude API key
+  activity: false, // a workout's Live Activity is up
 }
 
 export const Directory = { Data: 'DATA', Cache: 'CACHE' }
@@ -70,7 +71,8 @@ const SecureKey = {
   set: async ({ value }: { value: string }) => void (phone.key = value),
   remove: async () => void (phone.key = null),
 }
-const plugins: Record<string, object> = { Health, ScreenTime, SecureKey }
+const LiveActivity = { show: async () => void (phone.activity = true), endAll: async () => void (phone.activity = false) }
+const plugins: Record<string, object> = { Health, ScreenTime, SecureKey, LiveActivity }
 
 /** @capacitor/core as on an iPhone. */
 export const phoneCore = <T extends { Capacitor: object; registerPlugin: (name: string) => unknown }>(real: T): T => ({
@@ -83,7 +85,7 @@ export const phoneCore = <T extends { Capacitor: object; registerPlugin: (name: 
 export function newPhone() {
   phone.files.clear()
   phone.reminders.clear()
-  Object.assign(phone, { full: undefined, key: null })
+  Object.assign(phone, { full: undefined, key: null, activity: false })
   for (const fn of [Share, LocalNotifications, Health, ScreenTime].flatMap((plugin) => Object.values(plugin))) if (vi.isMockFunction(fn)) fn.mockReset()
 }
 
