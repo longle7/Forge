@@ -23,6 +23,7 @@ import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { BarcodeScanner } from '../photo'
 import { ScanFlow } from '../ScanFlow'
+import { decimalText } from '../units'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
 import { foodDetail, MICROS, mostLogged, nameMatches, optionalNumber, servingLabel, timesLogged, totals } from '../nutrition'
 
@@ -339,7 +340,7 @@ function SavedMeals({ onLog }: { onLog: (meal: SavedMeal) => Promise<void> }) {
 function QuickAdd({ onAdd }: { onAdd: (food: FoodChoice) => Promise<void> }) {
   const [form, setForm] = useState({ name: '', calories: '', protein: '', carbs: '', fat: '', fiber: '', sugar: '', sodium: '' })
   const { busy: saving, error, setError, run } = useAction()
-  const set = (key: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: e.target.value })
+  const set = (key: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: key === 'name' ? e.target.value : decimalText(e.target.value) })
   const number = (text: string) => Number(text) || 0
 
   const add = async () => {

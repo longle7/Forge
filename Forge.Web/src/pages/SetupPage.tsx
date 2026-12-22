@@ -5,7 +5,7 @@ import { Card, field, Group, Notice, Page, plainButton, primaryButton, Segmented
 import { localDate } from '../dates'
 import { Icon } from '../icons'
 import { ACTIVITY, calculateGoals, formatKcal, suggestedMicros, type GoalInputs } from '../nutrition'
-import { fromInput, toDisplay, unitLabel, unitName } from '../units'
+import { decimalText, fromInput, toDisplay, unitLabel, unitName } from '../units'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
 
 const BACK = { to: '/', label: 'Home' }
@@ -112,7 +112,7 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
           </div>
           <label className="block">
             <span className="text-[15px] text-muted">Weight ({unitLabel()})</span>
-            <input value={weight} onChange={(e) => setWeight(e.target.value)} inputMode="decimal" placeholder={String(Math.round(toDisplay(185)))} maxLength={5} className={field} />
+            <input value={weight} onChange={(e) => setWeight(decimalText(e.target.value))} inputMode="decimal" placeholder={String(Math.round(toDisplay(185)))} maxLength={5} className={field} />
           </label>
         </div>
       </Group>
@@ -157,7 +157,7 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
           )}
           <label className="block">
             <span className="text-[15px] text-muted">Goal weight ({unitLabel()}, optional)</span>
-            <input value={goalWeight} onChange={(e) => setGoalWeight(e.target.value)} inputMode="decimal" placeholder={String(Math.round(toDisplay(175)))} maxLength={5} className={field} />
+            <input value={goalWeight} onChange={(e) => setGoalWeight(decimalText(e.target.value))} inputMode="decimal" placeholder={String(Math.round(toDisplay(175)))} maxLength={5} className={field} />
           </label>
         </div>
       </Group>
