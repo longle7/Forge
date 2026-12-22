@@ -71,9 +71,12 @@ describe('Settings → Apple Health', () => {
     tab('Home')
     expect(await screen.findByText('Workout done')).toBeTruthy()
     expect(screen.queryByText('Connect your Apple Watch')).toBeNull()
-    document.dispatchEvent(new Event('visibilitychange')) // back from another app, when Forge syncs
+    vi.setSystemTime(time(13))
+    document.dispatchEvent(new Event('visibilitychange')) // back from another app an hour later, when Forge would sync
     expect(Health.workouts).toHaveBeenCalledTimes(reads)
     expect(runs()).toEqual(['aaaa', 'bbbb', 'cccc'])
+    tab('Settings')
+    expect(await button('Connect Apple Health')).toBeTruthy()
   })
 
   it.each([
@@ -90,6 +93,20 @@ describe('Settings → Apple Health', () => {
     expect(runs()).toBeUndefined()
     tab('Home')
     expect(await screen.findByText('Connect your Apple Watch')).toBeTruthy()
+  })
+
+  // Regression: it went on offering to connect, though Forge was connected and syncing each time it opened, with no way
+  // to stop until Settings was opened again.
+  it('is connected once allowed, even when the first sync fails', async () => {
+    healthHas()
+    Health.workouts.mockRejectedValueOnce(new Error("Couldn't read workouts from Apple Health."))
+    await open('/settings')
+    await tap('Connect Apple Health')
+    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't read workouts from Apple Health.")
+    expect(await button('Stop Syncing on This iPhone')).toBeTruthy()
+    expect(screen.getByText('Not synced yet')).toBeTruthy()
+    await tap('Sync Now')
+    expect(await screen.findByText('Brought in 1 workout.')).toBeTruthy()
   })
 
   it('says why a sync failed, keeping your workouts and when it last worked, and works the next time', async () => {
