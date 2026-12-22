@@ -126,17 +126,15 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   const now = useNow()
   const [picker, setPicker] = useState<{ replacing?: number }>() // open for Add Exercise, or to replace that exercise
   const [deleted, setDeleted] = useState<{ exercise: number; index: number; set: DraftSet }>() // for Undo, for a few seconds
-  const [added, setAdded] = useState<Exercise[]>([]) // made in the picker, before the list reloads
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<string>()
   const [rests, setRests] = useState(loadRests)
   const [plateWeight, setPlateWeight] = useState<string>() // the plate calculator is open, starting at this weight
   const [openRow, setOpenRow] = useState<string>() // the set row swiped open to its Delete button, as "exercise-set"
-  const all = [...exercises, ...added]
-  const byId = new Map(all.map((e) => [e.id, e]))
-  const names = new Map(all.map((e) => [e.id, e.name]))
-  const cardio = new Set(all.filter(isCardio).map((e) => e.id))
-  const legs = new Set(all.filter((e) => e.muscleGroup === 'Legs').map((e) => e.id))
+  const byId = new Map(exercises.map((e) => [e.id, e])) // one made in the picker is in it as soon as it's saved
+  const names = new Map(exercises.map((e) => [e.id, e.name]))
+  const cardio = new Set(exercises.filter(isCardio).map((e) => e.id))
+  const legs = new Set(exercises.filter((e) => e.muscleGroup === 'Legs').map((e) => e.id))
   useTitle(draft.name || 'Workout')
 
   // The workout is done with this page: leave it, and stop keeping it on the phone.
@@ -271,7 +269,6 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   const pick = (exercise: Exercise) => {
     const replacing = picker?.replacing
     setPicker(undefined)
-    if (!names.has(exercise.id)) setAdded((list) => [...list, exercise])
     setExercises(
       replacing === undefined
         ? [...draft.exercises, { exerciseId: exercise.id, sets: [{ weight: '', reps: '', done: false }] }]
@@ -280,7 +277,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   }
   // Replace lists the exercise's swaps first: all of them, since the picker hides the ones you lack equipment for.
   const replaced = picker?.replacing === undefined ? undefined : byId.get(draft.exercises[picker.replacing].exerciseId)
-  const swaps = replaced && { title: 'Swaps', ids: swapsFor(replaced, all, FULL_GYM).map((e) => e.id) }
+  const swaps = replaced && { title: 'Swaps', ids: swapsFor(replaced, exercises, FULL_GYM).map((e) => e.id) }
   // The plate calculator starts at the next set's weight: typed in, or the one to try from last time.
   const openPlates = (ex: DraftExercise) => {
     const next = Math.max(0, ex.sets.findIndex((set) => !set.done))
@@ -547,7 +544,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
       {picker && (
         <ExercisePicker
           title={picker.replacing === undefined ? 'Add Exercise' : 'Replace Exercise'}
-          exercises={all}
+          exercises={exercises}
           suggested={swaps}
           recent={recentExercises(workouts)}
           onPick={pick}
