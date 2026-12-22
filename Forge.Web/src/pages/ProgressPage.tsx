@@ -256,7 +256,7 @@ function HabitsCard({ habits, from, today, period }: { habits: Habit[]; from: st
                 <span className="shrink-0 text-[13px] text-muted">{streak ? `${streak}-day streak` : 'No streak yet'}</span>
               </div>
               <div className="mt-1.5 flex items-center gap-3">
-                <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: 'color-mix(in oklab, var(--chart-unlock) 18%, transparent)' }}>
+                <div className="h-2 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--unlock-track)' }}>
                   <div className="h-full rounded-full" style={{ width: `${share * 100}%`, background: 'var(--chart-unlock)' }} />
                 </div>
                 <span className="w-24 shrink-0 text-right text-[13px] text-muted tabular-nums">{scheduled ? `${done} of ${plural(scheduled, 'day')}` : 'Starts today'}</span>

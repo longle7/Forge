@@ -1,11 +1,10 @@
 import type { HeartRatePoint } from './api'
-import { RING } from './colors'
 
 /** Max heart rate by the usual 220 − age estimate, at your age in `year` (the workout's). */
 export const maxHeartRate = (birthYear: number, year: number) => 220 - (year - birthYear)
 
-/** One hue, faint to full, so a higher zone reads hotter; mixed with the card color, it works in light and dark mode. */
-const tint = (percent: number) => `color-mix(in oklab, ${RING.move} ${percent}%, var(--surface))`
+/** One hue, faint to full, so a higher zone reads hotter; mixed with the card color, it works in light and dark mode (index.css has the shades). */
+const tint = (percent: 50 | 62 | 75 | 88 | 100) => `var(--move-${percent})`
 
 /** The five zones, by where each starts as a share of max; each runs up to the next, and Z5 has no top. */
 export const ZONES = [
