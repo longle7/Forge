@@ -85,6 +85,21 @@ Calories per gram: Fat 9 Carbohydrate 4 Protein 4`
     expect(read?.confident).toBe(false) // no protein read
   })
 
+  // Regression: with "% Daily Value" taken out before looking, a footnote wrapped so that "calories a day" is split
+  // wasn't found, and what's below it (the ingredients) was read as the label.
+  it('stops at a wrapped footnote, before the ingredients', () => {
+    const wrapped = `Serving size 1 cup (40g)
+Calories 150
+Total Fat 2g 3%
+Total Carbohydrate 29g 11%
+Protein 4g
+* The % Daily Value (DV) tells you how much a nutrient in
+a serving of food contributes to a daily diet. 2,000 calories
+a day is used for general nutrition advice.
+Ingredients: whole grain oats, sugar, 2 percent or less of salt`
+    expect(parseLabel(lines(wrapped))?.food).toMatchObject({ calories: 150, fat: 2, carbs: 29, protein: 4, sugar: null })
+  })
+
   it("doesn't take the next row's amount when a gram amount is missed", () => {
     // Fat's grams weren't read; Saturated Fat's 1 g isn't the fat, and 4×4 + 4×15 + 9×1 = 85 would pass for 90.
     const bar = ['Calories 90', 'Total Fat 10%', 'Saturated Fat 1g 5%', 'Total Carbohydrate 15g 5%', 'Protein 4g']

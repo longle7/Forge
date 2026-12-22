@@ -22,7 +22,7 @@ function anthropic(...answers: [number, object][]) {
   return sent
 }
 const answer = (json: object, stop_reason = 'end_turn') => [200, { content: [{ type: 'text', text: JSON.stringify(json) }], stop_reason }] as [number, object]
-const reported = (foods: object[], stop_reason = 'end_turn') =>
+const reported = (foods: unknown[], stop_reason = 'end_turn') =>
   [200, { content: [{ type: 'text', text: 'Found it.' }, { type: 'tool_use', id: 'toolu_1', name: 'report_foods', input: { foods } }], stop_reason }] as [number, object]
 const searchFood = (over: object = {}) => ({
   name: 'Big Mac', brand: "McDonald's", serving: '1 sandwich (219 g)', grams: 219, calories: 590, protein: 25, carbs: 46, fat: 34, fiber: 3, sugar: 9, sodium: 1050, source: 'mcdonalds.com', ...over,
@@ -268,6 +268,10 @@ describe('answers that are not what was asked for', () => {
       item({ name: 'Weightless', grams: -5 }),
     ] }))
     expect((await scanMeal(photo)).map((f) => f.name)).toEqual(['Toast'])
+    anthropic(answer({ items: [null, 7, item()] })) // regression: a null item threw a TypeError
+    expect((await scanMeal(photo)).map((f) => f.name)).toEqual(['Toast'])
+    anthropic(reported([null, searchFood()]))
+    expect((await aiSearchFoods('big mac')).map((f) => f.name)).toEqual(['Big Mac'])
     anthropic(answer({ items: 'toast' }))
     await expect(describeMeal('toast')).rejects.toThrow("Couldn't pick out any food in that.")
   })
@@ -364,6 +368,23 @@ describe('when Anthropic is slow, down, or out of reach', () => {
     expect(await asked).toMatchObject({ status: 0, message: 'This is taking too long. Check your internet connection and try again.' })
     expect(calls).toBe(1)
     vi.useRealTimers()
+  })
+
+  // Regression: any failure reading the answer's body was taken for an answer that isn't JSON.
+  it('times out, or loses the connection, while the answer comes in: says so, not that it was unreadable', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      // As fetch does: the body stops with the signal's reason when the request is aborted.
+      vi.stubGlobal('fetch', async (_: string, init: RequestInit) =>
+        new Response(new ReadableStream({ start: (body) => init.signal!.addEventListener('abort', () => body.error(init.signal!.reason)) }), { status: 200 }))
+      const asked = scanLabel(photo).catch((e) => e)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await asked).toMatchObject({ status: 0, message: 'This is taking too long. Check your internet connection and try again.' })
+    } finally {
+      vi.useRealTimers()
+    }
+    vi.stubGlobal('fetch', async () => new Response(new ReadableStream({ start: (body) => body.error(new TypeError('Load failed')) }), { status: 200 }))
+    await expect(scanLabel(photo)).rejects.toMatchObject({ status: 0, message: 'AI needs the internet. Quick Add works offline.' })
   })
 
   it('a key check without internet, or with Anthropic down, says so', async () => {

@@ -81,9 +81,10 @@ function amount(text: string, unit: string): number | undefined {
  */
 export function parseLabel(lines: string[]): { food: ScannedFood; confident: boolean } | undefined {
   const tidy = lines.map((line) => line.replace(/\s+/g, ' ').trim())
+  const lower = tidy.map((line) => line.toLowerCase())
+  const end = lower.findIndex((line) => FOOTNOTE.test(line)) // before the % Daily Values go: the footnote starts with one
   // "Calories 110 % Daily Value*" (a Canadian label's row): its % is the heading's, not the calories'.
-  const all = tidy.map((line) => line.toLowerCase().replace(/%\s*(?:daily value|valeur quotidienne)/g, ''))
-  const end = all.findIndex((line) => FOOTNOTE.test(line))
+  const all = lower.map((line) => line.replace(/%\s*(?:daily value|valeur quotidienne)/g, ''))
   const label = end < 0 ? all : all.slice(0, end)
 
   const read = {} as Partial<Record<Nutrient, number>>

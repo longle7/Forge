@@ -188,9 +188,12 @@ async function call(path: string, init: RequestInit): Promise<Response> {
   try {
     return await fetch(`${API_URL}${path}`, init)
   } catch (error) {
-    throw new ApiError(0, (error as Error).name === 'TimeoutError' ? TIMEOUT_MESSAGE : 'AI needs the internet. Quick Add works offline.')
+    throw unreachable(error)
   }
 }
+
+// No answer, or one cut off: timed out, or no connection.
+const unreachable = (error: unknown) => new ApiError(0, (error as Error).name === 'TimeoutError' ? TIMEOUT_MESSAGE : 'AI needs the internet. Quick Add works offline.')
 
 // A request to /messages, tried twice more when Anthropic is busy (429, 5xx) or doesn't answer, as its own SDKs do,
 // after the wait it asks for (5 s at most) or 1 s, while the request's time allows.
@@ -235,7 +238,11 @@ async function ask<T>(food: object, instructions: string, schema: { required: st
       signal,
     })
     if (!response.ok) throw await failure(response)
-    message = await response.json().catch(() => undefined)
+    // A body that isn't JSON is unreadable (next line); one cut off as it came in says why.
+    message = await response.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError) return undefined
+      throw unreachable(error)
+    })
     if (!Array.isArray(message?.content)) throw new Error(`Couldn't read ${what}. Try again.`)
     container = message.container?.id ?? container
     if (message.stop_reason !== 'pause_turn' || resumes === MAX_RESUMES) break
@@ -284,10 +291,11 @@ function foods(meal: { items: MealItem[] }, nothingFound: string): ScannedFood[]
   return items
 }
 
-// An answer is only shown when its numbers are real amounts (not negative, not a string, not 1e400, which JSON reads
-// as Infinity), its calories could be one serving, and its text is text.
+// An answer is only shown when it's an object, its numbers are real amounts (not negative, not a string, not 1e400,
+// which JSON reads as Infinity), its calories could be one serving, and its text is text.
 const amount = (n: unknown, max = 100_000) => typeof n === 'number' && n >= 0 && n <= max
 const readable = (r: Reading, ...texts: string[]) =>
+  typeof r === 'object' && r !== null &&
   [r.name, ...texts.map((t) => (r as unknown as Record<string, unknown>)[t])].every((t) => typeof t === 'string') &&
   amount(r.calories, MAX_CALORIES) && [r.protein, r.carbs, r.fat].every((n) => amount(n)) && [r.fiber, r.sugar, r.sodium].every((n) => n == null || amount(n))
 
