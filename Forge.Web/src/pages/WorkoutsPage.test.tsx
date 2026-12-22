@@ -146,6 +146,19 @@ it("offers to repeat your last workout with sets, not an Apple Watch one that ha
   expect(input('Set 1 weight in pounds').value).toBe('135')
 })
 
+it('repeats a run, your latest workout with something to repeat, rather than the lifts before it', async () => {
+  await openApp('/workouts', {
+    seed: () =>
+      saved('workouts', [
+        workout('w1', '2026-12-14', 'Push Day', [set(BENCH, 135, 8)]),
+        workout('w2', '2026-12-15', 'Morning Run', [{ exerciseId: WALKING, weight: 0, reps: 0, distance: 1.5, durationSeconds: 1800 }]),
+      ]),
+  })
+  fireEvent.click(await screen.findByRole('button', { name: /^Repeat/ }))
+  expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Workout name' })).value).toBe('Morning Run')
+  expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Set 1 distance in miles' })).value).toBe('1.5')
+})
+
 it('opens a day you trained from This Week, and any other day as its plan', async () => {
   await openApp('/workouts', { seed: () => saved('workouts', [workout('w1', '2026-12-15', 'Push Day', [set(BENCH, 135, 8)])]) })
   fireEvent.click(await screen.findByRole('link', { name: /^Tuesday, trained/i }))

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it } from 'vitest'
 import { loadDraft } from './draft'
 import { HOME_DUMBBELLS, saveEquipment } from './equipment'
@@ -42,6 +42,22 @@ it('lists what you did lately first, and hides lifts you lack the equipment for 
   expect(rows()).not.toContain('Bench Press (Barbell)')
   fireEvent.click(picker().getByRole('button', { name: 'Only my equipment', pressed: true }))
   expect(rows()).toContain('Bench Press (Barbell)')
+})
+
+it('adds an exercise of your own mid-workout, which shows at once by name, and lists it once', async () => {
+  await open()
+  search('Zercher Squat')
+  fireEvent.click(picker().getByRole('button', { name: 'Legs' }))
+  fireEvent.click(picker().getByRole('button', { name: 'Barbell' }))
+  fireEvent.click(picker().getByRole('button', { name: 'Add “Zercher Squat (Barbell)” to Legs' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  // By name as the picker closes, never as "Exercise" while the list catches up.
+  expect(screen.getByRole('heading', { name: 'Zercher Squat (Barbell)' })).toBeTruthy()
+  expect(loadDraft()?.exercises.map((e) => e.exerciseId)).toEqual([10_000])
+
+  tap('button', 'Add Exercise')
+  search('zercher')
+  expect(picker().getAllByRole('button', { name: /^Zercher Squat/ })).toHaveLength(1)
 })
 
 it("won't add an exercise that's already there, and Cancel adds nothing", async () => {

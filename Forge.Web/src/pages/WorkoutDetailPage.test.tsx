@@ -171,6 +171,20 @@ it("drops the changes you were making to a workout you delete, so saving them ca
   expect(await screen.findByRole('button', { name: 'Start Workout' })).toBeTruthy() // not Continue
 })
 
+it('keeps another workout in progress when you delete a saved one', async () => {
+  await openLatest()
+  tap('button', 'Repeat')
+  await screen.findByText(/0 of 5 sets/)
+  const going = loadDraft()
+  tap('button', 'Workouts')
+  fireEvent.click(await screen.findByRole('link', { name: /^Push Day.*Dec 15/ })) // the one it repeats
+  stubConfirm(true)
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete Workout' }))
+  await screen.findByRole('heading', { level: 1, name: 'History' })
+  expect(onPhone('workouts')).toEqual([EARLIER])
+  expect(loadDraft()).toEqual(going)
+})
+
 it('saves a workout as a routine under the name you give it', async () => {
   await openLatest()
   tap('button', 'Save as Routine')
