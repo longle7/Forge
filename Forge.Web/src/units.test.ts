@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { percentTable } from './maxes'
-import { fromInput, fromInputText, toDisplay, toInputText, weightStep } from './units'
+import { decimalText, fromInput, fromInputText, toDisplay, toInputText, weightStep } from './units'
 import { platesPerSide } from './workouts'
 
 // Every weight from 0.1 to 500 kg, a tenth at a time.
@@ -29,8 +29,20 @@ it.each([
   ['22,', '22.'],
   ['1,000', '1000'], // a thousands separator, not 1 lb
   ['1,250.5', '1250.5'],
+  ['1,234,567', '1234567'],
+  ['0,125', '0.125'], // nobody writes 125 that way
+  [',125', '.125'],
 ])('reads %j typed in pounds as %j', (typed, lb) => {
   expect(fromInputText(typed, 'lb')).toBe(lb)
+})
+
+it.each([
+  ['1,5', '1.5'],
+  ['0,125', '0.125'],
+  ['1,125', '1.125'], // miles: the comma is a point before the digits after it are there to count
+  ['12:30', '12:30'],
+])('a field that shows decimalText turns %j, keyed in one character at a time, into %j', (keys, shown) => {
+  expect([...keys].reduce((text, key) => decimalText(text + key), '')).toBe(shown)
 })
 
 it.each([

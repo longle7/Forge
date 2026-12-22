@@ -16,9 +16,9 @@ describe('the Welcome agreement', () => {
     await openApp('/', { agreed: false })
     const dialog = await screen.findByRole('dialog', { name: 'Welcome to Forge' })
     expect((dialog as HTMLDialogElement).open).toBe(true)
-    // The modal is what blocks the app: Escape doesn't close it.
-    fireEvent(dialog, new Event('cancel', { cancelable: true }))
-    expect((dialog as HTMLDialogElement).open).toBe(true)
+    // The modal is what blocks the app: Escape doesn't close it. (jsdom never closes one itself, so what counts is that
+    // the browser is told not to: fireEvent gives false for a prevented event.)
+    expect(fireEvent(dialog, new Event('cancel', { cancelable: true }))).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: 'Agree and Continue' }))
     expect(screen.queryByRole('dialog')).toBeNull()
