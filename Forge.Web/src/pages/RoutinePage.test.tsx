@@ -79,7 +79,9 @@ it('changes a routine: its name, order, sets and superset, keeping its warm-up',
   type('Routine name', 'Push B')
   tap('button', 'More sets of Bench Press (Barbell)') // a copy of the last
   type('Bench Press (Barbell) set 2 weight in pounds', '145')
+  expect(screen.getByRole('heading', { name: 'Superset' })).toBeTruthy()
   tap('switch', 'Superset Bicep Curl (Dumbbell) with Triceps Pushdown (Cable)') // off
+  expect(screen.queryByRole('heading', { name: 'Superset' })).toBeNull()
   tap('button', 'Move Triceps Pushdown (Cable) up')
   tap('button', 'Remove Bicep Curl (Dumbbell)')
   expect(cards()).toEqual(['Bench Press (Barbell)', 'Triceps Pushdown (Cable)'])

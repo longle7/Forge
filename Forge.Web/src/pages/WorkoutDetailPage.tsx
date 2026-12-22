@@ -5,7 +5,7 @@ import { deleteWorkout, getExercises, getPlan, getProfile, getRoutines, getWorko
 import { ChartTable, HeartRateChart } from '../charts'
 import { BadgeIcon, BarRow, Card, dangerButton, field, Notice, NotFound, Page, plainButton, PrBadge, Sheet, Status, SupersetGroup, tintedButton } from '../components'
 import { workoutDay } from '../dates'
-import { editDraft, repeatDraft, useStartWorkout, type Draft } from '../draft'
+import { editDraft, loadDraft, repeatDraft, saveDraft, useStartWorkout, type Draft } from '../draft'
 import { maxHeartRate, timeInZones, ZONES } from '../heartRate'
 import { Icon } from '../icons'
 import { LiftIcon } from '../LiftFigure'
@@ -74,6 +74,7 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
     setDeleting(true)
     try {
       await deleteWorkout(workout.id)
+      if (loadDraft()?.id === workout.id) saveDraft(undefined) // saving an edit in progress would bring it back
       navigate('/workouts/history', { replace: true })
     } catch (error) {
       setMessage((error as Error).message)
