@@ -9,6 +9,7 @@ import { formatKcal, MICROS, optionalNumber } from './nutrition'
 import { parseLabel, rows } from './labelParse'
 import { parseMeal } from './mealParse'
 import { BarcodeScanner, giveScanConsent, hasScanConsent, shrinkPhoto } from './photo'
+import { decimalText } from './units'
 import { useAction } from './usePolling'
 
 type Kind = 'label' | 'meal' | 'voice'
@@ -260,6 +261,8 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
   const [items, setItems] = useState(initial)
   const { busy: saving, error, setError, run } = useAction()
   const change = (i: number, update: Partial<Item>) => setItems(items.map((item, j) => (j === i ? { ...item, ...update } : item)))
+  // A number typed with the keypad's decimal comma ("1,5") is kept with a point, so it reads as 1.5.
+  const changeNumber = (i: number, key: keyof Item, text: string) => change(i, { [key]: decimalText(text) })
   const number = (text: string) => Number(text) || 0
   const total = items.reduce((sum, item) => sum + number(item.calories) * number(item.servings), 0)
 
@@ -312,7 +315,7 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
               </label>
               <label className="block">
                 <span className="text-[13px] text-muted">Servings</span>
-                <input value={item.servings} onChange={(e) => change(i, { servings: e.target.value })} inputMode="decimal" aria-label="Servings" className={`${field} text-center`} />
+                <input value={item.servings} onChange={(e) => changeNumber(i, 'servings', e.target.value)} inputMode="decimal" aria-label="Servings" className={`${field} text-center`} />
               </label>
             </div>
             <div className="grid grid-cols-4 gap-2">
@@ -326,7 +329,7 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
               ).map(([key, label]) => (
                 <label key={key} className="block">
                   <span className="text-[13px] text-muted">{label}</span>
-                  <input value={item[key]} onChange={(e) => change(i, { [key]: e.target.value })} inputMode="decimal" aria-label={`${label} per serving`} className={`${field} px-1 text-center`} />
+                  <input value={item[key]} onChange={(e) => changeNumber(i, key, e.target.value)} inputMode="decimal" aria-label={`${label} per serving`} className={`${field} px-1 text-center`} />
                 </label>
               ))}
             </div>
@@ -336,7 +339,7 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
                   <span className="text-[13px] text-muted">
                     {m.label} ({m.unit})
                   </span>
-                  <input value={item[m.key]} onChange={(e) => change(i, { [m.key]: e.target.value })} inputMode="decimal" aria-label={`${m.label} per serving, ${m.unit}`} className={`${field} px-1 text-center`} />
+                  <input value={item[m.key]} onChange={(e) => changeNumber(i, m.key, e.target.value)} inputMode="decimal" aria-label={`${m.label} per serving, ${m.unit}`} className={`${field} px-1 text-center`} />
                 </label>
               ))}
             </div>

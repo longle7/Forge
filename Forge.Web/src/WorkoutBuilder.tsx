@@ -5,7 +5,7 @@ import { isNormalSet, planExerciseToBuilder, separateFromNext, supersetWithNext,
 import { ExercisePicker } from './ExercisePicker'
 import { Icon } from './icons'
 import { LiftIcon } from './LiftFigure'
-import { unitLabel, unitName } from './units'
+import { decimalText, unitLabel, unitName } from './units'
 import { usePolling } from './usePolling'
 import { WeightInput } from './WeightInput'
 import { groupSupersets, move, recentExercises, setKindsSummary, setLabels } from './workouts'
@@ -125,11 +125,11 @@ function SetsFields({ name, exercise, cardio, weights, onChange }: {
       <div className="mt-2 grid grid-cols-2 gap-2">
         <label className="block">
           <span className="text-[15px] text-muted">Distance (mi)</span>
-          <input value={set.distance ?? ''} onChange={(e) => changeAll({ distance: e.target.value })} inputMode="decimal" aria-label={`${name} distance in miles`} className={field} />
+          <input value={set.distance ?? ''} onChange={(e) => changeAll({ distance: decimalText(e.target.value) })} inputMode="decimal" aria-label={`${name} distance in miles`} className={field} />
         </label>
         <label className="block">
           <span className="text-[15px] text-muted">Time</span>
-          <input value={set.time ?? ''} onChange={(e) => changeAll({ time: e.target.value })} inputMode="decimal" placeholder="min or m:ss" aria-label={`${name} time, in minutes or minutes:seconds`} className={field} />
+          <input value={set.time ?? ''} onChange={(e) => changeAll({ time: decimalText(e.target.value) })} inputMode="decimal" placeholder="min or m:ss" aria-label={`${name} time, in minutes or minutes:seconds`} className={field} />
         </label>
       </div>
     )

@@ -14,7 +14,7 @@ import { activityState, endWorkout, isLive, showWorkout } from '../liveActivity'
 import { Icon } from '../icons'
 import { setsText, shareText } from '../shareCard'
 import { DELETE_WIDTH, useSwipe } from '../swipe'
-import { loadUnit, toDisplay, toInputText, unitLabel, unitName, type Unit } from '../units'
+import { decimalText, loadUnit, toDisplay, toInputText, unitLabel, unitName, type Unit } from '../units'
 import { useNow, usePolling, useTitle } from '../usePolling'
 import { WeightInput } from '../WeightInput'
 import {
@@ -440,8 +440,8 @@ function Logger({ draft, update, workouts, exercises, tested }: {
                   fields={
                     isCardioExercise
                       ? [
-                          { label: `${setName} distance in miles`, value: set.distance ?? '', placeholder: last?.distance ? formatMiles(last.distance) : undefined, mode: 'decimal', onChange: (distance) => change({ distance }) },
-                          { label: `${setName} time, in minutes or minutes:seconds`, value: set.time ?? '', placeholder: last?.durationSeconds ? formatClock(last.durationSeconds * 1000) : 'min', mode: 'decimal', onChange: (time) => change({ time }) },
+                          { label: `${setName} distance in miles`, value: set.distance ?? '', placeholder: last?.distance ? formatMiles(last.distance) : undefined, mode: 'decimal', onChange: (distance) => change({ distance: decimalText(distance) }) },
+                          { label: `${setName} time, in minutes or minutes:seconds`, value: set.time ?? '', placeholder: last?.durationSeconds ? formatClock(last.durationSeconds * 1000) : 'min', mode: 'decimal', onChange: (time) => change({ time: decimalText(time) }) },
                         ]
                       : [
                           { label: `${setName} weight in ${unitName()}`, value: set.weight, placeholder: hint && `${hint.weight > hint.last.weight ? '↑' : ''}${formatWeight(toDisplay(hint.weight))}`, mode: 'decimal', weight: true, onChange: (weight) => change({ weight }) },
@@ -696,7 +696,7 @@ function PlateSheet({ initial, onClose }: { initial: string; onClose: () => void
     <Sheet title="Plates" onClose={onClose}>
       <input
         value={weight}
-        onChange={(e) => setWeight(e.target.value)}
+        onChange={(e) => setWeight(decimalText(e.target.value))}
         inputMode="decimal"
         placeholder={`Total weight, ${unit}`}
         aria-label={`Total weight in ${unitName(unit)}`}

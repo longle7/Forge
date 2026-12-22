@@ -3,6 +3,7 @@ import { MEALS, type FoodPortion, type Meal, type Micros, type Nutrition } from 
 import { dangerButton, field, Notice, plainButton, Segmented, Sheet, tapArea } from './components'
 import { haptic } from './notify'
 import { foodUnits, formatKcal, isWeight, measuredFood, MICROS } from './nutrition'
+import { decimalText } from './units'
 import { useAction } from './usePolling'
 
 export type FoodChoice = Nutrition & Micros & { name: string; brand?: string | null; serving: string; grams?: number | null; portions?: FoodPortion[] | null }
@@ -69,7 +70,7 @@ export function FoodSheet({ title, food, initialServings = 1, initialMeal, submi
       <div className="flex items-end gap-2">
         <label className="block flex-1">
           <span className="text-[15px] text-muted">{unit ? 'Amount' : 'Servings'}</span>
-          <input value={servings} onChange={(e) => setServings(e.target.value)} inputMode="decimal" className={`${field} text-center text-[22px] font-semibold`} />
+          <input value={servings} onChange={(e) => setServings(decimalText(e.target.value))} inputMode="decimal" className={`${field} text-center text-[22px] font-semibold`} />
         </label>
         {unit && (
           <div className="w-2/5">
