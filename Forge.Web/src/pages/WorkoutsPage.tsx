@@ -187,7 +187,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
   const draft = loadDraft()
   const planned = planFor(plan.data, today)
   const done = workedOut(workouts.data, today)
-  const last = workouts.data?.[0]
+  const last = workouts.data?.find((w) => w.sets.length > 0) // a Watch strength session has none to repeat
   const names = new Map(exercises.data?.map((e) => [e.id, e.name]))
   const cardio = new Set(exercises.data?.filter(isCardio).map((e) => e.id))
   const firstRoutines = routines.data?.slice(0, 3) ?? []

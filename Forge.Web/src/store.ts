@@ -124,5 +124,29 @@ export function set<K extends Collection>(name: K, value: Data[K]): Promise<void
 /** `set` with a change worked out from the collection as it is now. */
 export const update = <K extends Collection>(name: K, change: (current: Data[K]) => Data[K]) => set(name, change(get(name)))
 
-/** Settings → Erase All Data: every collection back to empty, on disk too. */
-export const eraseAll = () => Promise.all(COLLECTIONS.map((name) => set(name, EMPTY[name])))
+/**
+ * Settings → Erase All Data: every collection back to empty, on disk too. One that can't be saved (phone full) gets a
+ * second try, once erasing the others has made room. If that fails too this rejects, and what's still on the phone shows
+ * again: nothing looks erased that isn't. It never puts the erased ones back, as you asked for them to go.
+ */
+export async function eraseAll(): Promise<void> {
+  const before = data
+  let left = COLLECTIONS
+  let error: unknown
+  for (let tries = 0; tries < 2 && left.length; tries++) {
+    const failed: Collection[] = []
+    await Promise.all(
+      left.map((name) =>
+        set(name, EMPTY[name]).catch((e) => {
+          failed.push(name)
+          error = e
+        }),
+      ),
+    )
+    left = failed
+  }
+  if (!left.length) return
+  data = { ...data, ...Object.fromEntries(left.map((name) => [name, before[name]])) }
+  window.dispatchEvent(new Event(CHANGED))
+  throw error
+}

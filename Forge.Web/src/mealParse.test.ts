@@ -81,3 +81,58 @@ describe('parseMeal', () => {
     expect(phrases.filter((p) => !parseMeal(p, []).confident)).toEqual(['a bowl of oatmeal with blueberries', 'a big mac and fries', 'a handful of almonds'])
   })
 })
+
+// Property checks over many made-up sentences and garbled speech, from a fixed seed so every run sees the same ones.
+describe('whatever was said', () => {
+  const random = (seed: number) => () => ((seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31) / 2 ** 31)
+  const next = random(20261219)
+  const pick = <T,>(items: readonly T[]) => items[Math.floor(next() * items.length)]
+  const WORDS = [
+    'a', 'an', 'two', 'half', 'a couple of', '1/2', '1.5', '3', '0', '1/0', '99999999', '1e9', '-2', '½',
+    'cup', 'cups', 'slice', 'slices', 'tbsp', 'g', 'oz', '150g', 'bowl', 'large', 'of',
+    'eggs', 'toast', 'rice', 'banana', 'chicken breast', 'coffee', 'milk', 'mac and cheese', 'half and half', 'big mac', 'salmon',
+    'and', 'with', 'plus', '&', ',', '.', ';', 'for breakfast', 'i had', 'like', 'um', 'today', '!!!', '🍳', 'ñ', '\n',
+  ]
+  const sentence = () => Array.from({ length: Math.floor(next() * 12) }, () => pick(WORDS)).join(pick([' ', ' ', '', '  ']))
+  const garbage = () => Array.from({ length: Math.floor(next() * 60) }, () => String.fromCharCode(32 + Math.floor(next() * 95))).join('')
+  const recentFoods = [recent({}), recent({ name: 'Protein shake', serving: '1 scoop (30 g)' }), recent({ name: 'Toast', serving: '0 slices' }), recent({ name: '', serving: '' })]
+  const real = (n: unknown) => n === null || (typeof n === 'number' && Number.isFinite(n) && n >= 0)
+
+  it('never throws, and every food has a real, positive amount and real numbers', () => {
+    for (let i = 0; i < 300; i++) {
+      const text = i % 3 ? sentence() : garbage()
+      const { foods } = parseMeal(text, recentFoods)
+      for (const f of foods) {
+        expect(Number.isFinite(f.servings) && f.servings! > 0, `${text} → ${f.servings}`).toBe(true)
+        expect([f.calories, f.protein, f.carbs, f.fat, f.fiber, f.sugar, f.sodium].every(real), text).toBe(true)
+      }
+    }
+  })
+
+  it('is never confident about garbage', () => {
+    for (let i = 0; i < 300; i++) {
+      const text = garbage()
+      expect(parseMeal(text, []).confident, text).toBe(false)
+    }
+  })
+
+  it('a confident answer is a believable amount', () => {
+    for (let i = 0; i < 300; i++) {
+      const text = sentence()
+      const read = parseMeal(text, recentFoods)
+      if (read.confident) for (const f of read.foods) expect(f.servings! * f.calories, `${text}: ${f.servings} × ${f.name}`).toBeLessThan(20_000)
+    }
+  })
+
+  it('leaves an amount no one eats to Claude', () => {
+    expect(read('999999999999 eggs').confident).toBe(false)
+    expect(read('5000 slices of toast').confident).toBe(false)
+    expect(read('12 eggs')).toEqual({ confident: true, foods: ['12 × Egg [1 large (50 g)]'] })
+    expect(read('500g chicken breast').confident).toBe(true)
+  })
+
+  it('never divides by a recent food’s zero serving', () => {
+    const { foods } = parseMeal('2 slices of toast', [recent({ name: 'Toast', serving: '0 slices' })])
+    expect(foods.every((f) => Number.isFinite(f.servings) && f.servings! > 0)).toBe(true)
+  })
+})
