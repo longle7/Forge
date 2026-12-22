@@ -25,18 +25,29 @@ export function rows(boxes: TextBox[]): string[] {
   return lines.map((row) => row.sort((a, b) => a.x - b.x).map((box) => box.text).join(' '))
 }
 
-// Each nutrient's name as OCR reads it. Fat skips "Saturated Fat", "Trans Fat" and "Calories from Fat"; sugars skip
-// "Added Sugars" and "Sugar Alcohol".
-const NUTRIENTS = {
+// Each nutrient's name as OCR reads it, and (`not`) what mustn't come just before it. Fat skips "Saturated Fat", "Trans
+// Fat" and "Calories from Fat"; sugars skip "Added Sugars" and "Sugar Alcohol".
+const NUTRIENTS: Record<Nutrient, { name: RegExp; not?: RegExp; unit: string }> = {
   calories: { name: /\bcalor[il1]es\b(?!\s*from)/, unit: '' },
-  fat: { name: /\b(?<!(?:sat\w*|trans|from|poly\w*|mono\w*)\.?\s*)fat\b/, unit: 'g' },
+  fat: { name: /\bfat\b/, not: /(?:sat\w*|trans|from|poly\w*|mono\w*)\.?\s*$/, unit: 'g' },
   carbs: { name: /\bcarb(?:ohydrates?|s|\.)?(?![a-z])/, unit: 'g' },
   fiber: { name: /\bfib(?:er|re)\b/, unit: 'g' },
-  sugar: { name: /\b(?<!added\s*)sugars?\b(?!\s*alcohol)/, unit: 'g' },
+  sugar: { name: /\bsugars?\b(?!\s*alcohol)/, not: /added\s*$/, unit: 'g' },
   protein: { name: /\bprote[il1]n\b/, unit: 'g' },
   sodium: { name: /\bsod[il1]um\b/, unit: 'mg' },
-} as const
-type Nutrient = keyof typeof NUTRIENTS
+}
+type Nutrient = 'calories' | 'fat' | 'carbs' | 'fiber' | 'sugar' | 'protein' | 'sodium'
+
+// The matches of `pattern` where the text before doesn't end in `not` (anchored with $): what a negative lookbehind
+// does. Safari parses lookbehinds only from iOS 16.4, and Forge runs on iOS 15, where one stops the page from loading
+// (lookbehind.test.ts keeps them out).
+function* matches(text: string, pattern: RegExp, not?: RegExp) {
+  const re = new RegExp(pattern.source, 'g')
+  for (let match; (match = re.exec(text)); ) {
+    if (not?.test(text.slice(0, match.index))) re.lastIndex = match.index + 1 // as a lookbehind: try the next place
+    else yield match
+  }
+}
 
 // Where the label's footnote starts ("The % Daily Value tells you…", "2,000 calories a day…", "Calories per gram: Fat 9
 // Carbohydrate 4 Protein 4"): its numbers aren't the food's.
@@ -44,12 +55,14 @@ const FOOTNOTE = /daily values? .*(?:tells|based)|calories a day|calorie diet|pe
 
 // A number as OCR reads it (lowercased), with what follows it: "8g", "8 g", "160mg", "23o", "og" (o for 0), "lg" (l for
 // 1), "8q", "0,5g", "10%". The whole number, never part of it: "360kcal" isn't 36.
-const AMOUNT = /(?<![a-z\d])([\dol]+(?:[.,][\do]+)?)(?![\dol])\s*(m[g9q]|g|q)?(?![a-z])\s*(%)?/g
+// Not just after a letter or digit.
+const AMOUNT = /([\dol]+(?:[.,][\do]+)?)(?![\dol])\s*(m[g9q]|g|q)?(?![a-z])\s*(%)?/
+const AFTER_WORD = /[a-z\d]$/
 
 // The first amount in `text` in `unit`, skipping percentages. g is often read as 9, so a unitless gram amount that
 // ends in 9 (89 for 8g) is read as that: labels print a unit with every gram amount.
 function amount(text: string, unit: string): number | undefined {
-  for (const [, raw, read, percent] of text.matchAll(AMOUNT)) {
+  for (const [, raw, read, percent] of matches(text, AMOUNT, AFTER_WORD)) {
     if (percent || (!/\d/.test(raw) && !read)) continue
     let digits = raw.replace(/o/g, '0').replace(/l/g, '1')
     let found = read ? (read[0] === 'm' ? 'mg' : 'g') : ''
@@ -74,12 +87,14 @@ export function parseLabel(lines: string[]): { food: ScannedFood; confident: boo
   const label = end < 0 ? all : all.slice(0, end)
 
   const read = {} as Partial<Record<Nutrient, number>>
-  for (const [nutrient, { name, unit }] of Object.entries(NUTRIENTS) as [Nutrient, (typeof NUTRIENTS)[Nutrient]][]) {
-    const i = label.findIndex((line) => name.test(line))
+  for (const [nutrient, { name, not, unit }] of Object.entries(NUTRIENTS) as [Nutrient, (typeof NUTRIENTS)[Nutrient]][]) {
+    const nameIn = (line: string) => matches(line, name, not).next().value
+    const i = label.findIndex(nameIn)
     if (i < 0) continue
     // The amount is on the name's line, or (a big calorie number, or a row split in two) on the next one, when that line
     // is only numbers: "Total Fat 10%" over "Saturated Fat 1g" is a missed fat amount, not 1 g of fat.
-    const rest = label[i].slice(label[i].search(name)).replace(name, '')
+    const found = nameIn(label[i])!
+    const rest = label[i].slice(found.index + found[0].length)
     read[nutrient] = amount(rest, unit) ?? (label[i + 1] && !/[a-z]{3}/.test(label[i + 1]) ? amount(label[i + 1], unit) : undefined)
   }
   if (Object.values(read).every((n) => n === undefined)) return undefined
