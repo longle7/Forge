@@ -40,18 +40,17 @@ export const weightStep = (unit = loadUnit()) => fromInput(LOAD_STEP[unit], unit
 // the draft's own check.
 const convertText = (text: string, convert: (value: number) => number) => (text.trim() && Number.isFinite(Number(text)) ? String(convert(Number(text))) : text)
 
-/** A number field's text with the keypad's decimal comma ("1,5" in comma regions) as a point, so it reads as 1.5. */
-export const decimalText = (text: string) => text.replace(',', '.')
+/**
+ * A number field's text with a decimal comma (the keypad's in comma regions: "22,5") as a point; else it isn't a number,
+ * and saves as 0. A comma before exactly three digits is a thousands separator ("1,000" lb on the leg press), not 1 lb.
+ */
+export const decimalText = (text: string) => text.replace(/,(?=\d{3}(?!\d))/g, '').replace(',', '.')
 
 /** A draft's weight (pounds, as text) as text in your unit, for a field. */
 export const toInputText = (lb: string, unit = loadUnit()) => (unit === 'lb' ? lb : convertText(lb, (value) => toDisplay(value, unit)))
 
-/**
- * What you typed in a weight field, in your unit, as a draft's weight (pounds, as text). A decimal comma (the keypad's
- * in comma regions: "22,5") reads as a point; else the weight would save as 0. A comma before exactly three digits is
- * a thousands separator ("1,000" lb on the leg press), not 1 lb.
- */
+/** What you typed in a weight field, in your unit, as a draft's weight (pounds, as text). */
 export function fromInputText(text: string, unit = loadUnit()) {
-  const typed = text.replace(/,(?=\d{3}(?!\d))/g, '').replace(',', '.')
+  const typed = decimalText(text)
   return unit === 'lb' ? typed : convertText(typed, (value) => fromInput(value, unit))
 }
