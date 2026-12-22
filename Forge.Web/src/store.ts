@@ -34,10 +34,16 @@ let data: Data = { ...EMPTY }
 /** Dispatched on window after every change, so open pages read again (usePolling listens). */
 export const CHANGED = 'forge:changed'
 
+// A restore is saved whole, as one file, before any collection's own file changes. While that file is there it's what a
+// launch opens, so closing Forge or a full phone partway never leaves some of the backup and some of what was there.
+const RESTORE = 'restore'
+/** The restore's file is saved, but maybe not each collection's own yet. */
+let unfinished = false
+
 const native = Capacitor.isNativePlatform()
-const file = (name: Collection) => `forge/${name}.json`
-const draftFile = (name: Collection) => `forge/${name}.json.saving`
-const browserKey = (name: Collection) => `forge.data.${name}`
+const file = (name: Collection | typeof RESTORE) => `forge/${name}.json`
+const draftFile = (name: Collection | typeof RESTORE) => `forge/${name}.json.saving`
+const browserKey = (name: Collection | typeof RESTORE) => `forge.data.${name}`
 
 async function readFile(path: string): Promise<string | undefined> {
   try {
@@ -50,11 +56,21 @@ async function readFile(path: string): Promise<string | undefined> {
   }
 }
 
+async function deleteFile(path: string) {
+  try {
+    await Filesystem.deleteFile({ path, directory: Directory.Data })
+  } catch (error) {
+    if (!/does not exist/i.test((error as Error).message)) throw error
+  }
+}
+
+const deleteRestore = async () => (native ? deleteFile(file(RESTORE)) : localStorage.removeItem(browserKey(RESTORE)))
+
 // A save writes a draft file and then moves it over the old one, so a crash mid-write never leaves half a file. A draft
 // still there means the app died in between: newest if it's whole, else the file before it (a damaged draft was never
 // saved, so with no file before it nothing's saved yet). Undefined if nothing's saved yet.
-async function load(name: Collection): Promise<unknown> {
-  if (native) {
+async function load(name: Collection | typeof RESTORE): Promise<unknown> {
+  if (native && name !== RESTORE) {
     const draft = await readFile(draftFile(name))
     try {
       if (draft !== undefined) return JSON.parse(draft)
@@ -74,10 +90,22 @@ async function load(name: Collection): Promise<unknown> {
 
 /** Reads every collection into memory. main.tsx waits for it before showing anything. */
 export async function openStore(): Promise<void> {
-  const loaded = await Promise.all(COLLECTIONS.map(load))
+  const [restore, files] = await Promise.allSettled([
+    load(RESTORE),
+    Promise.all(COLLECTIONS.map(load)),
+    native && deleteFile(draftFile(RESTORE)), // a restore that didn't happen
+  ])
+  const restored = restore.status === 'fulfilled' ? (restore.value as Partial<Data> | undefined) : undefined
+  // A power loss can leave the restore's file damaged. Each collection's own is still whole, restored or as it was, so
+  // Forge opens from those. (When the phone refuses every read, this fails instead: nothing is damaged.)
+  if (!restored && files.status === 'rejected') throw files.reason
+  const loaded = restored ? COLLECTIONS.map((name) => restored[name]) : (files as PromiseFulfilledResult<unknown[]>).value
   data = Object.fromEntries(COLLECTIONS.map((name, i) => [name, loaded[i] ?? EMPTY[name]])) as unknown as Data
   // Never saved: the first launch with Time Out plans. Not saved here either, so it's made the same way until you change it.
   if (loaded[COLLECTIONS.indexOf('timeoutPlans')] === undefined) data.timeoutPlans = plansFromProfile(data.profile)
+  unfinished = !!restored
+  if (restored) await finishRestore().catch(() => {}) // phone full: the next save tries again
+  else if (restore.status === 'rejected') await deleteRestore().catch(() => {}) // still there: the next launch passes it over too
 }
 
 export const get = <K extends Collection>(name: K): Data[K] => data[name]
@@ -89,7 +117,7 @@ const saving = new Map<Collection, Promise<void>>()
 // the app never strands a change that isn't on its way to disk.
 const queued = new Set<Collection>()
 
-async function persist(name: Collection, text: string) {
+async function persist(name: Collection | typeof RESTORE, text: string) {
   if (!native) {
     // ponytail: a browser (development only) keeps it in localStorage, ~5 MB; the iPhone app has no such limit.
     try {
@@ -103,13 +131,8 @@ async function persist(name: Collection, text: string) {
   await Filesystem.rename({ from: draftFile(name), to: file(name), directory: Directory.Data })
 }
 
-/**
- * Replaces a collection: in memory at once (pages show it right away), then on disk. Resolves once it's saved; a
- * phone too full to save rejects, so the button that saved shows why.
- */
-export function set<K extends Collection>(name: K, value: Data[K]): Promise<void> {
-  data = { ...data, [name]: value }
-  window.dispatchEvent(new Event(CHANGED))
+/** Saves a collection as it is in memory. */
+function save(name: Collection): Promise<void> {
   if (!queued.has(name)) {
     queued.add(name)
     const saved = (saving.get(name) ?? Promise.resolve()).catch(() => {}).then(() => {
@@ -121,8 +144,55 @@ export function set<K extends Collection>(name: K, value: Data[K]): Promise<void
   return saving.get(name)!
 }
 
+/**
+ * Replaces a collection: in memory at once (pages show it right away), then on disk. Resolves once it's saved; a
+ * phone too full to save rejects, so the button that saved shows why.
+ */
+export function set<K extends Collection>(name: K, value: Data[K]): Promise<void> {
+  data = { ...data, [name]: value }
+  window.dispatchEvent(new Event(CHANGED))
+  // An unfinished restore would come back over this at the next launch, so it isn't saved until that's finished.
+  return unfinished ? save(name).then(finishRestore) : save(name)
+}
+
 /** `set` with a change worked out from the collection as it is now. */
 export const update = <K extends Collection>(name: K, change: (current: Data[K]) => Data[K]) => set(name, change(get(name)))
+
+let starting: Promise<void> = Promise.resolve()
+/**
+ * Replaces every collection, for Restore from Backup. Once this resolves they're all restored, whatever happens next;
+ * if it rejects, nothing has changed. `finishRestore` then saves each one to its own file.
+ */
+export const startRestore = (restored: Data): Promise<void> => (starting = saveRestore(restored))
+
+async function saveRestore(restored: Data) {
+  // An earlier one first, and one too damaged to open, so a file there after this is this one's.
+  await finishRestore()
+  await deleteRestore()
+  const next = Object.fromEntries(COLLECTIONS.map((name) => [name, restored[name]])) as unknown as Data
+  try {
+    await persist(RESTORE, JSON.stringify(next))
+  } catch (error) {
+    // The move can work and still report an error, and then the next launch would restore. So its file goes; if it can't,
+    // everything is restored after all.
+    const [deleted] = await Promise.allSettled([deleteRestore(), native && deleteFile(draftFile(RESTORE))])
+    if (deleted.status === 'fulfilled') throw error
+  }
+  unfinished = true
+  data = next
+  window.dispatchEvent(new Event(CHANGED))
+}
+
+let finishing: Promise<void> | undefined
+/** Saves every restored collection to its own file, then deletes the restore's. Rejects if it can't yet (phone full). */
+export function finishRestore(): Promise<void> {
+  if (!unfinished) return Promise.resolve()
+  finishing ??= Promise.all(COLLECTIONS.map(save))
+    .then(deleteRestore)
+    .then(() => void (unfinished = false))
+    .finally(() => (finishing = undefined))
+  return finishing
+}
 
 /**
  * Settings → Erase All Data: every collection back to empty, on disk too. One that can't be saved (phone full) gets a
@@ -130,6 +200,7 @@ export const update = <K extends Collection>(name: K, change: (current: Data[K])
  * again: nothing looks erased that isn't. It never puts the erased ones back, as you asked for them to go.
  */
 export async function eraseAll(): Promise<void> {
+  await starting.catch(() => {}) // a restore still being saved would come back over this
   const before = data
   let left = COLLECTIONS
   let error: unknown

@@ -19,6 +19,7 @@ function seed() {
     'forge.adaptiveDismissed': '2026-12-01',
     'forge.equipment': '["dumbbell"]',
     'forge.units': 'kg',
+    'forge.habitReminders': '{"f1":"08:00"}',
     'forge.claudeKey': 'sk-ant-test',
     'forge.healthConnected': '1',
     'forge.healthSeen': '["hk1"]',

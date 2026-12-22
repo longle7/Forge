@@ -125,9 +125,8 @@ describe('backup', () => {
     expect(get('timeoutPlans')).toEqual([])
   })
 
-  // Regression: a save failing partway through a restore (the phone full) left some collections from the backup and the
-  // rest as they were, both in the app and at the next launch.
-  it('puts everything back as it was when the restore fails partway, and says why', async () => {
+  // restore.test.ts goes through every way it can fail on the iPhone.
+  it('leaves everything as it was when there is no room for the restore, and says why', async () => {
     await set('weighIns', [weighIn])
     await set('habits', [habit])
     storage.set('forge.healthSyncedAt', '123')
@@ -139,14 +138,10 @@ describe('backup', () => {
     const before = makeBackup().data
 
     const setItem = localStorage.setItem
-    let refused = false
     vi.stubGlobal('localStorage', {
       ...localStorage,
       setItem: (k: string, v: string) => {
-        if (k === 'forge.data.foodLog' && !refused) {
-          refused = true
-          throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
-        }
+        if (k === 'forge.data.restore') throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
         setItem(k, v)
       },
     })

@@ -61,6 +61,10 @@ describe('on the iPhone', () => {
           disk.set(to, disk.get(from)!)
           disk.delete(from)
         },
+        deleteFile: async ({ path }: { path: string }) => {
+          await tick()
+          if (!disk.delete(path)) throw missing()
+        },
       },
     }))
     return import('./store')

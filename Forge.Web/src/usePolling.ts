@@ -106,12 +106,20 @@ export function useAction() {
   return { busy, error, setError, run }
 }
 
-/** Current time, updated every `intervalMs` (for countdowns). */
+/**
+ * Current time, updated every `intervalMs` (for countdowns), and as soon as the app comes back: iOS stops timers in the
+ * background, so it could be a new day.
+ */
 export function useNow(intervalMs = 1000): Date {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), intervalMs)
-    return () => clearInterval(timer)
+    const tick = () => setNow(new Date())
+    const timer = setInterval(tick, intervalMs)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
   }, [intervalMs])
   return now
 }

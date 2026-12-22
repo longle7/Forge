@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { getProfile } from '../api'
 import { DISMISSED_KEY } from '../AdaptiveGoalCard'
 import { write } from '../cache'
@@ -9,8 +9,11 @@ import { saveDraft } from '../draft'
 import { EQUIPMENT_KEY } from '../equipment'
 import { EquipmentSettings } from '../EquipmentSettings'
 import { ExportSettings } from '../ExportSettings'
+import { REMINDERS_KEY } from '../habits'
 import { forgetHealth, healthSupported } from '../health'
 import { HealthSettings } from '../HealthSettings'
+import { endWorkout } from '../liveActivity'
+import { notifyRestEnd, remindHabits } from '../notify'
 import { formatKcal } from '../nutrition'
 import { eraseAll } from '../store'
 import { loadUnit, saveUnit, UNIT_KEY, type Unit } from '../units'
@@ -23,6 +26,7 @@ import { usePolling } from '../usePolling'
 export default function SettingsPage() {
   const [message, setMessage] = useState<string>()
   const [erasing, setErasing] = useState(false)
+  const [erases, setErases] = useState(0) // the settings below start over after each, to show what's left of them
   const profile = usePolling(getProfile, '/profile')
 
   // Everything Forge keeps on this phone goes; there's no copy anywhere else.
@@ -32,8 +36,12 @@ export default function SettingsPage() {
     setMessage(undefined)
     // One part failing (the phone's full) doesn't stop the rest: your key still goes, and Health brings nothing back.
     const failed = (await Promise.allSettled([eraseAll(), removeKey()])).find((part) => part.status === 'rejected')
+    // The workout in progress, with its "Rest is up" reminder and its Live Activity.
     saveDraft(undefined)
-    for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY]) write(key, null)
+    void notifyRestEnd(undefined)
+    void endWorkout()
+    for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY, REMINDERS_KEY]) write(key, null)
+    remindHabits([]) // takes back the ones already scheduled
     // What the old server version left behind (its sign-in, unsent saves, ID, and cached copies of your data).
     for (const key of ['forge.token', 'forge.outbox', 'forge.userId', ...Object.keys(localStorage).filter((k) => k.startsWith('forge.cache.'))]) write(key, null)
     forgetHealth()
@@ -42,6 +50,7 @@ export default function SettingsPage() {
         ? `Erasing didn't finish, so some of your data is still on this phone. Tap Erase All Data to try again. (${(failed.reason as Error).message})`
         : 'Your data was erased. Forge starts fresh on this phone.',
     )
+    setErases((n) => n + 1)
     setErasing(false)
   }
 
@@ -53,15 +62,17 @@ export default function SettingsPage() {
         </Row>
       </Group>
 
-      <UnitSetting />
+      <Fragment key={erases}>
+        <UnitSetting />
 
-      <EquipmentSettings />
+        <EquipmentSettings />
 
-      {healthSupported() && <HealthSettings />}
+        {healthSupported() && <HealthSettings />}
 
-      <ClaudeKeySettings />
+        <ClaudeKeySettings />
 
-      <ExportSettings />
+        <ExportSettings />
+      </Fragment>
 
       {message && <Notice>{message}</Notice>}
 
