@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SavedMeal } from '../api'
 import { BarcodeScanner } from '../photo'
-import { food, fullPhone, reopenApp, saved, TODAY, YESTERDAY } from '../seed.testutil'
+import { food, fullPhone, reopenApp, saved, settled, TODAY, YESTERDAY } from '../seed.testutil'
 import { get } from '../store'
 import { openApp } from '../testUi'
 
@@ -92,9 +92,11 @@ describe('foods you log again', () => {
   })
 
   it('suggests what you have most at each meal, before you type', async () => {
-    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog }) })
+    // Coffee is what you have most, but mostly as a snack.
+    const coffee = (['breakfast', 'snack', 'snack', 'snack'] as const).map((meal, i) => food(`c${i}`, { date: '2026-12-14', meal, name: 'Coffee', calories: 5 }))
+    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog: [...coffee, ...foodLog] }) })
     const often = (await screen.findByRole('heading', { name: 'Often at Breakfast' })).parentElement!
-    expect(within(often).getAllByRole('button').map((row) => row.textContent)).toEqual([expect.stringContaining('Eggs'), expect.stringContaining('Oats')])
+    expect(within(often).getAllByRole('button').map((row) => row.textContent)).toEqual([expect.stringContaining('Eggs'), expect.stringContaining('Oats'), expect.stringContaining('Coffee')])
 
     await tab('Lunch')
     expect(within(await heading('Often at Lunch').then((h) => h.parentElement!)).getAllByRole('button')).toHaveLength(1)
@@ -258,7 +260,9 @@ describe('scanning a barcode', () => {
 
     vi.mocked(BarcodeScanner.scan).mockRejectedValueOnce(Object.assign(new Error('Canceled'), { code: 'CANCELED' }))
     click('Scan a barcode')
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    await settled()
+    expect(BarcodeScanner.scan).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('looks the barcode up when you scan it again once back online', async () => {

@@ -137,6 +137,10 @@ describe('with months of data', () => {
     expect(stat('Calories', 'Average a day')[0]).toBe('2,171 kcal')
     expect(stat('Calories', 'On target')).toEqual(['23 of 27 days', '4 in a row'])
     expect(screen.getByRole('img', { name: /^Working sets a week: Chest 12, Back 0/ })).toBeTruthy()
+    // On the body, the chest is shaded as the key's 10–20, and every other muscle as None.
+    const shades = new Set([...screen.getByRole('img', { name: /^Working sets/ }).querySelectorAll('path')].map((path) => path.style.fill))
+    const key = (label: string) => screen.getByText(label).querySelector('span')!.style.background
+    expect(shades).toEqual(new Set([key('10–20'), key('None')]))
     expect(table('Weigh-ins')).toHaveLength(28)
     expect(table('Calories').slice(0, 2)).toEqual([['Dec 18', '2,100 kcal'], ['Dec 17', '2,100 kcal']])
     expectNoBadNumbers()
