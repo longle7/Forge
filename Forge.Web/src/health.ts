@@ -47,6 +47,7 @@ const Health = registerPlugin<{
 const CONNECTED_KEY = 'forge.healthConnected'
 const SYNCED_KEY = 'forge.healthSyncedAt'
 const SEEN_KEY = 'forge.healthSeen' // Apple Health workout IDs already brought in, so one you delete in Forge stays deleted
+const HEART_RATE_FAILED_KEY = 'forge.healthHeartRateFailed' // the workout whose heart rate failed to read last sync
 /** Home's Connect card was dismissed with Not Now (HealthSettings.tsx). */
 export const HEALTH_PROMPT_KEY = 'forge.healthPromptDismissed'
 const FIRST_SYNC_DAYS = 30
@@ -75,6 +76,7 @@ export const requestHealthAccess = () => Health.requestAccess()
 export function disconnectHealth() {
   write(CONNECTED_KEY, null)
   write(SYNCED_KEY, null)
+  write(HEART_RATE_FAILED_KEY, null)
 }
 
 /**
@@ -272,13 +274,24 @@ async function sync(): Promise<number> {
   const since = (lastHealthSync() ?? startedAt - FIRST_SYNC_DAYS * 86_400_000) - 86_400_000
   const [{ workouts: watch }, workouts, exercises] = await Promise.all([Health.workouts({ since }), getWorkouts(), getExercises()])
   const seen = new Set(readJson<string[]>(SEEN_KEY) ?? [])
+  const failedBefore = read(HEART_RATE_FAILED_KEY)
   const fresh: { w: WatchWorkout; id: string; points: HeartRatePoint[] }[] = []
   for (const w of watch) {
     const id = w.uuid.toLowerCase()
     // Already in (Health can list one twice), still going, or ending before it starts (another app's mistake).
     if (seen.has(id) || w.end > startedAt || !(w.end > w.start)) continue
     seen.add(id)
-    fresh.push({ w, id, points: (await Health.heartRate({ start: w.start, end: w.end })).points })
+    const points = await Health.heartRate({ start: w.start, end: w.end }).then(
+      (r) => r.points,
+      (error) => {
+        // A heart rate that won't read fails the sync, to try again next time (the phone locked partway, say). Failing
+        // again, its workout comes in without it, so one workout can't hold up every sync after it.
+        if (failedBefore === id) return []
+        write(HEART_RATE_FAILED_KEY, id)
+        throw error
+      },
+    )
+    fresh.push({ w, id, points })
   }
   // Saved all together, with nothing awaited in between: store.ts writes changes made together as one write of the
   // file, not one each (a first sync can bring in dozens). The same for the calories and weights below.
@@ -290,6 +303,7 @@ async function sync(): Promise<number> {
   )
   write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a day of overlap
   write(SYNCED_KEY, String(startedAt))
+  write(HEART_RATE_FAILED_KEY, null)
 
   // Active calories for the last week: today's grows all day, and the Watch can hand over a day's calories late. Only
   // days that changed are saved.

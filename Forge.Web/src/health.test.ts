@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Exercise, Workout } from './api'
 import { addDays, localDate } from './dates'
-import { matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
+import { disconnectHealth, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
 import { eraseAll, get, openStore } from './store'
 import { workoutTotals } from './workouts'
 
@@ -241,7 +241,7 @@ describe('syncHealth', () => {
     vi.setSystemTime(NOW)
     await openStore()
     await eraseAll()
-    for (const key of ['forge.healthSyncedAt', 'forge.healthSeen']) storage.delete(key)
+    for (const key of ['forge.healthSyncedAt', 'forge.healthSeen', 'forge.healthHeartRateFailed']) storage.delete(key)
     storage.set('forge.healthConnected', '1')
     health.workouts.mockReset()
     health.heartRate.mockReset().mockResolvedValue({ points: [] })
@@ -292,6 +292,30 @@ describe('syncHealth', () => {
 
     expect(await syncHealth(true)).toBe(3)
     expect(get('workouts')).toHaveLength(3)
+  })
+
+  // Regression: one workout whose heart rate never reads stopped every sync after it, forever.
+  it("a workout whose heart rate fails twice in a row comes in without it, and syncs go on", async () => {
+    health.workouts.mockResolvedValue({ workouts: [run('one', hoursAgo(6)), run('two', hoursAgo(4)), run('three', hoursAgo(2))] })
+    health.heartRate.mockImplementation(({ start }: { start: number }) =>
+      start === hoursAgo(4) ? Promise.reject(new Error('Protected health data is inaccessible')) : Promise.resolve({ points: [{ s: 0, bpm: 120 }] }))
+    await expect(syncHealth(true)).rejects.toThrow('inaccessible') // the first time, it may be the phone locking
+    expect(get('workouts')).toEqual([])
+
+    expect(await syncHealth(true)).toBe(3)
+    const heart = Object.fromEntries(get('workouts').map((w) => [w.id, w.avgHeartRate]))
+    expect(heart).toEqual({ one: 120, two: null, three: 120 })
+    expect(storage.has('forge.healthHeartRateFailed')).toBe(false)
+    expect(await syncHealth(true)).toBe(0)
+  })
+
+  it('disconnecting forgets a workout whose heart rate failed', async () => {
+    health.workouts.mockResolvedValue({ workouts: [run('one', hoursAgo(6))] })
+    health.heartRate.mockRejectedValue(new Error('Protected health data is inaccessible'))
+    await expect(syncHealth(true)).rejects.toThrow('inaccessible')
+    expect(storage.get('forge.healthHeartRateFailed')).toBe('one')
+    disconnectHealth()
+    expect(storage.has('forge.healthHeartRateFailed')).toBe(false)
   })
 
   it('when the daily readings fail after the workouts came in, the next sync adds none twice', async () => {
