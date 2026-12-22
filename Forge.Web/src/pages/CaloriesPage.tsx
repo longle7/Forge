@@ -214,7 +214,7 @@ function Summary({ goal, food, exercise, label, children }: { goal: number; food
   return (
     <Card>
       <div className="flex items-center gap-4">
-        <Rings size={92} rings={[{ label: 'Eaten', value: food / (goal + exercise), color: RING.eat }]} />
+        <Rings size={92} rings={[{ label: 'Eaten', value: goal + exercise > 0 ? food / (goal + exercise) : 0, color: RING.eat }]} />
         <div>
           <p className="text-[34px] leading-tight font-bold">{formatKcal(Math.abs(left))}</p>
           <p className={left < 0 ? 'font-semibold text-amber-ink' : 'text-muted'}>{left < 0 ? 'kcal over' : 'kcal left'}</p>

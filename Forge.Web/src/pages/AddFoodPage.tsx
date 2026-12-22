@@ -130,6 +130,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
     write(VERIFIED_KEY, on ? 'true' : null)
   }
   const scanned = useRef<string>(undefined)
+  const [scans, setScans] = useState(0) // so a barcode scanned again, already in the box, searches again
   const q = query.trim()
 
   const scan = async () => {
@@ -138,6 +139,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
       const { code } = await BarcodeScanner.scan()
       scanned.current = code
       setQuery(code)
+      setScans((n) => n + 1)
     } catch (e) {
       if ((e as { code?: string }).code !== 'CANCELED') setScanError((e as Error).message)
     }
@@ -164,7 +166,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [q])
+  }, [q, scans])
 
   const current = found?.query === q ? found : undefined
   const ai = aiFound?.query === q ? aiFound : undefined
