@@ -63,3 +63,9 @@ it('says a weight that hardly moved held steady, not "gained 0 lb"', async () =>
   await open('/calories', steady)
   expect(await screen.findByText(/2,000 kcal a day and held steady/)).toBeTruthy()
 })
+
+it('in kilograms, says a gain too small to show in kg held steady, not "gained 0 kg"', async () => {
+  const creeping = daysBack.map((n) => ({ date: addDays(TODAY, -n), weight: Math.round((180 - 0.015 * n) * 100) / 100 })) // 0.1 lb a week
+  await openApp('/calories', { seed: () => (localStorage.setItem('forge.units', '"kg"'), saved({ profile: PROFILE, weighIns: creeping, foodLog })()) })
+  expect(await screen.findByText(/2,000 kcal a day and held steady/)).toBeTruthy()
+})

@@ -179,6 +179,15 @@ describe('when the phone is too full to save', () => {
     click('Add')
     expect(await heading('Snacks · 90 kcal')).toBeTruthy()
     expect(get('foodLog')).toHaveLength(1)
+
+    // The next food logged is its own entry, not the first one again.
+    fireEvent.click(screen.getAllByRole('link', { name: 'Add Food' }).find((link) => link.getAttribute('href')!.includes('meal=snack'))!)
+    await tab('Quick')
+    type('Calories (kcal)', '120')
+    click('Add')
+    expect(await heading('Snacks · 210 kcal')).toBeTruthy()
+    expect(get('foodLog').map((f) => f.calories)).toEqual([90, 120])
+    expect(new Set(get('foodLog').map((f) => f.id)).size).toBe(2)
   })
 
   it('logs a saved meal once, too', async () => {
@@ -240,8 +249,12 @@ describe('scanning a barcode', () => {
     await scan()
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Add Food' })).getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).toBeNull()
+    const askedUsda = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('api.nal.usda.gov')).length
+    const asked = askedUsda()
     await scan()
     expect(await screen.findByRole('dialog', { name: 'Add Food' })).toBeTruthy()
+    await settled()
+    expect(askedUsda()).toBe(asked) // its first answer is used again: USDA isn't asked twice
   })
 
   it("says when nobody has the barcode, and what to do instead", async () => {

@@ -154,8 +154,9 @@ describe('with months of data', () => {
     await range('Year')
     expect(stat('Weight', 'Change, year')[0]).toBe('−36.4 lb')
     expect(stat('Calories', 'Protein a day')).toEqual(['150 g', '365 days logged'])
-    // Last December's bar and this one's.
+    // Last December's bar and this one's, told apart.
     expect(table('Calories')).toHaveLength(13)
+    expect([table('Calories')[0][0], table('Calories')[12][0]]).toEqual(['Dec', "Dec '25"])
     expectNoBadNumbers()
 
     await range('4 Weeks')

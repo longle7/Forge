@@ -123,6 +123,17 @@ describe('a year later', () => {
     await home()
     expect(get('profile')).toMatchObject({ goal: 'maintain', calorieGoal: 2400 })
   })
+
+  it('keeps goals you adjusted by hand', async () => {
+    setClock('2027-01-05')
+    await openApp('/setup', { seed: saved({ profile: { ...LOSING, calorieGoal: 2000, proteinGoal: 180 } }) })
+    await form()
+    expect([box('Calories (kcal)').value, box('Protein (g)').value]).toEqual(['2000', '180'])
+    choose('Maintain')
+    save()
+    await home()
+    expect(get('profile')).toMatchObject({ goal: 'maintain', calorieGoal: 2000, proteinGoal: 180 })
+  })
 })
 
 describe('in kilograms', () => {
@@ -202,6 +213,20 @@ describe('values that are not valid', () => {
     save()
     expect((await screen.findByRole('alert')).textContent).toBe(message)
     expect(get('profile')).toEqual(LOSING)
+  })
+
+  // Saved before Setup checked them: they don't lock you out, and it says which to fix.
+  it('opens on adjusted goals saved out of range, and saves your other changes once that one is fixed', async () => {
+    await openApp('/setup', { seed: saved({ profile: { ...LOSING, calorieGoal: 2000, proteinGoal: 1800 } }) })
+    await form()
+    type('Weight (lb)', '178')
+    save()
+    expect((await screen.findByRole('alert')).textContent).toBe('Protein (g) goes from 0 to 600.')
+    expect(get('profile')).toMatchObject({ startWeight: 180, proteinGoal: 1800 })
+    type('Protein (g)', '180')
+    save()
+    await home()
+    expect(get('profile')).toMatchObject({ startWeight: 178, calorieGoal: 2000, proteinGoal: 180 })
   })
 
   it('takes a sodium limit typed with a comma, as it is written on the page', async () => {
