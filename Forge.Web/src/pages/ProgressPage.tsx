@@ -29,6 +29,7 @@ const RANGES: { value: number; label: string; bucket: Bucket }[] = [
 export default function ProgressPage() {
   const today = localDate(useNow(60_000))
   const [days, setDays] = useState(28)
+  const [healthReads, setHealthReads] = useState(0) // a new key has the sleep and steps card read Health again
   const from = addDays(today, -(days - 1))
   const range = RANGES.find((r) => r.value === days)!
   const period = range.label.toLowerCase()
@@ -59,8 +60,8 @@ export default function ProgressPage() {
 
       <WeightCard weighIns={weighIns.data ?? []} from={from} profile={profile.data ?? undefined} today={today} period={period} onSaved={weighIns.reload} />
       {/* Today's reading, beside the sleep and steps it sums up. */}
-      <RecoveryCard />
-      <SleepAndStepsCard from={from} today={today} period={period} bucket={range.bucket} />
+      <RecoveryCard onAllowed={() => setHealthReads((n) => n + 1)} />
+      <SleepAndStepsCard key={healthReads} from={from} today={today} period={period} bucket={range.bucket} />
       {/* The cards that go through every workout are memo, so a render that changes nothing they show (a weigh-in, a
           new range for badges) skips them. */}
       <PlanCard plan={plan.data ?? []} workouts={workouts.data ?? []} from={from} today={today} period={period} />
@@ -289,7 +290,7 @@ function CaloriesCard({ days, profile, plan, from, today, period, bucket }: {
       <CardTitle icon="food" title="Calories" detail={bucket === 'day' ? 'per day' : `average per day, by ${bucket}`} />
       <div className="mt-2 grid grid-cols-2 gap-3">
         <Stat label="Average a day" value={`${formatKcal(average('calories'))} kcal`} detail={goal ? `goal ${formatKcal(goal)}` : undefined} />
-        <Stat label="Protein a day" value={`${Math.round(average('protein'))} g`} detail={`${logged.length} days logged`} />
+        <Stat label="Protein a day" value={`${Math.round(average('protein'))} g`} detail={`${plural(logged.length, 'day')} logged`} />
         {hit && hit.logged > 0 && (
           <>
             <Stat label="On target" value={`${hit.onTarget} of ${plural(hit.logged, 'day')}`} detail={hit.streak > 1 ? `${hit.streak} in a row` : 'within 10% of your goal'} />

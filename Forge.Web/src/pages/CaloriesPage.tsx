@@ -214,7 +214,7 @@ function Summary({ goal, food, exercise, label, children }: { goal: number; food
   return (
     <Card>
       <div className="flex items-center gap-4">
-        <Rings size={92} rings={[{ label: 'Eaten', value: food / (goal + exercise), color: RING.eat }]} />
+        <Rings size={92} rings={[{ label: 'Eaten', value: goal + exercise > 0 ? food / (goal + exercise) : 0, color: RING.eat }]} />
         <div>
           <p className="text-[34px] leading-tight font-bold">{formatKcal(Math.abs(left))}</p>
           <p className={left < 0 ? 'font-semibold text-amber-ink' : 'text-muted'}>{left < 0 ? 'kcal over' : 'kcal left'}</p>
@@ -242,13 +242,14 @@ const Part = ({ label, value }: { label: string; value: number }) => (
 /** Saves a meal's foods under a name, to log them all again in one tap from Add Food → Meals. */
 function SaveMealSheet({ foods, onSaved, onClose }: { foods: FoodEntry[]; onSaved: (name: string) => void; onClose: () => void }) {
   const [name, setName] = useState('')
+  const [id] = useState(randomId) // the same if a failed save is tried again, so it's saved once
   const { busy: saving, error, setError, run } = useAction()
 
   const save = async () => {
     if (!name.trim()) return setError('Give it a name, like Usual breakfast.')
     await run(async () => {
       const items = foods.map((f) => ({ name: f.name, serving: f.serving, servings: f.servings, calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber, sugar: f.sugar, sodium: f.sodium }))
-      await saveSavedMeal(randomId(), { name: name.trim(), items })
+      await saveSavedMeal(id, { name: name.trim(), items })
       void haptic('success')
       onSaved(name.trim())
     })

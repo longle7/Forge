@@ -15,8 +15,11 @@ export function HealthSettings() {
   const said = (count: number) => setResult(count ? `Brought in ${plural(count, 'workout')}.` : 'Up to date.')
   const connect = () =>
     run(async () => {
-      said(await connectHealth())
-      setConnected(true)
+      try {
+        said(await connectHealth())
+      } finally {
+        setConnected(healthConnected()) // it is once allowed, even when the first sync fails
+      }
     })
   const syncNow = () => run(async () => said(await syncHealth(true)))
   const disconnect = () => {

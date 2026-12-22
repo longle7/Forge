@@ -162,6 +162,8 @@ export function niceTicks(min: number, max: number, steps = 3): number[] {
   return ticks
 }
 
-/** "Oct 10", or "Oct" for a month. */
-export const shortDate = (day: string, bucket: Bucket = 'day') =>
-  parseDate(day).toLocaleDateString(undefined, bucket === 'month' ? { month: 'short' } : { month: 'short', day: 'numeric' })
+/** "Oct 10", or "Oct" for a month: "Dec '25" in another year, as a year's months start with last year's. */
+export function shortDate(day: string, bucket: Bucket = 'day') {
+  const text = parseDate(day).toLocaleDateString(undefined, bucket === 'month' ? { month: 'short' } : { month: 'short', day: 'numeric' })
+  return bucket === 'month' && day.slice(0, 4) !== String(new Date().getFullYear()) ? `${text} '${day.slice(2, 4)}` : text
+}
