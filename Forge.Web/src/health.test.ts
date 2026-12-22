@@ -251,9 +251,12 @@ describe('syncHealth', () => {
   afterEach(() => vi.useRealTimers())
 
   it('syncHealth saves each collection once, however much a first sync brings in', async () => {
-    const start = Date.now() - 20 * 86_400_000
-    const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(start + i * 86_400_000)), value: value(i) }))
-    health.workouts.mockResolvedValue({ workouts: Array.from({ length: 12 }, (_, i) => ({ uuid: `W${i}`, activity: 'running', start: start + i * 86_400_000, end: start + i * 86_400_000 + 1_800_000, source: 'Workout' })) })
+    // Days counted on the calendar: 24-hour steps from 11:30 PM gave two of the same date across a DST change, and only
+    // 9 weigh-ins.
+    vi.setSystemTime(new Date(2026, 10, 14, 23, 30))
+    const noon = (i: number) => new Date(2026, 9, 25 + i, 12).getTime() // Oct 25 + i, crossing Nov 1
+    const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(noon(i))), value: value(i) }))
+    health.workouts.mockResolvedValue({ workouts: Array.from({ length: 12 }, (_, i) => run(`W${i}`, noon(i))) })
     health.heartRate.mockResolvedValue({ points: [] })
     health.daily.mockImplementation(({ type }: { type: string }) => Promise.resolve({ days: type === 'bodyMass' ? days(10, (i) => 180 + i / 10) : days(7, (i) => 400 + i) }))
 
