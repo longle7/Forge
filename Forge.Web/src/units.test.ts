@@ -25,6 +25,15 @@ it('leaves pounds as they are', () => {
 })
 
 it.each([
+  ['22,5', '22.5'], // a decimal comma
+  ['22,', '22.'],
+  ['1,000', '1000'], // a thousands separator, not 1 lb
+  ['1,250.5', '1250.5'],
+])('reads %j typed in pounds as %j', (typed, lb) => {
+  expect(fromInputText(typed, 'lb')).toBe(lb)
+})
+
+it.each([
   ['100', '220.46', '100'],
   ['22.5', '49.6', '22.5'],
   ['', '', ''], // an empty field

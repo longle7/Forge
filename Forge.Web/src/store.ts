@@ -51,21 +51,25 @@ async function readFile(path: string): Promise<string | undefined> {
 }
 
 // A save writes a draft file and then moves it over the old one, so a crash mid-write never leaves half a file. A draft
-// still there means the app died in between: newest if it's whole, else the file before it. Undefined if nothing's
-// saved yet.
+// still there means the app died in between: newest if it's whole, else the file before it (a damaged draft was never
+// saved, so with no file before it nothing's saved yet). Undefined if nothing's saved yet.
 async function load(name: Collection): Promise<unknown> {
-  const copies = native ? [await readFile(draftFile(name)), await readFile(file(name))] : [read(browserKey(name))]
-  const saved = copies.filter((text): text is string => typeof text === 'string')
-  if (!saved.length) return undefined
-  for (const text of saved) {
+  if (native) {
+    const draft = await readFile(draftFile(name))
     try {
-      return JSON.parse(text)
+      if (draft !== undefined) return JSON.parse(draft)
     } catch {
-      // damaged: try the other copy
+      // cut off mid-write: the file before it is the saved copy
     }
   }
-  // Never start empty over data that's there but can't be read: saving would overwrite it.
-  throw new Error(`Forge couldn't read your saved ${name}.`)
+  const text = native ? await readFile(file(name)) : read(browserKey(name))
+  if (text === undefined || text === null) return undefined
+  try {
+    return JSON.parse(text)
+  } catch {
+    // Never start empty over data that's there but can't be read: saving would overwrite it.
+    throw new Error(`Forge couldn't read your saved ${name}.`)
+  }
 }
 
 /** Reads every collection into memory. main.tsx waits for it before showing anything. */

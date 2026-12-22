@@ -1,7 +1,8 @@
 name: Deploy
 
-# After CI passes on main, the website goes to Azure Static Web Apps (App Store Connect links to its privacy and terms
-# pages). SWA_DEPLOY_TOKEN is a repository secret.
+# After CI passes on main, the website goes to GitHub Pages, free for a public repo, at https://longle7.github.io/Forge/
+# (App Store Connect links to its privacy, terms and support pages). Pages must be on: Settings > Pages > Source:
+# GitHub Actions.
 on:
   workflow_run:
     workflows: [CI]
@@ -9,7 +10,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# One deploy at a time, queued (never canceled): two at once made Static Web Apps cancel the first upload.
+# One deploy at a time, queued (never canceled), so an upload is never cut off halfway.
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -37,6 +38,13 @@ jobs:
     needs: latest
     if: needs.latest.outputs.current == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,18 +56,26 @@ jobs:
           cache: npm
           cache-dependency-path: Forge.Web/package-lock.json
 
+      # The site lives under /Forge/. Pages can't rewrite every path to index.html, so 404.html is a copy of it: a deep
+      # link loads the app, which shows the page. The legal pages App Store Connect links to get their own copies (Pages
+      # serves privacy.html at /Forge/privacy), so they answer 200, not 404. Pages can't set headers either, so the CSP
+      # is a meta tag, added here and not in index.html because the dev server's inline scripts would break under it.
+      # (frame-ancestors and the other headers can't be set from a page.)
       - name: Build
         working-directory: Forge.Web
         env:
           VITE_USDA_API_KEY: ${{ secrets.USDA_API_KEY }}
+          CSP: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.nal.usda.gov https://search.openfoodfacts.org https://world.openfoodfacts.org https://api.anthropic.com; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
         run: |
           npm ci
-          npm run build
+          npm run build -- --base=/Forge/
+          sed -i "s|<head>|<head><meta http-equiv=\"Content-Security-Policy\" content=\"$CSP\" />|" dist/index.html
+          grep -q Content-Security-Policy dist/index.html
+          for page in 404 privacy terms support; do cp dist/index.html "dist/$page.html"; done
 
-      - uses: Azure/static-web-apps-deploy@v1
+      - uses: actions/upload-pages-artifact@v5
         with:
-          azure_static_web_apps_api_token: ${{ secrets.SWA_DEPLOY_TOKEN }}
-          action: upload
-          app_location: Forge.Web/dist
-          skip_app_build: true
-          skip_api_build: true
+          path: Forge.Web/dist
+
+      - id: deploy
+        uses: actions/deploy-pages@v5
