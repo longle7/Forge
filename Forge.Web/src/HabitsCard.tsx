@@ -7,6 +7,9 @@ import { Icon } from './icons'
 import { haptic, remindHabits } from './notify'
 import { useNow, usePolling } from './usePolling'
 
+// Taps are kept by day: with the app left open past midnight, yesterday's aren't today's.
+const tapKey = (habit: Habit, day: string) => `${day} ${habit.id}`
+
 /**
  * Time Out's habits: today's, each a tap to check off (or count up, like 3 of 8 glasses; at the target a tap starts
  * over; − takes one back). Taps show at once and save in the background.
@@ -17,23 +20,22 @@ export function HabitsCard() {
   const [taps, setTaps] = useState<Record<string, number>>({}) // tapKey → that day's count, before the reload
   const [error, setError] = useState<string>()
   const { due } = todayOf(habits.data, day)
-  const tapKey = (h: Habit) => `${day} ${h.id}` // by day: left open past midnight, yesterday's taps aren't today's
-  const count = (h: Habit) => taps[tapKey(h)] ?? countOn(h, day)
+  const count = (h: Habit) => taps[tapKey(h, day)] ?? countOn(h, day)
 
   // Reminders follow the check-offs: one checked off today won't remind you, one taken back will.
   useEffect(() => {
-    if (habits.data) remindHabits(habits.data.map((h) => withCount(h, day, count(h))))
+    if (habits.data) remindHabits(habits.data.map((h) => withCount(h, day, taps[tapKey(h, day)] ?? countOn(h, day))))
   }, [habits.data, taps, day])
 
   // A tap counts up (at the target, starts over); `next` sets the count, for the − on counted habits.
   const tap = async (habit: Habit, next = count(habit) >= habit.dailyTarget ? 0 : count(habit) + 1) => {
-    setTaps((t) => ({ ...t, [tapKey(habit)]: next }))
+    setTaps((t) => ({ ...t, [tapKey(habit, day)]: next }))
     setError(undefined)
     void haptic('tap')
     try {
       await checkHabit(habit.id, day, next)
     } catch (e) {
-      setTaps((t) => ({ ...t, [tapKey(habit)]: countOn(habit, day) }))
+      setTaps((t) => ({ ...t, [tapKey(habit, day)]: countOn(habit, day) }))
       setError((e as Error).message)
     }
   }

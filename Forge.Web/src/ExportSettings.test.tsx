@@ -61,7 +61,7 @@ async function restore(file: File) {
   fireEvent.change(picker, { target: { files: [file] } })
 }
 
-const confirm = vi.fn((_: string) => true)
+const confirm = vi.fn<(question: string) => boolean>(() => true)
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })

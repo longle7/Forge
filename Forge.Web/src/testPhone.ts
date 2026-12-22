@@ -38,7 +38,7 @@ export const Filesystem = {
   },
 }
 
-export const Share = { share: vi.fn(async (_: { files?: string[]; text?: string }) => ({})) }
+export const Share = { share: vi.fn<(options: { files?: string[] }) => Promise<object>>(async () => ({})) }
 
 export const LocalNotifications = {
   requestPermissions: vi.fn(async () => ({ display: 'granted' })),
@@ -52,15 +52,15 @@ export const Health = {
   isAvailable: vi.fn(async () => ({ available: true })),
   requestAccess: vi.fn(async () => {}),
   needsAccess: vi.fn(async () => ({ needed: false })),
-  workouts: vi.fn(async (_: { since: number }) => ({ workouts: [] as object[] })),
+  workouts: vi.fn<() => Promise<{ workouts: object[] }>>(async () => ({ workouts: [] })),
   heartRate: vi.fn(async () => ({ points: [] })),
-  daily: vi.fn(async (_: { type: string }) => ({ days: [] as object[] })),
+  daily: vi.fn<(options: { type: string }) => Promise<{ days: object[] }>>(async () => ({ days: [] })),
   sleep: vi.fn(async () => ({ samples: [] })),
 }
 export const ScreenTime = {
   requestAccess: vi.fn(async () => {}),
-  chooseApps: vi.fn(async (_: { id: string }): Promise<{ count?: number }> => ({})),
-  sync: vi.fn(async (_: { plans: { id: string; locked: boolean }[] }) => ({ counts: {} })),
+  chooseApps: vi.fn<(options: { id: string }) => Promise<{ count?: number }>>(async () => ({})),
+  sync: vi.fn<(options: { plans: { id: string; locked: boolean }[] }) => Promise<object>>(async () => ({ counts: {} })),
 }
 const SecureKey = {
   get: async () => ({ value: phone.key }),

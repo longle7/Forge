@@ -26,7 +26,7 @@ const card = async (name: string) => (await button(`Edit ${name}`)).parentElemen
 /** Whether each plan's apps are blocked, as the iPhone was last told. */
 const blocked = () => Object.fromEntries((ScreenTime.sync.mock.lastCall?.[0].plans ?? []).map((p) => [p.id, p.locked]))
 
-const confirm = vi.fn((_: string) => true)
+const confirm = vi.fn<(question: string) => boolean>(() => true)
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 11, 18, 9))

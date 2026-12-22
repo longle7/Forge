@@ -35,7 +35,7 @@ const reminders = () =>
     .sort((a, b) => a.schedule.at.getTime() - b.schedule.at.getTime())
     .map(({ title, schedule: { at } }) => `${at.getDate()} ${at.toTimeString().slice(0, 5)} ${title}`)
 
-const confirm = vi.fn((_: string) => true)
+const confirm = vi.fn<(question: string) => boolean>(() => true)
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
