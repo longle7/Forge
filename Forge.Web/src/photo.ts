@@ -6,6 +6,7 @@ import type { TextBox } from './labelParse'
 // label just as well at 1,024 px, and a ~200 KB upload is quick on gym or store signal.
 
 const MAX_SIDE = 1024
+const UNREADABLE = "Couldn't prepare that photo. Try another."
 
 /** The size to draw a `width` × `height` image at so its longest side is at most `max` (never enlarged). */
 export function fitWithin(width: number, height: number, max = MAX_SIDE): { width: number; height: number } {
@@ -26,11 +27,13 @@ export async function shrinkPhoto(file: Blob, max = MAX_SIDE): Promise<Blob> {
     canvas.width = size.width
     canvas.height = size.height
     canvas.getContext('2d')!.drawImage(image, 0, 0, size.width, size.height)
+  } catch {
+    throw new Error(UNREADABLE) // damaged, or a kind the phone can't open: its own words are "Decoding error."
   } finally {
     URL.revokeObjectURL(image.src)
   }
   return new Promise((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Couldn't prepare that photo. Try another."))), 'image/jpeg', 0.85),
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error(UNREADABLE))), 'image/jpeg', 0.85),
   )
 }
 
