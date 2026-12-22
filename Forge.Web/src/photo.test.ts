@@ -1,7 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { fitWithin, shrinkPhoto } from './photo'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 it('fitWithin shrinks the longest side to 1,024 px, keeping the shape, and never enlarges', () => {
   expect(fitWithin(4032, 3024)).toEqual({ width: 1024, height: 768 }) // an iPhone photo, landscape
@@ -18,7 +21,17 @@ it('shrinks a photo on an iPhone before iOS 17.2', async () => {
   })
   vi.stubGlobal('Image', class { src = ''; naturalWidth = 3024; naturalHeight = 4032; async decode() {} })
   vi.stubGlobal('document', { createElement: () => canvas })
+  const released = vi.spyOn(URL, 'revokeObjectURL')
 
   const small = await shrinkPhoto(new Blob(['photo']))
   expect([small.type, await small.text()]).toEqual(['image/jpeg', '768x1024'])
+  expect(released).toHaveBeenCalledWith(expect.stringMatching(/^blob:/)) // else each scan keeps its photo in memory
+})
+
+it('says so in plain words when the photo is damaged, and lets go of it', async () => {
+  vi.stubGlobal('Image', class { src = ''; async decode() { throw new DOMException('Decoding error.', 'EncodingError') } })
+  vi.stubGlobal('document', { createElement: () => ({}) })
+  const released = vi.spyOn(URL, 'revokeObjectURL')
+  await expect(shrinkPhoto(new Blob(['not a photo']))).rejects.toThrow("Couldn't prepare that photo. Try another.")
+  expect(released).toHaveBeenCalledWith(expect.stringMatching(/^blob:/))
 })
