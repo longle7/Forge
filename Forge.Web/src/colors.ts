@@ -12,6 +12,6 @@ export const UNWORKED = 'var(--fill)'
 
 /**
  * Coral, faint to full, mixed with the card color, for worked muscles. It's the ink shade, deep in light mode and light
- * in dark mode, so the strongest step stands out most from the card in both.
+ * in dark mode, so the strongest step stands out most from the card in both. The shades are in index.css.
  */
-export const coral = (percent: number) => `color-mix(in oklab, var(--coral-ink) ${percent}%, var(--surface))`
+export const coral = (percent: 55 | 75 | 100) => `var(--coral-${percent})`
