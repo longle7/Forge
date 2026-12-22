@@ -319,6 +319,43 @@ describe('odd answers', () => {
     expect((await search('oats')).map((f) => [f.name, f.calories, f.protein])).toEqual([['Oats B', 380, 0]])
   })
 
+  // Regression: a serving of 1e400 (Infinity) passed `> 0`, and its calories came out Infinity.
+  it('a serving size too big for JSON, or for one serving, stays per 100 g', async () => {
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = new URL(url)
+      if (u.host !== 'api.nal.usda.gov') return new Response('{"hits":[{"product_name":"Oats C","nutriments":{"energy-kcal_100g":300},"serving_quantity":"1e400"},' +
+        '{"product_name":"Oats D","nutriments":{"energy-kcal_100g":300},"serving_quantity":1e400},{"product_name":"Oats E","nutriments":{"energy-kcal_100g":300},"serving_quantity":1e300}]}')
+      if (!u.pathname.endsWith('/search')) return new Response('[{"fdcId":2,"foodPortions":[{"amount":1,"gramWeight":1e400,"modifier":"cup","measureUnit":{"name":"undetermined"}}]}]')
+      return new Response('{"foods":[{"description":"Oats A","dataType":"Branded","servingSize":1e400,"servingSizeUnit":"g","foodNutrients":[{"nutrientNumber":"208","unitName":"KCAL","value":380}]},' +
+        '{"fdcId":2,"description":"Oats B","dataType":"SR Legacy","foodNutrients":[{"nutrientNumber":"208","unitName":"KCAL","value":380}]}]}')
+    })
+    const foods = await search('oats')
+    expect(foods.map((f) => [f.name, f.serving, f.calories, f.grams]).sort()).toEqual([
+      ['Oats A', '100 g', 380, 100], ['Oats B', '100 g', 380, 100], ['Oats C', '100 g', 300, 100], ['Oats D', '100 g', 300, 100], ['Oats E', '100 g', 300, 100],
+    ])
+    expect(foods.find((f) => f.name === 'Oats B')!.portions ?? []).toEqual([])
+  })
+
+  // Regression: a number where text goes threw, and that service's whole results were lost.
+  it('one food with a number where text goes leaves the others', async () => {
+    fake = {
+      usda: { foods: [
+        usdaFood('Plain oats'),
+        usdaFood('Oats, unit 7', { servingSize: 40, servingSizeUnit: 7 }),
+        usdaFood('Oats, household 5', { servingSize: 40, servingSizeUnit: 'g', householdServingFullText: 5 }),
+        usdaFood('Oats, brand 9', { brandName: 9 }),
+      ] },
+      off: { hits: [
+        offFood('Rolled oats'),
+        offFood('Oats, serving 45', undefined, { serving_quantity: 45, serving_size: 45 }),
+        offFood('Oats, countries 5', undefined, { countries_tags: 5 }),
+        offFood('Oats, brands 7', undefined, { brands_tags: 7 }),
+      ] },
+    }
+    const names = (await search('oats')).map((f) => f.name)
+    expect(names).toEqual(expect.arrayContaining(['Plain oats', 'Rolled oats']))
+  })
+
   it('reads a brand given as text, not a list of tags', async () => {
     fake = { usda: 429, off: { hits: [offFood('Peanut butter', undefined, { brands: 'Kirkland Signature, Costco' })] } }
     expect((await search('peanut butter'))[0].brand).toBe('Kirkland Signature')
