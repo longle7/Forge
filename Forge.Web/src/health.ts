@@ -47,6 +47,7 @@ const Health = registerPlugin<{
 const CONNECTED_KEY = 'forge.healthConnected'
 const SYNCED_KEY = 'forge.healthSyncedAt'
 const SEEN_KEY = 'forge.healthSeen' // Apple Health workout IDs already brought in, so one you delete in Forge stays deleted
+const HEART_RATE_FAILED_KEY = 'forge.healthHeartRateFailed' // the workout whose heart rate failed to read last sync
 /** Home's Connect card was dismissed with Not Now (HealthSettings.tsx). */
 export const HEALTH_PROMPT_KEY = 'forge.healthPromptDismissed'
 const FIRST_SYNC_DAYS = 30
@@ -75,6 +76,7 @@ export const requestHealthAccess = () => Health.requestAccess()
 export function disconnectHealth() {
   write(CONNECTED_KEY, null)
   write(SYNCED_KEY, null)
+  write(HEART_RATE_FAILED_KEY, null)
 }
 
 /**
@@ -176,7 +178,7 @@ const ASLEEP = new Set([1, 3, 4, 5])
  * ponytail: naps count as sleep (after 6 PM, toward the next morning); split them out by time of day if that misleads.
  */
 export function sleepByNight(samples: SleepSample[]): HealthDay[] {
-  const asleep = samples.filter((s) => ASLEEP.has(s.value)).sort((a, b) => a.start - b.start)
+  const asleep = samples.filter((s) => ASLEEP.has(s.value) && s.end > s.start).sort((a, b) => a.start - b.start) // an app can write an end before its start
   const merged: { start: number; end: number }[] = []
   for (const { start, end } of asleep) {
     const last = merged.at(-1)
@@ -272,11 +274,24 @@ async function sync(): Promise<number> {
   const since = (lastHealthSync() ?? startedAt - FIRST_SYNC_DAYS * 86_400_000) - 86_400_000
   const [{ workouts: watch }, workouts, exercises] = await Promise.all([Health.workouts({ since }), getWorkouts(), getExercises()])
   const seen = new Set(readJson<string[]>(SEEN_KEY) ?? [])
+  const failedBefore = read(HEART_RATE_FAILED_KEY)
   const fresh: { w: WatchWorkout; id: string; points: HeartRatePoint[] }[] = []
   for (const w of watch) {
     const id = w.uuid.toLowerCase()
-    if (seen.has(id) || w.end > startedAt) continue // already in, or still going
-    fresh.push({ w, id, points: (await Health.heartRate({ start: w.start, end: w.end })).points })
+    // Already in (Health can list one twice), still going, or ending before it starts (another app's mistake).
+    if (seen.has(id) || w.end > startedAt || !(w.end > w.start)) continue
+    seen.add(id)
+    const points = await Health.heartRate({ start: w.start, end: w.end }).then(
+      (r) => r.points,
+      (error) => {
+        // A heart rate that won't read fails the sync, to try again next time (the phone locked partway, say). Failing
+        // again, its workout comes in without it, so one workout can't hold up every sync after it.
+        if (failedBefore === id) return []
+        write(HEART_RATE_FAILED_KEY, id)
+        throw error
+      },
+    )
+    fresh.push({ w, id, points })
   }
   // Saved all together, with nothing awaited in between: store.ts writes changes made together as one write of the
   // file, not one each (a first sync can bring in dozens). The same for the calories and weights below.
@@ -286,9 +301,9 @@ async function sync(): Promise<number> {
       return match ? saveWorkoutHealth(match.id, workoutHealth(w, points)) : saveWorkout(id, toForgeWorkout(w, exercises, points))
     }),
   )
-  for (const { id } of fresh) seen.add(id)
   write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a day of overlap
   write(SYNCED_KEY, String(startedAt))
+  write(HEART_RATE_FAILED_KEY, null)
 
   // Active calories for the last week: today's grows all day, and the Watch can hand over a day's calories late. Only
   // days that changed are saved.
@@ -298,7 +313,7 @@ async function sync(): Promise<number> {
   await Promise.all(
     days.flatMap((day) => {
       const kcal = Math.min(10_000, Math.round(day.value))
-      return kcal === 0 || saved.find((s) => s.date === day.date)?.kcal === kcal ? [] : [saveActivity(day.date, kcal)]
+      return kcal <= 0 || saved.find((s) => s.date === day.date)?.kcal === kcal ? [] : [saveActivity(day.date, kcal)]
     }),
   )
 
