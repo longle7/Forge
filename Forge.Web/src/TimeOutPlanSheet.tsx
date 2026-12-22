@@ -39,7 +39,10 @@ export function TimeOutPlanSheet({ plan, onClose }: { plan?: TimeOutPlan; onClos
         setSaved(true)
       }
       const count = await chooseApps(draft.id)
-      if (count !== undefined) change({ appCount: count })
+      if (count === undefined) return
+      change({ appCount: count })
+      // The iPhone blocks the new choice already, so it's kept even if the rest of the changes are cancelled.
+      await saveTimeOutPlan({ ...(plan ?? draft), appCount: count })
     })
   const save = (event: FormEvent) => {
     event.preventDefault()
