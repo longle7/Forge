@@ -2,7 +2,7 @@ import { getAllFoodLog, getExercises, getWeighIns, getWorkouts, type FoodEntry, 
 import { localDate, workoutDay } from './dates'
 import { healthRestored } from './health'
 import { shareFiles } from './shareCard'
-import { COLLECTIONS, get, set, type Data } from './store'
+import { COLLECTIONS, finishRestore, get, startRestore, type Data } from './store'
 import { plansFromProfile } from './timeout'
 import { isCardioSet } from './workouts'
 
@@ -136,13 +136,7 @@ export function readBackup(text: string): Backup {
 
 /** Replaces everything on this phone with the backup's, or, if it can't all be saved (phone full), nothing. */
 export async function restoreBackup({ data }: Backup): Promise<void> {
-  const before = makeBackup().data
-  try {
-    await Promise.all(COLLECTIONS.map((name) => set(name, data[name])))
-  } catch (error) {
-    // Never half the backup and half what was there: put back what was there.
-    await Promise.allSettled(COLLECTIONS.map((name) => set(name, before[name])))
-    throw error
-  }
+  await startRestore(data)
   healthRestored(data.workouts)
+  await finishRestore().catch(() => {}) // it's restored either way: the next save, or launch, finishes this
 }

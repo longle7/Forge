@@ -29,6 +29,9 @@ export const Filesystem = {
     disk.set(to, data)
     disk.delete(from)
   },
+  async deleteFile({ path }: { path: string }) {
+    if (!disk.delete(path)) throw new Error('File does not exist.')
+  },
 }
 
 /** @capacitor/core as on an iPhone. */

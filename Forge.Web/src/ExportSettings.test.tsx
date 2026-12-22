@@ -135,7 +135,7 @@ describe('Back Up and Restore', () => {
     expect(await afterRelaunch()).toEqual(MINE)
   })
 
-  it('puts your data back when the phone runs out of room partway through, says so, and restores once there is room', async () => {
+  it('changes nothing when the phone has no room for the backup, says so, and restores once there is room', async () => {
     const { unmount } = await open(MINE)
     const file = await backUp()
     unmount()
@@ -143,7 +143,7 @@ describe('Back Up and Restore', () => {
     await open(THEIRS)
     const before = all()
 
-    phone.full = 'foodLog'
+    phone.full = 'restore'
     await restore(file)
     expect((await screen.findByRole('alert')).textContent).toBe('No space left on device')
     expect(screen.queryByText('Your backup was restored.')).toBeNull()

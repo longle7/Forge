@@ -36,6 +36,9 @@ export const Filesystem = {
     phone.files.set(to, (await Filesystem.readFile({ path: from })).data)
     phone.files.delete(from)
   },
+  async deleteFile({ path }: { path: string }) {
+    if (!phone.files.delete(path)) throw new Error('File does not exist.')
+  },
 }
 
 export const Share = { share: vi.fn<(options: { files?: string[] }) => Promise<object>>(async () => ({})) }
