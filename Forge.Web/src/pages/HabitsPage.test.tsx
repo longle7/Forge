@@ -207,7 +207,7 @@ describe("today's habits on Time Out", () => {
     await savedHabits([READ])
   })
 
-  it('counts up to a target with quick taps, takes one back, and starts over past it', async () => {
+  it('counts up to a target, takes one back, and starts over past it', async () => {
     await open('/timeout', [WATER])
     fireEvent.click(await button('Water: 0 of 3. Tap to check off.'))
     fireEvent.click(await button('Water: 1 of 3. Tap to check off.'))
