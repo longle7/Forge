@@ -4,7 +4,7 @@ import { addExercise, getExercises, getWorkouts, isCardio, MUSCLE_GROUPS } from 
 import { Card, field, Group, Notice, Page, primaryButton, Row, SearchInput, Status } from '../components'
 import { EquipmentChips, MuscleChips } from '../ExercisePicker'
 import { LiftIcon } from '../LiftFigure'
-import { inFilter, muscleDetail, nameWithEquipment, type Equipment, type MuscleFilter } from '../lifts'
+import { inFilter, muscleDetail, nameWithEquipment, searchMatches, type Equipment, type MuscleFilter } from '../lifts'
 import { failure, usePolling, useAction } from '../usePolling'
 import { bestSet, formatCardio, formatSet } from '../workouts'
 
@@ -17,15 +17,15 @@ export default function ExercisesPage() {
   const workouts = usePolling(getWorkouts, '/workouts')
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<MuscleFilter>({})
-  const q = query.trim().toLowerCase()
-  const matches = exercises.data?.filter((e) => e.name.toLowerCase().includes(q) && inFilter(e, filter)) ?? []
+  const q = query.trim()
+  const matches = exercises.data?.filter((e) => searchMatches(e, q) && inFilter(e, filter)) ?? []
 
   return (
     <Page title="Exercises" back={{ to: '/workouts', label: 'Workouts' }}>
       <SearchInput value={query} onChange={setQuery} placeholder="Search exercises" />
       <MuscleChips filter={filter} onChange={setFilter} />
       <Status loading={exercises.data === undefined && !exercises.error} error={failure(exercises)} onRetry={exercises.reload} />
-      {exercises.data && matches.length === 0 && (q ? <p className="text-muted">No exercise matches “{query.trim()}”. Add it below.</p> : <p className="text-muted">No exercises here yet. Add one below.</p>)}
+      {exercises.data && matches.length === 0 && (q ? <p className="text-muted">No exercise matches “{q}”. Add it below.</p> : <p className="text-muted">No exercises here yet. Add one below.</p>)}
       {MUSCLE_GROUPS.map((group) => {
         const list = matches.filter((e) => e.muscleGroup === group)
         if (list.length === 0) return null
@@ -53,7 +53,7 @@ export default function ExercisesPage() {
           </Group>
         )
       })}
-      <AddExercise initialName={query.trim()} />
+      <AddExercise initialName={q} />
     </Page>
   )
 }
