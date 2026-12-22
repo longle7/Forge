@@ -54,6 +54,16 @@ export const planned = (dayOfWeek: number, name = 'Push Day', since = '2026-11-0
   dayOfWeek, name, createdAt: parseDate(since).toISOString(), exercises: [{ exerciseId: 1, sets: 3, reps: 8 }],
 })
 
+/** A phone too full to save one collection. Returns what frees up the space. */
+export function fullPhone(collection: keyof Data) {
+  const setItem = Storage.prototype.setItem
+  const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+    if (key === `forge.data.${collection}`) throw new DOMException('Full', 'QuotaExceededError')
+    setItem.call(this, key, value)
+  })
+  return () => spy.mockRestore()
+}
+
 /** Waits until every card has read its data, before checking that something doesn't show. */
 export const settled = () => act(() => new Promise<void>((resolve) => setTimeout(resolve)))
 

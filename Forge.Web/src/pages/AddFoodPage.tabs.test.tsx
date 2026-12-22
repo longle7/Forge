@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SavedMeal } from '../api'
 import { BarcodeScanner } from '../photo'
-import { food, reopenApp, saved, TODAY, YESTERDAY } from '../seed.testutil'
+import { food, fullPhone, reopenApp, saved, TODAY, YESTERDAY } from '../seed.testutil'
 import { get } from '../store'
 import { openApp } from '../testUi'
 
@@ -159,6 +159,50 @@ describe('saved meals', () => {
     expect(screen.getByRole('button', { name: /^Post-gym/ })).toBeTruthy()
     expect(get('savedMeals').map((m) => m.id)).toEqual(['m2'])
     expect(get('foodLog')).toEqual(foodLog)
+  })
+})
+
+describe('when the phone is too full to save', () => {
+  const FULL = /^Couldn't save/
+
+  it('says so and keeps what you typed, and trying again logs it once', async () => {
+    await openApp('/calories/add?meal=snack')
+    await tab('Quick')
+    type('Calories (kcal)', '90')
+    const free = fullPhone('foodLog')
+    click('Add')
+    expect((await screen.findByRole('alert')).textContent).toMatch(FULL)
+    expect((screen.getByRole('textbox', { name: 'Calories (kcal)' }) as HTMLInputElement).value).toBe('90')
+    free()
+    click('Add')
+    expect(await heading('Snacks · 90 kcal')).toBeTruthy()
+    expect(get('foodLog')).toHaveLength(1)
+  })
+
+  it('logs a saved meal once, too', async () => {
+    const item = { serving: '1 cup', servings: 1, calories: 100, protein: 5, carbs: 10, fat: 2 }
+    await openApp('/calories/add?meal=snack', { seed: saved({ savedMeals: [{ id: 'm', name: 'Usual', items: [{ ...item, name: 'Oats' }, { ...item, name: 'Milk' }] }] }) })
+    await tab('Meals')
+    const free = fullPhone('foodLog')
+    fireEvent.click(await screen.findByRole('button', { name: /^UsualOats/ }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(FULL)
+    free()
+    click(/^UsualOats/)
+    expect(await heading('Snacks · 200 kcal')).toBeTruthy()
+    expect(get('foodLog').map((f) => f.name)).toEqual(['Oats', 'Milk'])
+  })
+
+  it('saves a meal once from Calories, too', async () => {
+    await openApp('/calories', { seed: saved({ foodLog: [food('oats')] }) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as Meal' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Meal name' }), { target: { value: 'Usual' } })
+    const free = fullPhone('savedMeals')
+    click('Save')
+    expect((await screen.findByRole('alert')).textContent).toMatch(FULL)
+    free()
+    click('Save')
+    expect(await screen.findByText(/^Saved Usual\./)).toBeTruthy()
+    expect(get('savedMeals')).toHaveLength(1)
   })
 })
 

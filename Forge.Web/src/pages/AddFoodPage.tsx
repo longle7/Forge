@@ -54,15 +54,17 @@ export default function AddFoodPage() {
     write(TAB_KEY, next)
   }
   const [chosen, setChosen] = useState<Choice>()
+  // One ID for what's logged here: a save that fails (a full phone) and is tried again is the same entry, not a second.
+  const [entryId] = useState(randomId)
   const back = date === today ? '/calories' : `/calories?date=${date}`
 
   const log = async (food: FoodChoice, servings: number, mealId: Meal, source: FoodEntry['source']) => {
-    await saveFoodEntry(randomId(), { date, meal: mealId, name: food.name, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
+    await saveFoodEntry(entryId, { date, meal: mealId, name: food.name, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
     navigate(back, { replace: true })
   }
   // A saved meal logs each of its foods, in order.
   const logMeal = async (saved: SavedMeal) => {
-    for (const item of saved.items) await saveFoodEntry(randomId(), { ...item, date, meal, source: 'manual' })
+    for (const [i, item] of saved.items.entries()) await saveFoodEntry(`${entryId}-${i}`, { ...item, date, meal, source: 'manual' })
     navigate(back, { replace: true })
   }
 
