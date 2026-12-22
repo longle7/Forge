@@ -8,10 +8,10 @@ import { formatDuration } from './workouts'
 /**
  * Progress's recovery card (iPhone app, with Apple Health connected): how ready you look today, from heart rate
  * variability and resting heart rate against your usual, with last night's sleep and today's steps. Read from Health on
- * this phone; none of it leaves this phone.
+ * this phone; none of it leaves this phone. `onAllowed` runs once you've let Forge read more of Health.
  */
-export function RecoveryCard() {
-  return healthConnected() ? <RecoveryToday /> : null
+export function RecoveryCard({ onAllowed }: { onAllowed: () => void }) {
+  return healthConnected() ? <RecoveryToday onAllowed={onAllowed} /> : null
 }
 
 // The 30 days before today are your usual (see `recovery`).
@@ -30,7 +30,7 @@ async function readToday(today: string) {
   }
 }
 
-function RecoveryToday() {
+function RecoveryToday({ onAllowed }: { onAllowed: () => void }) {
   const today = localDate(useNow(60_000))
   const health = usePolling(() => readToday(today), `health:recovery:${today}`)
   if (!health.data) return null
@@ -50,7 +50,12 @@ function RecoveryToday() {
         {restingHeartRate && <p className="text-[15px] text-muted">{againstUsual('Resting heart rate', restingHeartRate, 'bpm')}</p>}
         {sleepAndSteps && <p className="text-[15px] text-muted">{sleepAndSteps}</p>}
       </div>
-      <AllowHealthButton onAllowed={health.reload} />
+      <AllowHealthButton
+        onAllowed={() => {
+          health.reload()
+          onAllowed()
+        }}
+      />
     </Card>
   )
 }

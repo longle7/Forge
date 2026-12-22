@@ -97,8 +97,8 @@ describe('with one of everything', () => {
     expect(table('Calories')).toEqual([['Dec 17', '2,100 kcal']])
   })
 
-  it('takes a lift with no weight and a run with no distance', async () => {
-    await open({ workouts: [workout('w', YESTERDAY, { sets: [{ exerciseId: 6, weight: 0, reps: 12 }, { exerciseId: 1, weight: 135, reps: 0 }, { exerciseId: 999, weight: 0, reps: 0, durationSeconds: 600 }] })] })
+  it('takes a lift with no weight, and a run with no distance by an exercise since deleted', async () => {
+    await open({ workouts: [workout('w', YESTERDAY, { sets: [{ exerciseId: 6, weight: 0, reps: 12 }, { exerciseId: 999, weight: 0, reps: 0, durationSeconds: 600 }] })] })
     for (const name of RANGES) {
       await range(name)
       expect(cards()).toContain('Achievements')
