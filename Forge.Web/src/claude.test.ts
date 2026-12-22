@@ -22,7 +22,7 @@ function anthropic(...answers: [number, object][]) {
   return sent
 }
 const answer = (json: object, stop_reason = 'end_turn') => [200, { content: [{ type: 'text', text: JSON.stringify(json) }], stop_reason }] as [number, object]
-const reported = (foods: object[], stop_reason = 'end_turn') =>
+const reported = (foods: unknown[], stop_reason = 'end_turn') =>
   [200, { content: [{ type: 'text', text: 'Found it.' }, { type: 'tool_use', id: 'toolu_1', name: 'report_foods', input: { foods } }], stop_reason }] as [number, object]
 const searchFood = (over: object = {}) => ({
   name: 'Big Mac', brand: "McDonald's", serving: '1 sandwich (219 g)', grams: 219, calories: 590, protein: 25, carbs: 46, fat: 34, fiber: 3, sugar: 9, sodium: 1050, source: 'mcdonalds.com', ...over,
@@ -202,5 +202,195 @@ describe('checking a key', () => {
     expect(sent[0].headers).toMatchObject({ 'x-api-key': 'sk-ant-new', 'anthropic-dangerous-direct-browser-access': 'true' })
     anthropic([401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }])
     await expect(checkClaudeKey('sk-ant-wrong')).rejects.toMatchObject({ status: 401 })
+  })
+})
+
+// What Anthropic sends is outside input: an answer that isn't what the schema says never shows numbers or crashes.
+describe('answers that are not what was asked for', () => {
+  const label = (over: object = {}) => ({ found: true, name: 'Oats', serving: '1/2 cup (40 g)', calories: 150, protein: 5, carbs: 27, fat: 3, fiber: 4, sugar: 1, sodium: 0, ...over })
+  const item = (over: object = {}) => ({ name: 'Toast', grams: 30, calories: 80, protein: 3, carbs: 15, fat: 1, fiber: 1, sugar: 1, sodium: 140, ...over })
+  // A 200 whose body is `raw` text, as sent.
+  const rawAnswer = (raw: string) => vi.stubGlobal('fetch', async () => new Response(raw, { status: 200 }))
+
+  it.each([
+    ['an HTML page', '<html>Bad gateway</html>'],
+    ['an empty body', ''],
+    ['JSON with no content', '{"stop_reason":"end_turn"}'],
+    ['content that is not a list', '{"content":"hello","stop_reason":"end_turn"}'],
+    ['null', 'null'],
+  ])('a 200 with %s is unreadable, not a crash', async (_, raw) => {
+    rawAnswer(raw)
+    await expect(scanLabel(photo)).rejects.toThrow("Couldn't read that photo. Try again.")
+    await expect(aiSearchFoods('oats')).rejects.toThrow("Couldn't read that. Try again.")
+  })
+
+  it.each([
+    ['text that is not JSON', [{ type: 'text', text: 'Sure! The label says 150 calories.' }]],
+    ['JSON split across blocks, cut', [{ type: 'text', text: '{"found": true,' }, { type: 'text', text: '"name": "Oats"' }]],
+    ['a JSON array', [{ type: 'text', text: '[1,2,3]' }]],
+    ['no blocks', []],
+    ['a missing field', [{ type: 'text', text: JSON.stringify({ found: true, name: 'Oats', serving: '', calories: 1 }) }]],
+  ])('a label answer with %s is unreadable', async (_, content) => {
+    anthropic([200, { content, stop_reason: 'end_turn' }])
+    await expect(scanLabel(photo)).rejects.toThrow("Couldn't read that photo. Try again.")
+  })
+
+  it.each([
+    ['negative calories', { calories: -150 }],
+    ['calories as text', { calories: '150' }],
+    ['calories no serving could have', { calories: 50_000 }],
+    ['1e400 grams of fat (Infinity)', { fat: 'INF' }],
+    ['null protein', { protein: null }],
+    ['a sodium of text', { sodium: 'lots' }],
+    ['a name that is not text', { name: 42 }],
+    ['a serving that is not text', { serving: null }],
+  ])('a label with %s is not shown', async (_, over) => {
+    const body = JSON.stringify(label(over)).replace('"INF"', '1e400')
+    anthropic([200, { content: [{ type: 'text', text: body }], stop_reason: 'end_turn' }])
+    await expect(scanLabel(photo)).rejects.toThrow("Couldn't read that photo. Try again.")
+  })
+
+  it('keeps an unknown fiber, sugar or sodium unknown, and cuts over-long text to what a log entry holds', async () => {
+    anthropic(answer(label({ name: `  ${'O'.repeat(300)}`, serving: 's'.repeat(300), fiber: null, sugar: null, sodium: null })))
+    const food = await scanLabel(photo)
+    expect([food.name.length, food.serving.length]).toEqual([200, 100])
+    expect([food.fiber, food.sugar, food.sodium]).toEqual([null, null, null])
+  })
+
+  it('drops meal items with impossible numbers, keeping the good ones', async () => {
+    anthropic(answer({ items: [
+      item(),
+      item({ name: 'Ghost', calories: -1 }),
+      item({ name: 'Mountain', grams: 1e9 }),
+      item({ name: 'Bucket', calories: 6000 }),
+      item({ name: 'Typo', protein: 'ten' }),
+      item({ name: null }),
+      item({ name: 'Weightless', grams: -5 }),
+    ] }))
+    expect((await scanMeal(photo)).map((f) => f.name)).toEqual(['Toast'])
+    anthropic(answer({ items: [null, 7, item()] })) // regression: a null item threw a TypeError
+    expect((await scanMeal(photo)).map((f) => f.name)).toEqual(['Toast'])
+    anthropic(reported([null, searchFood()]))
+    expect((await aiSearchFoods('big mac')).map((f) => f.name)).toEqual(['Big Mac'])
+    anthropic(answer({ items: 'toast' }))
+    await expect(describeMeal('toast')).rejects.toThrow("Couldn't pick out any food in that.")
+  })
+
+  it('a search report with foods that are not a list, or wrong types, finds nothing', async () => {
+    anthropic([200, { content: [{ type: 'tool_use', id: 't', name: 'report_foods', input: { foods: 'big mac' } }], stop_reason: 'end_turn' }])
+    await expect(aiSearchFoods('big mac')).rejects.toThrow("Couldn't find that food.")
+    anthropic(reported([searchFood({ brand: 7 }), searchFood({ source: null }), searchFood({ grams: '219' }), searchFood({ calories: Number.NaN })]))
+    await expect(aiSearchFoods('big mac')).rejects.toThrow("Couldn't find that food.")
+  })
+
+  it('a report from another tool, or a refusal after a search, is not taken', async () => {
+    anthropic([200, { content: [{ type: 'tool_use', id: 't', name: 'web_search', input: { foods: [searchFood()] } }], stop_reason: 'tool_use' }])
+    await expect(aiSearchFoods('big mac')).rejects.toThrow("Couldn't read that. Try again.")
+    anthropic([200, { content: [{ type: 'tool_use', id: 't', name: 'report_foods', input: { foods: [searchFood()] } }], stop_reason: 'refusal' }])
+    await expect(aiSearchFoods('big mac')).rejects.toThrow("Couldn't read that. Try again, or add it another way.")
+  })
+
+  it('takes the last report when Claude reports twice', async () => {
+    anthropic([200, { content: [
+      { type: 'tool_use', id: 't1', name: 'report_foods', input: { foods: [searchFood({ name: 'First' })] } },
+      { type: 'tool_use', id: 't2', name: 'report_foods', input: { foods: [searchFood({ name: 'Second' })] } },
+    ], stop_reason: 'end_turn' }])
+    expect((await aiSearchFoods('big mac')).map((f) => f.name)).toEqual(['Second'])
+  })
+
+  it('resumes a paused turn at most twice, whichever feature asked', async () => {
+    const sent = anthropic([200, { content: [], stop_reason: 'pause_turn' }])
+    await expect(aiSearchFoods('oats')).rejects.toThrow("Couldn't read that.")
+    expect(sent).toHaveLength(3) // the first try and two resumes
+    const label = anthropic([200, { content: [{ type: 'text', text: JSON.stringify({ found: true, name: 'x', serving: '', calories: 1, protein: 0, carbs: 0, fat: 0, fiber: 0, sugar: 0, sodium: 0 }) }], stop_reason: 'pause_turn' }])
+    await expect(scanLabel(photo)).resolves.toMatchObject({ calories: 1 })
+    expect(label).toHaveLength(3)
+  })
+
+  it('cuts a long description and search before sending them', async () => {
+    const sent = anthropic(answer({ items: [item()] }), reported([searchFood()]))
+    await describeMeal('toast '.repeat(500))
+    await aiSearchFoods('big mac '.repeat(50))
+    expect(sent[0].body.messages[0].content[0].text.length).toBe(1000)
+    expect(sent[1].body.messages[0].content[0].text.length).toBeLessThanOrEqual(100)
+  })
+})
+
+describe('when Anthropic is slow, down, or out of reach', () => {
+  it('a 500 is tried twice more, then says Claude is busy', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const sent = anthropic([500, { type: 'error', error: { type: 'api_error', message: 'Internal' } }])
+    const asked = scanLabel(photo).catch((e) => e)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(await asked).toMatchObject({ status: 500, message: 'Claude is busy right now. Try again in a minute.' })
+    expect(sent).toHaveLength(3)
+    vi.useRealTimers()
+  })
+
+  it('waits at most 5 s however long a 429 asks, and an odd retry-after counts as 1 s', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const waits = ['3600', 'soon']
+    let calls = 0
+    vi.stubGlobal('fetch', async () => {
+      calls++
+      return calls <= 2 ? new Response('{}', { status: 429, headers: { 'retry-after': waits[calls - 1] } }) : new Response(JSON.stringify(answer({ items: [{ name: 'Toast', grams: 30, calories: 80, protein: 3, carbs: 15, fat: 1, fiber: 1, sugar: 1, sodium: 140 }] })[1]))
+    })
+    const asked = describeMeal('toast')
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(calls).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(calls).toBe(2)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect((await asked).map((f) => f.name)).toEqual(['Toast'])
+    vi.useRealTimers()
+  })
+
+  it('a 401 is not tried again', async () => {
+    const sent = anthropic([401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }])
+    await expect(scanLabel(photo)).rejects.toMatchObject({ status: 401 })
+    expect(sent).toHaveLength(1)
+  })
+
+  it('an error answer that is not JSON still reads well', async () => {
+    vi.stubGlobal('fetch', async () => new Response('<html>Bad Request</html>', { status: 400 }))
+    await expect(scanLabel(photo)).rejects.toMatchObject({ status: 400, message: "Couldn't read that. Try again, or add it another way." })
+  })
+
+  it('gives up after a minute with no answer, without trying again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    let calls = 0
+    vi.stubGlobal('fetch', (_: string, init: RequestInit) => {
+      calls++
+      return new Promise((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))
+    })
+    const asked = scanLabel(photo).catch((e) => e)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(await asked).toMatchObject({ status: 0, message: 'This is taking too long. Check your internet connection and try again.' })
+    expect(calls).toBe(1)
+    vi.useRealTimers()
+  })
+
+  // Regression: any failure reading the answer's body was taken for an answer that isn't JSON.
+  it('times out, or loses the connection, while the answer comes in: says so, not that it was unreadable', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      // As fetch does: the body stops with the signal's reason when the request is aborted.
+      vi.stubGlobal('fetch', async (_: string, init: RequestInit) =>
+        new Response(new ReadableStream({ start: (body) => init.signal!.addEventListener('abort', () => body.error(init.signal!.reason)) }), { status: 200 }))
+      const asked = scanLabel(photo).catch((e) => e)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await asked).toMatchObject({ status: 0, message: 'This is taking too long. Check your internet connection and try again.' })
+    } finally {
+      vi.useRealTimers()
+    }
+    vi.stubGlobal('fetch', async () => new Response(new ReadableStream({ start: (body) => body.error(new TypeError('Load failed')) }), { status: 200 }))
+    await expect(scanLabel(photo)).rejects.toMatchObject({ status: 0, message: 'AI needs the internet. Quick Add works offline.' })
+  })
+
+  it('a key check without internet, or with Anthropic down, says so', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Load failed')))
+    await expect(checkClaudeKey('sk-ant-x')).rejects.toMatchObject({ status: 0, message: 'AI needs the internet. Quick Add works offline.' })
+    anthropic([529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }])
+    await expect(checkClaudeKey('sk-ant-x')).rejects.toMatchObject({ status: 529, message: expect.stringContaining("Couldn't reach Anthropic") })
   })
 })

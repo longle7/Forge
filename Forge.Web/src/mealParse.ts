@@ -18,6 +18,8 @@ const AMOUNT = /^(a couple(?: of)?|a half|half(?: an?)?|\d+\/\d+|\d+(?:\.\d+)?|[
 const UNITS = new Set(['slice', 'cup', 'tbsp', 'tsp', 'g', 'oz', 'piece', 'bowl', 'can', 'bottle', 'scoop', 'glass', 'small', 'medium', 'large'])
 const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', ounce: 'oz' }
 const GRAMS_PER_OZ = 28.35
+// More than anyone eats at once, in any unit (1,000 g is a kilo): left to Claude, or to you.
+const MAX_AMOUNT = 1000
 
 const JOINER = /\s(?:and|with|plus|&)\s/
 const EVERYDAY_JOINED = everydayFoods.flatMap((f) => [f.food.name, ...f.aliases]).map((n) => n.toLowerCase()).filter((n) => JOINER.test(n))
@@ -37,7 +39,7 @@ function unitOf(word: string): string | undefined {
 // A portion's or serving's count and unit: "2 tbsp (36 g)" is 2 tbsp, "1 cup, diced" 1 cup.
 function portionUnit(label: string): { count: number; unit?: string; bare: boolean } | undefined {
   const [, count, word, rest] = label.toLowerCase().match(/^(\d+(?:\.\d+)?)\s+([a-z]+)(.*)$/) ?? []
-  return count ? { count: Number(count), unit: unitOf(word), bare: rest === '' } : undefined
+  return Number(count) > 0 ? { count: Number(count), unit: unitOf(word), bare: rest === '' } : undefined // "0 slices" counts nothing
 }
 
 interface Said {
@@ -67,7 +69,7 @@ function said(part: string): Said {
 function amountOf(word: string): number | undefined {
   const [top, bottom] = word.split('/')
   const value = bottom ? Number(top) / Number(bottom) : /^\d/.test(word) ? Number(word) : NUMBERS[word.replace(/ of$/, '').replace(/^half an?$/, 'half')]
-  return value && Number.isFinite(value) ? value : undefined // "1/0" isn't an amount
+  return value && value > 0 && value <= MAX_AMOUNT ? value : undefined // "1/0" isn't an amount, nor is a million eggs
 }
 
 const scanned = (f: ScannedFood & { servings: number }): ScannedFood => ({

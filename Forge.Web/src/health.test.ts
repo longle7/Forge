@@ -1,8 +1,8 @@
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Exercise, Workout } from './api'
 import { addDays, localDate } from './dates'
-import { matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
-import { get, openStore } from './store'
+import { disconnectHealth, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
+import { eraseAll, get, openStore } from './store'
 import { workoutTotals } from './workouts'
 
 // The iPhone app's Health plugin, and the browser build of store.ts (localStorage, change events on window), for sync.
@@ -187,21 +187,151 @@ it.each([
   expect(newWeighIns(scale, [{ date: '2026-10-22', weight: 182 }])).toEqual(weighIns)
 })
 
-it('syncHealth saves each collection once, however much a first sync brings in', async () => {
-  storage.set('forge.healthConnected', '1')
-  await openStore()
-  // A frozen day, and days counted on the calendar: 24-hour steps from the real clock gave two of the same date across
-  // a DST change (11 pm to midnight in New York, in the weeks after it), and only 9 weigh-ins.
-  vi.useFakeTimers({ toFake: ['Date'] })
-  onTestFinished(() => void vi.useRealTimers())
-  vi.setSystemTime(new Date(2026, 10, 14, 23, 30))
-  const noon = (i: number) => new Date(2026, 9, 25 + i, 12).getTime() // Oct 25 + i, crossing Nov 1
-  const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(noon(i))), value: value(i) }))
-  health.workouts.mockResolvedValue({ workouts: Array.from({ length: 12 }, (_, i) => ({ uuid: `W${i}`, activity: 'running', start: noon(i), end: noon(i) + 1_800_000, source: 'Workout' })) })
-  health.heartRate.mockResolvedValue({ points: [] })
-  health.daily.mockImplementation(({ type }: { type: string }) => Promise.resolve({ days: type === 'bodyMass' ? days(10, (i) => 180 + i / 10) : days(7, (i) => 400 + i) }))
 
-  expect(await syncHealth(true)).toBe(12)
-  expect(saves.sort()).toEqual(['activity', 'weighIns', 'workouts'])
-  expect([get('workouts').length, get('activity').length, get('weighIns').length]).toEqual([12, 7, 10])
+// HealthKit data is outside input: other apps write to it, and the Watch hands things over late or twice.
+describe('odd Health data', () => {
+  it('a workout that ends before it starts, or has odd numbers, gets no set and only numbers the API takes', () => {
+    const backwards = toForgeWorkout(watch('running', '07:30', '07:00', { distanceMiles: 3 }), exercises, [])
+    expect(backwards.sets).toEqual([])
+    const odd = toForgeWorkout(watch('running', '07:00', '07:30', { distanceMiles: -2, activeCalories: -50, avgHeartRate: 0, maxHeartRate: 900 }), exercises, [{ s: 0, bpm: -5 }, { s: 30, bpm: 0 }])
+    expect(odd).toMatchObject({ activeCalories: 0, avgHeartRate: null, maxHeartRate: null, heartRate: [] })
+    expect(odd.sets).toEqual([{ exerciseId: 36, weight: 0, reps: 0, distance: null, durationSeconds: 1800 }])
+    expect(toForgeWorkout(watch('running', '07:00', '07:00'), exercises, []).sets).toEqual([]) // no time at all
+    const huge = toForgeWorkout({ ...watch('running', '07:00', '07:30'), end: at('07:00') + 3 * 86_400_000, distanceMiles: 50_000, activeCalories: 99_999 }, exercises, [])
+    expect([huge.sets[0].distance, huge.sets[0].durationSeconds, huge.activeCalories]).toEqual([1000, 86_400, 5000])
+  })
+
+  it('sleep that ends before it starts counts for nothing, and the same stretch twice counts once', () => {
+    const stretch = (start: string, end: string) => ({ start: Date.parse(start), end: Date.parse(end), value: 1 })
+    expect(sleepByNight([stretch('2026-10-24T07:00', '2026-10-23T23:00'), stretch('2026-10-23T23:00', '2026-10-24T06:00'), stretch('2026-10-23T23:00', '2026-10-24T06:00')])).toEqual([
+      { date: '2026-10-24', value: 420 },
+    ])
+    expect(sleepByNight([stretch('2026-10-24T07:00', '2026-10-23T23:00')])).toEqual([])
+  })
+
+  describe('across daylight saving', () => {
+    // Put back by name: Node doesn't go back to the system's zone when TZ is deleted.
+    const zone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+    afterEach(() => void (process.env.TZ = zone))
+
+    it.each([
+      // Clocks go back an hour at 2 AM on 1 November 2026: 11 PM to 7 AM is 9 hours asleep.
+      { name: 'the night clocks go back', zone: 'America/New_York', start: '2026-11-01T03:00Z', end: '2026-11-01T12:00Z', night: '2026-11-01', minutes: 540, dst: true },
+      // Clocks go forward at 2 AM on 8 March 2026: 11 PM to 7 AM is 7 hours.
+      { name: 'the night clocks go forward', zone: 'America/New_York', start: '2026-03-08T04:00Z', end: '2026-03-08T11:00Z', night: '2026-03-08', minutes: 420, dst: true },
+      // Sydney is ahead of UTC, and goes forward at 2 AM on 4 October: 8 PM to 4 AM local, a morning that's still the
+      // 3rd in UTC.
+      { name: 'a night east of UTC', zone: 'Australia/Sydney', start: '2026-10-03T10:00Z', end: '2026-10-03T17:00Z', night: '2026-10-04', minutes: 420, dst: true },
+    ])('$name counts real minutes, toward the local morning', ({ zone, start, end, night, minutes, dst }) => {
+      process.env.TZ = zone
+      // The zone took: the clocks changed in the night.
+      expect(new Date(start).getTimezoneOffset() !== new Date(end).getTimezoneOffset()).toBe(dst)
+      expect(sleepByNight([{ start: Date.parse(start), end: Date.parse(end), value: 3 }])).toEqual([{ date: night, value: minutes }])
+    })
+  })
+})
+
+describe('syncHealth', () => {
+  const NOW = Date.parse('2026-10-10T12:00:00Z')
+  const run = (uuid: string, start: number, minutes = 30, extra: Partial<WatchWorkout> = {}): WatchWorkout => ({ uuid, activity: 'running', start, end: start + minutes * 60_000, source: 'Workout', ...extra })
+  const hoursAgo = (h: number) => NOW - h * 3_600_000
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+    await openStore()
+    await eraseAll()
+    for (const key of ['forge.healthSyncedAt', 'forge.healthSeen', 'forge.healthHeartRateFailed']) storage.delete(key)
+    storage.set('forge.healthConnected', '1')
+    health.workouts.mockReset()
+    health.heartRate.mockReset().mockResolvedValue({ points: [] })
+    health.daily.mockReset().mockResolvedValue({ days: [] })
+    saves.length = 0
+  })
+  afterEach(() => vi.useRealTimers())
+
+  it('syncHealth saves each collection once, however much a first sync brings in', async () => {
+    const start = Date.now() - 20 * 86_400_000
+    const days = (n: number, value: (i: number) => number) => Array.from({ length: n }, (_, i) => ({ date: localDate(new Date(start + i * 86_400_000)), value: value(i) }))
+    health.workouts.mockResolvedValue({ workouts: Array.from({ length: 12 }, (_, i) => ({ uuid: `W${i}`, activity: 'running', start: start + i * 86_400_000, end: start + i * 86_400_000 + 1_800_000, source: 'Workout' })) })
+    health.heartRate.mockResolvedValue({ points: [] })
+    health.daily.mockImplementation(({ type }: { type: string }) => Promise.resolve({ days: type === 'bodyMass' ? days(10, (i) => 180 + i / 10) : days(7, (i) => 400 + i) }))
+
+    expect(await syncHealth(true)).toBe(12)
+    expect(saves.sort()).toEqual(['activity', 'weighIns', 'workouts'])
+    expect([get('workouts').length, get('activity').length, get('weighIns').length]).toEqual([12, 7, 10])
+  })
+
+  it('brings in a workout Health lists twice (or in two cases of its ID) once', async () => {
+    health.workouts.mockResolvedValue({ workouts: [run('AAA-1', hoursAgo(5)), run('aaa-1', hoursAgo(5)), run('BBB-2', hoursAgo(3))] })
+    expect(await syncHealth(true)).toBe(2)
+    expect(get('workouts').map((w) => w.id).sort()).toEqual(['aaa-1', 'bbb-2'])
+    expect(health.heartRate).toHaveBeenCalledTimes(2)
+  })
+
+  it('skips a workout that ends before it starts, or is still going', async () => {
+    health.workouts.mockResolvedValue({ workouts: [run('back', hoursAgo(2), -30), run('zero', hoursAgo(2), 0), run('going', NOW - 60_000, 30), run('ok', hoursAgo(4))] })
+    expect(await syncHealth(true)).toBe(1)
+    expect(get('workouts').map((w) => w.id)).toEqual(['ok'])
+  })
+
+  it('leaves out days with no or negative active calories, and caps a glitch', async () => {
+    health.workouts.mockResolvedValue({ workouts: [] })
+    health.daily.mockImplementation(({ type }: { type: string }) =>
+      Promise.resolve({ days: type === 'activeEnergy' ? [{ date: '2026-10-08', value: -120 }, { date: '2026-10-09', value: 0 }, { date: '2026-10-10', value: 1e9 }] : [] }))
+    await syncHealth(true)
+    expect(get('activity')).toEqual([{ date: '2026-10-10', kcal: 10_000 }])
+  })
+
+  it('a Health call failing partway saves nothing half done, and the next sync brings it all in', async () => {
+    health.workouts.mockResolvedValue({ workouts: [run('one', hoursAgo(6)), run('two', hoursAgo(4)), run('three', hoursAgo(2))] })
+    health.heartRate.mockResolvedValueOnce({ points: [] }).mockRejectedValueOnce(new Error('Protected health data is inaccessible'))
+    await expect(syncHealth(true)).rejects.toThrow('inaccessible')
+    expect(get('workouts')).toEqual([])
+    expect(storage.has('forge.healthSyncedAt')).toBe(false)
+
+    expect(await syncHealth(true)).toBe(3)
+    expect(get('workouts')).toHaveLength(3)
+  })
+
+  // Regression: one workout whose heart rate never reads stopped every sync after it, forever.
+  it("a workout whose heart rate fails twice in a row comes in without it, and syncs go on", async () => {
+    health.workouts.mockResolvedValue({ workouts: [run('one', hoursAgo(6)), run('two', hoursAgo(4)), run('three', hoursAgo(2))] })
+    health.heartRate.mockImplementation(({ start }: { start: number }) =>
+      start === hoursAgo(4) ? Promise.reject(new Error('Protected health data is inaccessible')) : Promise.resolve({ points: [{ s: 0, bpm: 120 }] }))
+    await expect(syncHealth(true)).rejects.toThrow('inaccessible') // the first time, it may be the phone locking
+    expect(get('workouts')).toEqual([])
+
+    expect(await syncHealth(true)).toBe(3)
+    const heart = Object.fromEntries(get('workouts').map((w) => [w.id, w.avgHeartRate]))
+    expect(heart).toEqual({ one: 120, two: null, three: 120 })
+    expect(storage.has('forge.healthHeartRateFailed')).toBe(false)
+    expect(await syncHealth(true)).toBe(0)
+  })
+
+  it('disconnecting forgets a workout whose heart rate failed', async () => {
+    health.workouts.mockResolvedValue({ workouts: [run('one', hoursAgo(6))] })
+    health.heartRate.mockRejectedValue(new Error('Protected health data is inaccessible'))
+    await expect(syncHealth(true)).rejects.toThrow('inaccessible')
+    expect(storage.get('forge.healthHeartRateFailed')).toBe('one')
+    disconnectHealth()
+    expect(storage.has('forge.healthHeartRateFailed')).toBe(false)
+  })
+
+  it('when the daily readings fail after the workouts came in, the next sync adds none twice', async () => {
+    health.workouts.mockResolvedValue({ workouts: [run('one', hoursAgo(6))] })
+    health.daily.mockRejectedValueOnce(new Error('Health is locked'))
+    await expect(syncHealth(true)).rejects.toThrow('locked')
+    expect(get('workouts')).toHaveLength(1)
+    expect(await syncHealth(true)).toBe(0)
+    expect(get('workouts')).toHaveLength(1)
+  })
+
+  it('weights of zero, negative, or the same day twice come in as one sane weigh-in', async () => {
+    health.workouts.mockResolvedValue({ workouts: [] })
+    health.daily.mockImplementation(({ type }: { type: string }) =>
+      Promise.resolve({ days: type === 'bodyMass' ? [{ date: '2026-10-01', value: 0 }, { date: '2026-10-02', value: -180 }, { date: '2026-10-03', value: 180.2 }, { date: '2026-10-03', value: 180.6 }] : [] }))
+    await syncHealth(true)
+    expect(get('weighIns')).toEqual([{ date: '2026-10-03', weight: 180.6 }])
+  })
 })
