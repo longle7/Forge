@@ -30,15 +30,13 @@ export function WorkoutBuilder({ exercises, onChange, weights, supersets = false
   const known = usePolling(getExercises, '/exercises')
   const workouts = usePolling(getWorkouts, '/workouts')
   const [picking, setPicking] = useState(false)
-  const [added, setAdded] = useState<Exercise[]>([]) // made in the picker, before the list reloads
-  const all = [...(known.data ?? []), ...added]
+  const all = known.data ?? [] // one made in the picker is in it as soon as it's saved
   const byId = new Map(all.map((e) => [e.id, e]))
   const names = new Map(all.map((e) => [e.id, e.name]))
   const cardio = new Set(all.filter(isCardio).map((e) => e.id))
 
   const pick = (exercise: Exercise) => {
     setPicking(false)
-    if (!names.has(exercise.id)) setAdded((list) => [...list, exercise])
     // A lift starts at 3 sets of 10.
     onChange([...exercises, planExerciseToBuilder({ exerciseId: exercise.id, sets: 3, reps: 10 }, isCardio(exercise))])
   }

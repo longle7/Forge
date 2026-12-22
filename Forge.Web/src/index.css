@@ -48,6 +48,15 @@
   --chart-eat: #eaa200;
   --chart-unlock: #14a374;
   --chart-fat: #e2306f;
+  --coral-55: #e99885; /* shades of --coral-ink and --chart-move by percent, the rest --surface: iOS has color-mix only from 16.2 */
+  --coral-75: #dc7259;
+  --coral-100: var(--coral-ink);
+  --move-50: #feab99;
+  --move-62: #fb9681;
+  --move-75: #f77e66;
+  --move-88: #f2654a;
+  --move-100: var(--chart-move);
+  --unlock-track: #14a3742e; /* --chart-unlock at 18%, behind a habit's bar */
   color-scheme: light;
 }
 
@@ -66,6 +75,13 @@
     --chart-eat: #bf8900;
     --chart-unlock: #13a06f;
     --chart-fat: #c8305f;
+    --coral-55: #955544;
+    --coral-75: #c36c56;
+    --move-50: #702e21;
+    --move-62: #833224;
+    --move-75: #993626;
+    --move-88: #af3928;
+    --unlock-track: #13a06f2e;
     color-scheme: dark;
   }
 }
@@ -84,6 +100,11 @@ body {
   -webkit-text-size-adjust: 100%;
   /* A long word (a workout named without spaces) wraps instead of running off the screen. */
   overflow-wrap: break-word;
+}
+
+/* Behind a sheet, dimmed (backdrop:bg-black): before iOS 17.4 a ::backdrop doesn't inherit the page's variables. */
+::backdrop {
+  --color-black: #000;
 }
 
 /* Page changes: the new page fades in (App.tsx). Only a fade: a transform would carry the page's fixed parts (the

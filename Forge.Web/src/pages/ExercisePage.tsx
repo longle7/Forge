@@ -134,7 +134,7 @@ export default function ExercisePage() {
         <Group title="Tested maxes" footer="A max from a meet or a test day outside Forge. It counts toward your estimated 1-rep max.">
           {tested.map((m) => (
             <button key={m.id} onClick={() => setEditing(m)} className="flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2.5 text-left active:bg-fill">
-              <span>{m.reps === 1 ? showWeight(m.weight, true) : `${showWeight(m.weight, true)} × ${m.reps}`}</span>
+              <span>{m.reps === 1 ? showWeight(m.weight) : `${showWeight(m.weight)} × ${m.reps}`}</span>
               <span className="text-[15px] text-muted">{shortDate(m.date)}</span>
             </button>
           ))}

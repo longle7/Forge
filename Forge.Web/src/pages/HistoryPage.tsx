@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { getWorkouts, type Workout } from '../api'
 import { Group, Page, Segmented, Status, tintedButton, WorkoutRow } from '../components'
-import { parseDate } from '../dates'
+import { parseDate, realDay } from '../dates'
 import { healthConnected } from '../health'
 import { Icon } from '../icons'
 import { failure, usePolling } from '../usePolling'
@@ -29,7 +29,7 @@ export default function HistoryPage() {
   const workouts = usePolling(getWorkouts, '/workouts')
   const [params, setParams] = useSearchParams()
   const show = SHOW.find((o) => o.value === params.get('show'))?.value ?? 'all'
-  const day = params.get('day')?.match(/^\d{4}-\d{2}-\d{2}$/)?.[0] // a bad link shows all days
+  const day = realDay(params.get('day')) // a bad link shows all days
   const setShow = (next: WorkoutFilter) =>
     setParams((p) => {
       if (next === 'all') p.delete('show')
