@@ -56,6 +56,8 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
     if (!inputs || !goals) return setMessage('Fill in your details above to work out your goals.')
     const target = goalWeight.trim() ? fromInput(Number(goalWeight)) : null
     if (target !== null && !(target >= 50 && target <= 1000)) return setMessage(`Enter your goal weight in ${unitName()}, or leave it empty.`)
+    const offLimits = custom && GOAL_RANGES.find((r) => !(custom[r.key] >= r.min && custom[r.key] <= r.max))
+    if (offLimits) return setMessage(`${offLimits.label} goes from ${offLimits.min} to ${formatKcal(offLimits.max)}.`)
     const micro = (key: MicroSetting) => (micros[key].trim() ? Math.round(Number(micros[key])) : null)
     const outOfRange = MICRO_RANGES.find((r) => micro(r.key) !== null && !(micro(r.key)! >= r.min && micro(r.key)! <= r.max))
     if (outOfRange) return setMessage(`${outOfRange.label} goes from ${outOfRange.min} to ${formatKcal(outOfRange.max)}, or leave it empty.`)
@@ -212,7 +214,7 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
             {MICRO_RANGES.map((r) => (
               <label key={r.key} className="block">
                 <span className="text-[15px] text-muted">{r.label}</span>
-                <input value={micros[r.key]} onChange={(e) => setMicros({ ...micros, [r.key]: e.target.value })} inputMode="numeric" placeholder="–" maxLength={5} className={field} />
+                <input value={micros[r.key]} onChange={(e) => setMicros({ ...micros, [r.key]: decimalText(e.target.value) })} inputMode="numeric" placeholder="–" maxLength={5} className={field} />
               </label>
             ))}
           </div>
@@ -237,15 +239,9 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
 }
 
 function AdjustGoals({ goals, onChange }: { goals: Nutrition; onChange: (goals: Nutrition) => void }) {
-  const fields: { key: keyof Nutrition; label: string }[] = [
-    { key: 'calories', label: 'Calories (kcal)' },
-    { key: 'protein', label: 'Protein (g)' },
-    { key: 'carbs', label: 'Carbs (g)' },
-    { key: 'fat', label: 'Fat (g)' },
-  ]
   return (
     <div className="mt-2 grid grid-cols-2 gap-2">
-      {fields.map(({ key, label }) => (
+      {GOAL_RANGES.map(({ key, label }) => (
         <label key={key} className="block">
           <span className="text-[15px] text-muted">{label}</span>
           <input
@@ -274,15 +270,27 @@ function validInputs(form: { sex: Sex; birthYear: string; feet: string; inches: 
 
 const goalsOf = (p: Profile): Nutrition => ({ calories: p.calorieGoal, protein: p.proteinGoal, carbs: p.carbsGoal, fat: p.fatGoal })
 
-/** Whether a saved profile's goals were adjusted by hand (they don't match what its details calculate to). */
+/**
+ * Whether a saved profile's goals were adjusted by hand: they don't match what its details calculate to this year, or in
+ * any year since Forge began (2026), as they go down a little with your age.
+ */
 function adjusted(p: Profile, year: number): boolean {
-  const calculated = calculateGoals({ sex: p.sex, birthYear: p.birthYear, heightIn: p.heightIn, weight: p.startWeight, activity: p.activity, goal: p.goal, pace: p.pace }, year)
   const saved = goalsOf(p)
-  return (Object.keys(saved) as (keyof Nutrition)[]).some((k) => Math.round(calculated[k]) !== saved[k])
+  for (let y = year; y >= 2026; y--) {
+    const calculated = calculateGoals({ sex: p.sex, birthYear: p.birthYear, heightIn: p.heightIn, weight: p.startWeight, activity: p.activity, goal: p.goal, pace: p.pace }, y)
+    if ((Object.keys(saved) as (keyof Nutrition)[]).every((k) => Math.round(calculated[k]) === saved[k])) return false
+  }
+  return true
 }
 
+// The API's ProfileDto ranges, for goals adjusted by hand and for fiber, sugar, and sodium.
+const GOAL_RANGES: { key: keyof Nutrition; label: string; min: number; max: number }[] = [
+  { key: 'calories', label: 'Calories (kcal)', min: 800, max: 8000 },
+  { key: 'protein', label: 'Protein (g)', min: 0, max: 600 },
+  { key: 'carbs', label: 'Carbs (g)', min: 0, max: 1500 },
+  { key: 'fat', label: 'Fat (g)', min: 0, max: 600 },
+]
 type MicroSetting = 'fiberGoal' | 'sugarLimit' | 'sodiumLimit'
-// The API's ProfileDto ranges.
 const MICRO_RANGES: { key: MicroSetting; label: string; min: number; max: number }[] = [
   { key: 'fiberGoal', label: 'Fiber (g)', min: 1, max: 150 },
   { key: 'sugarLimit', label: 'Sugar (g)', min: 1, max: 500 },
