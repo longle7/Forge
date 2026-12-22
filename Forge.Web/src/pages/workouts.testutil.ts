@@ -4,6 +4,8 @@ import type { Collection, Data } from '../store'
 
 // Shared by the workout screens' UI tests: data to start with, and what a person taps and types on more than one screen.
 
+Element.prototype.scrollIntoView = () => {} // jsdom has none; saving a routine goes to Workouts at #routines
+
 /** 5 PM on a local day unless told otherwise, so a workout lands on that day in any time zone. */
 export const at = (day: string, hour = 17, minute = 0) => {
   const [y, m, d] = day.split('-').map(Number)
