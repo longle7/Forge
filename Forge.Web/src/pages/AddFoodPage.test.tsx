@@ -56,12 +56,12 @@ it('searches, measures a food in another portion, logs it, and the Calories page
   ])
 })
 
-it("doesn't log an amount that isn't a number", async () => {
+it.each(['0', 'abc', ''])("doesn't log an amount of %j", async (amount) => {
   await openApp('/calories/add?meal=lunch')
   fireEvent.change(await screen.findByRole('searchbox', { name: /Search foods/ }), { target: { value: 'greek yogurt' } })
   fireEvent.click(await screen.findByRole('button', { name: /Greek yogurt, plain, nonfat/ }))
   const sheet = screen.getByRole('dialog', { name: 'Add Food' })
-  fireEvent.change(within(sheet).getByRole('textbox', { name: 'Amount' }), { target: { value: '0' } })
+  fireEvent.change(within(sheet).getByRole('textbox', { name: 'Amount' }), { target: { value: amount } })
   expect((within(sheet).getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true)
   fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
   expect(screen.queryByRole('dialog', { name: 'Add Food' })).toBeNull()

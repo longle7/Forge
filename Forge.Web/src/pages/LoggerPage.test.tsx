@@ -96,7 +96,13 @@ it('asks for reps before checking off a set with none (and nothing from last tim
 
 it('Discard asks first, then drops the workout', async () => {
   await startWithBench()
-  vi.stubGlobal('confirm', () => true)
+  const confirm = vi.fn(() => false)
+  vi.stubGlobal('confirm', confirm)
+  fireEvent.click(screen.getByRole('button', { name: 'Discard Workout' }))
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(loadDraft()).toBeDefined() // Cancel keeps it
+
+  confirm.mockReturnValue(true)
   fireEvent.click(screen.getByRole('button', { name: 'Discard Workout' }))
   expect(await screen.findByRole('button', { name: 'Start Workout' })).toBeTruthy()
   expect(loadDraft()).toBeUndefined()
