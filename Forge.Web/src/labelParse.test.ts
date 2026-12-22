@@ -85,6 +85,21 @@ Calories per gram: Fat 9 Carbohydrate 4 Protein 4`
     expect(read?.confident).toBe(false) // no protein read
   })
 
+  // Regression: with "% Daily Value" taken out before looking, a footnote wrapped so that "calories a day" is split
+  // wasn't found, and what's below it (the ingredients) was read as the label.
+  it('stops at a wrapped footnote, before the ingredients', () => {
+    const wrapped = `Serving size 1 cup (40g)
+Calories 150
+Total Fat 2g 3%
+Total Carbohydrate 29g 11%
+Protein 4g
+* The % Daily Value (DV) tells you how much a nutrient in
+a serving of food contributes to a daily diet. 2,000 calories
+a day is used for general nutrition advice.
+Ingredients: whole grain oats, sugar, 2 percent or less of salt`
+    expect(parseLabel(lines(wrapped))?.food).toMatchObject({ calories: 150, fat: 2, carbs: 29, protein: 4, sugar: null })
+  })
+
   it("doesn't take the next row's amount when a gram amount is missed", () => {
     // Fat's grams weren't read; Saturated Fat's 1 g isn't the fat, and 4×4 + 4×15 + 9×1 = 85 would pass for 90.
     const bar = ['Calories 90', 'Total Fat 10%', 'Saturated Fat 1g 5%', 'Total Carbohydrate 15g 5%', 'Protein 4g']
@@ -127,5 +142,111 @@ describe('rows', () => {
         { text: 'Total Fat 8g', x: 0.1, y: 0.51, height: 0.03 },
       ]),
     ).toEqual(['Calories 230', 'Total Fat 8g 10%'])
+  })
+})
+
+// More real labels, as Vision reads them, that aren't US Nutrition Facts.
+describe('labels from elsewhere', () => {
+  it('reads a Canadian bilingual label, its calories on the % Daily Value row', () => {
+    const canadian = `Nutrition Facts
+Valeur nutritive
+Per 1 cup (250 mL) / pour 1 tasse (250 mL)
+Calories 110 % Daily Value*
+% valeur quotidienne*
+Fat / Lipides 0 g 0 %
+Saturated / saturés 0 g 0 %
++ Trans / trans 0 g
+Carbohydrate / Glucides 26 g
+Fibre / Fibres 0 g 0 %
+Sugars / Sucres 22 g 22 %
+Protein / Protéines 2 g
+Cholesterol / Cholestérol 0 mg
+Sodium 0 mg 0 %
+Potassium 450 mg 10 %
+*5% or less is a little, 15% or more is a lot
+*5 % ou moins c'est peu, 15 % ou plus c'est beaucoup`
+    expect(parseLabel(lines(canadian))).toEqual({
+      food: { name: '', serving: '1 cup (250 mL)', calories: 110, protein: 2, carbs: 26, fat: 0, fiber: 0, sugar: 22, sodium: 0 },
+      confident: true,
+    })
+  })
+
+  it('reads a Canadian label with the French name first', () => {
+    const french = ['Valeur nutritive / Nutrition Facts', 'pour 2 biscuits (25 g) / Per 2 cookies (25 g)', 'Calories 120', 'Lipides / Fat 5 g 7 %',
+      'Glucides / Carbohydrate 17 g', 'Sucres / Sugars 8 g 8 %', 'Protéines / Protein 2 g', 'Sodium 90 mg 4 %']
+    expect(parseLabel(french)).toMatchObject({ food: { calories: 120, fat: 5, carbs: 17, sugar: 8, protein: 2, sodium: 90 }, confident: true })
+  })
+
+  it('is never confident about a per-100 g EU label: its energy is in kJ and kcal, not calories', () => {
+    const eu = `Nutrition information
+Typical values per 100g per 30g serving
+Energy 1580kJ 474kJ
+375kcal 113kcal
+Fat 6.0g 1.8g
+of which saturates 1.2g 0.4g
+Carbohydrate 66g 20g
+of which sugars 22g 6.6g
+Fibre 7.5g 2.3g
+Protein 10g 3.0g
+Salt 0.5g 0.15g`
+    expect(parseLabel(lines(eu))?.confident).toBe(false)
+  })
+
+  it('reads 360kcal as no calorie amount, not as 36', () => {
+    const read = parseLabel(['Per 100 g', 'Calories 360kcal', 'Fat 10g', 'Carbohydrate 50g', 'Protein 10g'])
+    expect(read).toMatchObject({ food: { calories: 0, serving: '100 g' }, confident: false })
+  })
+
+  it('takes no endless amount from a long run of digits', () => {
+    const read = parseLabel(['Calories ' + '9'.repeat(400), 'Total Fat 8g', 'Total Carbohydrate 37g', 'Protein 3g'])
+    expect(read?.food.calories).toBe(0)
+    expect(read?.confident).toBe(false)
+  })
+})
+
+// Property checks over many made-up and garbled inputs, from a fixed seed so every run sees the same ones.
+describe('whatever the phone reads', () => {
+  const random = (seed: number) => () => ((seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31) / 2 ** 31)
+  const next = random(20261219)
+  const pick = <T,>(items: readonly T[]) => items[Math.floor(next() * items.length)]
+  const CHARS = [...'abcdefghijklmnopqrstuvwxyz ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789%.,:/()*-+|lIoO9q\t']
+  const garbage = () => Array.from({ length: 1 + Math.floor(next() * 12) }, () => Array.from({ length: Math.floor(next() * 40) }, () => pick(CHARS)).join(''))
+  // A real label with OCR slips: characters swapped for look-alikes, dropped, or doubled, and rows dropped.
+  const LOOK_ALIKE: Record<string, string> = { '0': 'O', '1': 'l', g: '9', '5': 'S', '8': 'B', ' ': '', l: '1', o: '0', i: 'l' }
+  const garbled = (text: string) =>
+    lines(text)
+      .filter(() => next() > 0.1)
+      .map((line) => [...line].map((c) => { const r = next(); return r < 0.05 ? (LOOK_ALIKE[c] ?? c) : r < 0.07 ? '' : r < 0.09 ? c + c : c }).join(''))
+  const finite = (food: Record<string, unknown>) =>
+    ['calories', 'protein', 'carbs', 'fat', 'fiber', 'sugar', 'sodium'].every((k) => food[k] === null || (typeof food[k] === 'number' && Number.isFinite(food[k]) && (food[k] as number) >= 0))
+
+  it('never throws, never comes back confident from garbage, and keeps every amount a real one', () => {
+    for (let i = 0; i < 2000; i++) {
+      const text = garbage()
+      const read = parseLabel(text)
+      expect(read?.confident ?? false, text.join('\n')).toBe(false)
+      if (read) expect(finite(read.food as never), text.join('\n')).toBe(true)
+    }
+  })
+
+  it('on a garbled real label, a confident answer adds up (4/4/9) and is the label’s', () => {
+    const truth = { calories: 230, protein: 3, carbs: 37, fat: 8 }
+    let confident = 0
+    for (let i = 0; i < 2000; i++) {
+      const text = garbled(CLEAN)
+      const read = parseLabel(text)
+      if (read) expect(finite(read.food as never), text.join('\n')).toBe(true)
+      if (!read?.confident) continue
+      confident++
+      const { calories, protein, carbs, fat } = read.food
+      expect(Math.abs(4 * protein + 4 * carbs + 9 * fat - calories), text.join('\n')).toBeLessThanOrEqual(Math.max(20, calories * 0.2))
+      expect({ calories, protein, carbs, fat }, text.join('\n')).toEqual(truth)
+    }
+    expect(confident).toBeGreaterThan(100) // most slips still read
+  })
+
+  it('never throws on odd boxes', () => {
+    const box = () => ({ text: pick(['', 'Calories', '230', '8g', '%']), x: pick([0, 0.5, 1, Number.NaN, -1]), y: pick([0, 0.5, 1, Number.NaN]), height: pick([0, 0.02, Number.NaN, -0.1]) })
+    for (let i = 0; i < 500; i++) expect(() => parseLabel(rows(Array.from({ length: Math.floor(next() * 30) }, box)))).not.toThrow()
   })
 })
