@@ -318,8 +318,9 @@ export function ChartTable({ caption, rows }: { caption: string; rows: [string, 
       <table className="w-full tabular-nums">
         <caption className="sr-only">{caption}</caption>
         <tbody>
-          {rows.map(([name, value]) => (
-            <tr key={name} className="border-t border-line">
+          {/* By place, not name: a year's table can have two Decembers. */}
+          {rows.map(([name, value], i) => (
+            <tr key={i} className="border-t border-line">
               <td className="py-1.5 text-muted">{name}</td>
               <td className="py-1.5 text-right">{value}</td>
             </tr>

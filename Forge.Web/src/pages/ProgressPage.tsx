@@ -289,7 +289,7 @@ function CaloriesCard({ days, profile, plan, from, today, period, bucket }: {
       <CardTitle icon="food" title="Calories" detail={bucket === 'day' ? 'per day' : `average per day, by ${bucket}`} />
       <div className="mt-2 grid grid-cols-2 gap-3">
         <Stat label="Average a day" value={`${formatKcal(average('calories'))} kcal`} detail={goal ? `goal ${formatKcal(goal)}` : undefined} />
-        <Stat label="Protein a day" value={`${Math.round(average('protein'))} g`} detail={`${logged.length} days logged`} />
+        <Stat label="Protein a day" value={`${Math.round(average('protein'))} g`} detail={`${plural(logged.length, 'day')} logged`} />
         {hit && hit.logged > 0 && (
           <>
             <Stat label="On target" value={`${hit.onTarget} of ${plural(hit.logged, 'day')}`} detail={hit.streak > 1 ? `${hit.streak} in a row` : 'within 10% of your goal'} />
