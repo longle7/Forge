@@ -267,17 +267,15 @@ it('wins over a save still on its way when it starts', async () => {
 
 const NOTHING = Object.fromEntries(Object.keys(BACKUP).map((name) => [name, name === 'profile' ? null : []])) as unknown as Data
 
-it("never brings back what Erase All Data said it erased, however much of an unfinished restore's room is gone", async () => {
-  for (let at = 1; at <= 60; at++) {
-    for (const steps of [0, 1, 2]) {
-      const { forge } = await restoreWith('fails from then on', 5, 0)
-      operations = 0
-      fault = { at, steps, how: 'fails from then on' }
-      const erased = await forge.eraseAll().then(() => true, () => false)
-      expect(forge.all()).toEqual(erased ? NOTHING : BACKUP)
-      // Told it isn't finished, it may still be: when the last step worked and only said it hadn't.
-      await opensWith(erased ? [NOTHING] : [BACKUP, NOTHING])
-    }
+it.each(Array.from({ length: 60 }, (_, i) => i + 1))('never brings back what Erase All Data said it erased, over an unfinished restore with no room from file operation %i on', async (at) => {
+  for (const steps of [0, 1, 2]) {
+    const { forge } = await restoreWith('fails from then on', 5, 0)
+    operations = 0
+    fault = { at, steps, how: 'fails from then on' }
+    const erased = await forge.eraseAll().then(() => true, () => false)
+    expect(forge.all()).toEqual(erased ? NOTHING : BACKUP)
+    // Told it isn't finished, it may still be: when the last step worked and only said it hadn't.
+    await opensWith(erased ? [NOTHING] : [BACKUP, NOTHING])
   }
 })
 
