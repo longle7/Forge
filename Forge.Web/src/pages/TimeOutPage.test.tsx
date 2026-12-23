@@ -8,6 +8,7 @@ import { openApp } from '../testUi'
 // Time Out plans on the iPhone, with Screen Time (plugins/screen-time) standing in: what it's told to block is `blocked()`.
 vi.mock('@capacitor/core', async (real) => (await import('../testPhone')).phoneCore(await real()))
 vi.mock('@capacitor/filesystem', () => import('../testPhone'))
+vi.mock('../timeout', async (real) => ({ ...(await real<object>()), TIME_OUT: true }))
 vi.mock('@capacitor/local-notifications', () => import('../testPhone'))
 
 const TODAY = '2026-12-18'

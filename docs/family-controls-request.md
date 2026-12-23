@@ -2,15 +2,24 @@
 
 Time Out blocks apps with Apple's Screen Time APIs (Family Controls, Managed Settings, Device Activity). Those build and
 run in development, but a TestFlight or App Store build is signed with the Family Controls entitlement only after Apple
-approves it for each bundle ID. Until then the `timeout-blocking` pull request stays a draft: merged early, TestFlight
-signing fails.
+approves it for each bundle ID, and signing fails without it. So Time Out is off for now: its code and tests are all here,
+but the app hides it (`TIME_OUT` in `Forge.Web/src/timeout.ts`) and the iPhone build leaves Screen Time out.
+
+## Turning Time Out on
+
+1. Once Apple has approved both bundle IDs below, tick **Family Controls (Distribution)** for each one: developer.apple.com →
+   Certificates, Identifiers & Profiles → Identifiers → the ID → Additional Capabilities.
+2. Revert the commit "Leave Screen Time out of the iPhone build" (`git log --grep="Leave Screen Time out"`). It brings back
+   the plugin, the entitlement, and the TimeOutMonitor extension. Then run `npm install` in `Forge.Web`.
+3. Set `TIME_OUT` to `true`, and update `EFFECTIVE_DATE` in `Forge.Web/src/legal.ts`: the Privacy Policy covers Screen
+   Time again.
+4. Merge, and run TestFlight.
 
 ## How to send it
 
 1. Sign in as the Account Holder at https://developer.apple.com/contact/request/family-controls-distribution
 2. Send one request for each bundle ID below (the form asks for one at a time), pasting the text under it.
-3. Apple answers by email, usually in a few days to a few weeks. Once both are approved, mark the pull request ready,
-   merge it, and run TestFlight.
+3. Apple answers by email, usually in a few days to a few weeks. Once both are approved, turn Time Out on (above).
 
 | Bundle ID | What it is |
 |---|---|

@@ -5,15 +5,25 @@ import { localDate } from '../dates'
 import { HabitsCard } from '../HabitsCard'
 import { Icon } from '../icons'
 import { BLOCKING_LATER, blockingSupported } from '../screenTime'
-import { isUnlocked, planSummary, todaySoFar, unlockGoals, type TodaySoFar } from '../timeout'
+import { isUnlocked, planSummary, TIME_OUT, todaySoFar, unlockGoals, type TodaySoFar } from '../timeout'
 import { TimeOutPlanSheet } from '../TimeOutPlanSheet'
 import { failure, useNow, usePolling } from '../usePolling'
 
+/** The Time Out tab, or, while that's off, the Habits tab: today's habits only. */
+export default function TimeOutPage() {
+  if (TIME_OUT) return <TimeOut />
+  return (
+    <Page title="Habits">
+      <HabitsCard />
+    </Page>
+  )
+}
+
 /**
- * The Time Out tab: today's habits to check off, then your plans: each blocks the apps you chose until that day's
+ * Time Out: today's habits to check off, then your plans: each blocks the apps you chose until that day's
  * goals are done, or once its daily limit is used. Blocking itself is Apple's Screen Time, in the iPhone app.
  */
-export default function TimeOutPage() {
+function TimeOut() {
   const today = localDate(useNow(60_000))
   const plans = usePolling(getTimeOutPlans, '/timeout-plans')
   const workouts = usePolling(getWorkouts, '/workouts')

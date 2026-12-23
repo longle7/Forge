@@ -9,6 +9,7 @@ import HomePage from './pages/HomePage'
 import LoggerPage from './pages/LoggerPage'
 import WorkoutsPage from './pages/WorkoutsPage'
 import { watchLocks } from './screenTime'
+import { TIME_OUT } from './timeout'
 import Welcome from './Welcome'
 
 // Launch needs only Home, Workouts and the logger; every other page loads the first time it opens.
@@ -35,7 +36,7 @@ const TABS: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'Home', icon: 'home' },
   { to: '/workouts', label: 'Workouts', icon: 'dumbbell' },
   { to: '/calories', label: 'Calories', icon: 'food' },
-  { to: '/timeout', label: 'Time Out', icon: 'hourglass' },
+  { to: '/timeout', ...(TIME_OUT ? { label: 'Time Out', icon: 'hourglass' } : { label: 'Habits', icon: 'checkCircle' }) },
   { to: '/progress', label: 'Progress', icon: 'chart' },
 ]
 
@@ -144,7 +145,7 @@ function TabBar() {
             key={tab.to}
             to={tab.to}
             end={tab.to === '/'}
-            // Habits opens from Time Out (and links back to it), so it lights that tab.
+            // Editing habits opens from Time Out (and links back to it), so it lights that tab.
             className={({ isActive }) =>
               `flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${isActive || (tab.to === '/timeout' && pathname === '/habits') ? 'text-coral-ink' : 'text-muted'}`
             }

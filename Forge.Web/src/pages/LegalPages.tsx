@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { CONTACT_EMAIL, EFFECTIVE_DATE, GOVERNING_STATE, OPERATOR } from '../legal'
+import { TIME_OUT } from '../timeout'
 import { Page } from '../components'
 
 // The Privacy Policy, Terms of Use, and Support pages: their URLs go in App Store Connect. Keep them in step with what
@@ -68,7 +69,7 @@ export function PrivacyPage() {
         <ul className="list-disc space-y-2 pl-5">
           <li>
             <strong>What you log.</strong> Your workouts, maxes, routines, and weekly plan, the food you log and the meals
-            you save, your weigh-ins, your habits and check-offs, your Time Out plans, and your goals with what they're
+            you save, your weigh-ins, your habits and check-offs,{TIME_OUT && ' your Time Out plans,'} and your goals with what they're
             worked out from (sex, birth year, height, weight, activity level, and your goal and goal weight). Forge stores
             them only on your iPhone, which includes them in its iCloud backup if you have iCloud Backup turned on. We never
             receive them.
@@ -82,13 +83,15 @@ export function PrivacyPage() {
             from Health; it never writes to it. To stop it, use Settings → Apple Health → Stop Syncing on This iPhone in
             Forge, or the Health app (Sharing → Apps → Forge).
           </li>
-          <li>
-            <strong>Screen Time, if you use Time Out.</strong> In the iPhone app, Time Out blocks the apps you choose with
-            Apple's Screen Time. Apple's picker gives Forge only codes for them, which Forge can't read: it never learns which
-            apps you chose or how you use them. All it learns is whether a plan's daily limit was reached, and that's kept on
-            your phone. To stop it, delete your plans in
-            Forge, or turn off Forge's access in Settings → Screen Time.
-          </li>
+          {TIME_OUT && (
+            <li>
+              <strong>Screen Time, if you use Time Out.</strong> In the iPhone app, Time Out blocks the apps you choose with
+              Apple's Screen Time. Apple's picker gives Forge only codes for them, which Forge can't read: it never learns which
+              apps you chose or how you use them. All it learns is whether a plan's daily limit was reached, and that's kept on
+              your phone. To stop it, delete your plans in
+              Forge, or turn off Forge's access in Settings → Screen Time.
+            </li>
+          )}
           <li>
             <strong>Your Claude API key.</strong> The AI features use your own Anthropic API key, which you add in
             Settings. It's kept in the iPhone's Keychain and sent only to Anthropic, with each AI request you make.
@@ -334,7 +337,7 @@ export function SupportPage() {
       </Section>
       <Section title="Common questions">
         <dl className="space-y-3">
-          {QUESTIONS.map(([question, answer]) => (
+          {QUESTIONS.filter(([question]) => TIME_OUT || !question.includes('Time Out')).map(([question, answer]) => (
             <div key={question}>
               <dt className="font-semibold text-ink">{question}</dt>
               <dd>{answer}</dd>

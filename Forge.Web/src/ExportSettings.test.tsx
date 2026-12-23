@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { COLLECTIONS, get, openStore } from './store'
 import { newPhone, phone, putData, Share } from './testPhone'
 import { openApp } from './testUi'
+import { TIME_OUT } from './timeout'
 
 // The iPhone app: collections are files in its Data folder, and a backup goes to the share sheet as a file.
 vi.mock('@capacitor/core', async (real) => (await import('./testPhone')).phoneCore(await real()))
@@ -91,7 +92,7 @@ describe('Back Up and Restore', () => {
     expect(confirm).toHaveBeenCalledOnce()
     expect(confirm.mock.lastCall![0]).toMatch(/^Replace everything on this phone.*18.*2026.*can't be undone/)
     expect(screen.getByRole('link', { name: /Goals/ }).textContent).toContain('2,150 kcal')
-    fireEvent.click(screen.getByRole('link', { name: 'Time Out' }))
+    fireEvent.click(screen.getByRole('link', { name: TIME_OUT ? 'Time Out' : 'Habits' }))
     expect(await screen.findByRole('button', { name: /^Water: 3 of 8/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Read/ })).toBeNull()
   })
