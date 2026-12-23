@@ -5,6 +5,7 @@ import { localDate } from './dates'
 import { countOn, EVERY_DAY, habitStreak, SUGGESTIONS, today as todayOf, withCount } from './habits'
 import { Icon } from './icons'
 import { haptic, remindHabits } from './notify'
+import { TIME_OUT } from './timeout'
 import { useNow, usePolling } from './usePolling'
 
 // Taps are kept by day: with the app left open past midnight, yesterday's aren't today's.
@@ -53,7 +54,7 @@ export function HabitsCard() {
   if (!habits.data) return <Status loading={!habits.error} rows={1} />
   return (
     <>
-      <SectionTitle title="Habits" link={{ to: '/habits', label: habits.data.length ? 'Edit' : 'Add' }} />
+      <SectionTitle title={TIME_OUT ? 'Habits' : 'Today'} link={{ to: '/habits', label: habits.data.length ? 'Edit' : 'Add' }} />
       {habits.data.filter((h) => !h.archived).length === 0 ? (
         <Card>
           <p className="text-[15px] text-muted">Pick one to start:</p>

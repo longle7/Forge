@@ -9,7 +9,7 @@ import { ConnectHealthCard } from '../HealthSettings'
 import { Icon } from '../icons'
 import { dayBudget, exerciseCalories, formatKcal, remaining, totals, weekChange, weightOn } from '../nutrition'
 import { remindHabits } from '../notify'
-import { isUnlocked, todaySoFar, unlockGoals } from '../timeout'
+import { isUnlocked, TIME_OUT, todaySoFar, unlockGoals } from '../timeout'
 import { failure, useNow, usePolling } from '../usePolling'
 import { WeighInSheet } from '../WeighInSheet'
 import { toDisplay, unitLabel } from '../units'
@@ -63,7 +63,7 @@ export default function HomePage() {
   // The plan sets each week's goal, so the streak waits for it.
   const streakWeeks = workouts.data && plan.data ? weeklyStreak(workouts.data, plan.data, today) : 0
   // Every Time Out plan's goals together, each goal once (one not yet met wins): unlocked once they're all done.
-  const unlock = [...new Map((timeoutPlans.data ?? []).flatMap((p) => unlockGoals(p.goals, day)).sort((a, b) => Number(b.met) - Number(a.met)).map((g) => [g.id, g])).values()]
+  const unlock = [...new Map(((TIME_OUT && timeoutPlans.data) || []).flatMap((p) => unlockGoals(p.goals, day)).sort((a, b) => Number(b.met) - Number(a.met)).map((g) => [g.id, g])).values()]
   const met = unlock.filter((g) => g.met).length
   const rings = [
     { label: 'Move', value: done || restDay ? 1 : 0, color: RING.move, detail: moveDetail, to: '/workouts', streak: streakWeeks >= 2 ? `${streakWeeks}-week streak` : undefined },

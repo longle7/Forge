@@ -9,6 +9,7 @@ const PATHS = {
   chevronLeft: 'm15 5-7 7 7 7',
   chevronRight: 'm9 5 7 7-7 7',
   check: 'm5 12 5 5 9-10',
+  checkCircle: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l2.7 2.7 5.3-5.9',
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',
   play: 'M8 5v14l11-7z',

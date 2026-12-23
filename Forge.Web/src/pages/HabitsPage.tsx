@@ -5,6 +5,7 @@ import { addDays, DAY_NAMES, localDate } from '../dates'
 import { completion, daysLabel, EVERY_DAY, habitStreak, loadReminders, saveReminder, SUGGESTIONS } from '../habits'
 import { Icon } from '../icons'
 import { haptic, remindHabits } from '../notify'
+import { TIME_OUT } from '../timeout'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
 import { plural } from '../workouts'
 
@@ -46,7 +47,7 @@ export default function HabitsPage() {
   }
 
   return (
-    <Page title="Habits" back={{ to: '/timeout', label: 'Time Out' }}>
+    <Page title={TIME_OUT ? 'Habits' : 'Edit Habits'} back={{ to: '/timeout', label: TIME_OUT ? 'Time Out' : 'Habits' }}>
       <Status loading={habits.data === undefined && !habits.error} error={failure(habits)} rows={3} onRetry={habits.reload} />
       {habits.data?.length === 0 && <p className="text-muted">No habits yet</p>}
       {active.length > 0 && <Group>{active.map(row)}</Group>}

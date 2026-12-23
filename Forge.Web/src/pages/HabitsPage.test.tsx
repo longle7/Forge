@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Habit } from '../api'
 import { LocalNotifications, newPhone, phone, putData, saved } from '../testPhone'
+import { TIME_OUT } from '../timeout'
 import { openApp } from '../testUi'
 
 // Habits and their reminders on the iPhone: the Habits page, and today's habits on Time Out.
@@ -107,7 +108,7 @@ describe('the Habits page', () => {
     fireEvent.click(await button(/^Archive/))
     expect(await screen.findByRole('heading', { name: 'Archived' })).toBeTruthy()
     await savedHabits([{ ...READ, archived: true }, WATER])
-    fireEvent.click(screen.getByRole('button', { name: 'Time Out' }))
+    fireEvent.click(screen.getByRole('button', { name: TIME_OUT ? 'Time Out' : 'Habits' }))
     expect(await button(/^Water:/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Read:/ })).toBeNull()
 

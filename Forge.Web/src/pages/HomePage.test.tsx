@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { loadDraft } from '../draft'
 import { expectNoBadNumbers, food, planned, PROFILE, reopenApp, saved, settled, TODAY, workout, YESTERDAY } from '../seed.testutil'
 import { get } from '../store'
 import { openApp } from '../testUi'
+
+// Time Out as it ships, except in the test that turns it on.
+const timeOut = vi.hoisted(() => ({ on: false }))
+vi.mock('../timeout', async (real) => {
+  const timeout = await real<typeof import('../timeout')>()
+  return { ...timeout, get TIME_OUT() { return timeOut.on || timeout.TIME_OUT } }
+})
 
 /** The Weight tile's text: "Weight", the number, and the line under it. */
 const weightTile = () => within(screen.getByRole('button', { name: /^Weight/ })).getAllByText(/./).map((line) => line.textContent).slice(1)
@@ -91,7 +98,9 @@ describe('with nothing yet', () => {
 })
 
 describe('the rings and today', () => {
-  it('fill with your workout, your food and your Time Out goals', async () => {
+  it('fill with your workout, your food and, with Time Out on, its goals', async () => {
+    timeOut.on = true
+    onTestFinished(() => void (timeOut.on = false))
     const goals = { unlockAfterWorkout: true, unlockAfterMeals: 2, unlockAfterWeighIn: false }
     await openApp('/', {
       seed: saved({

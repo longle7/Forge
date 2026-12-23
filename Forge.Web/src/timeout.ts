@@ -3,6 +3,12 @@ import { today as habitsToday } from './habits'
 import { isRestDay, planFor, workedOut } from './plan'
 import { formatDuration, plural } from './workouts'
 
+/**
+ * Off until Apple approves Family Controls, which blocking apps needs (docs/family-controls-request.md says how to turn
+ * it on). While it's off its tab is Habits, and nothing mentions Time Out; plans already saved stay in your data.
+ */
+export const TIME_OUT: boolean = false
+
 /** What today looks like, as far as Time Out's goals go. */
 export interface TodaySoFar {
   planName: string | undefined // today's planned workout, if any

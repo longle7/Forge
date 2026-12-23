@@ -63,5 +63,3 @@ jobs:
           app="$RUNNER_TEMP/build/Build/Products/Release-iphoneos/App.app"
           plutil -p "$app/PlugIns/LiveActivity.appex/Info.plist" | grep -E 'NSExtensionPointIdentifier|CFBundleIdentifier'
           plutil -p "$app/Info.plist" | grep NSSupportsLiveActivities
-          # So must Time Out's Device Activity Monitor extension.
-          plutil -p "$app/PlugIns/TimeOutMonitor.appex/Info.plist" | grep -E 'NSExtensionPointIdentifier|CFBundleIdentifier'
