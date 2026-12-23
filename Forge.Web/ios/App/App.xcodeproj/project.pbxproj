@@ -54,7 +54,6 @@
 			dstSubfolderSpec = 13;
 			files = (
 				7A11CE00000000000000000C /* LiveActivity.appex in Embed Foundation Extensions */,
-				7B11CE000000000000000003 /* TimeOutMonitor.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -192,7 +191,6 @@
 			);
 			dependencies = (
 				7A11CE000000000000000014 /* PBXTargetDependency */,
-				7B11CE00000000000000000F /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (

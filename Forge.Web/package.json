@@ -20,7 +20,6 @@
     "@capacitor/share": "^8.0.3",
     "forge-barcode-scanner": "file:plugins/barcode-scanner",
     "forge-health": "file:plugins/health",
-    "forge-screen-time": "file:plugins/screen-time",
     "forge-secure-key": "file:plugins/secure-key",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
