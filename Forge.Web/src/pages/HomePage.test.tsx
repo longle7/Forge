@@ -6,8 +6,12 @@ import { expectNoBadNumbers, food, planned, PROFILE, reopenApp, saved, settled, 
 import { get } from '../store'
 import { openApp } from '../testUi'
 
+// Time Out as it ships, except in the test that turns it on.
 const timeOut = vi.hoisted(() => ({ on: false }))
-vi.mock('../timeout', async (real) => ({ ...(await real<object>()), get TIME_OUT() { return timeOut.on } }))
+vi.mock('../timeout', async (real) => {
+  const timeout = await real<typeof import('../timeout')>()
+  return { ...timeout, get TIME_OUT() { return timeOut.on || timeout.TIME_OUT } }
+})
 
 /** The Weight tile's text: "Weight", the number, and the line under it. */
 const weightTile = () => within(screen.getByRole('button', { name: /^Weight/ })).getAllByText(/./).map((line) => line.textContent).slice(1)
