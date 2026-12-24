@@ -281,8 +281,12 @@ describe('adaptiveCalories', () => {
 
   it('works out maintenance from what you ate and how your weight moved, then applies your goal', () => {
     // 2,400 a day while losing 0.5 lb a week: maintenance ≈ 2,400 + 0.5 / 7 × 3,500 = 2,650; losing a pound a week: 2,150.
-    expect(adaptiveCalories(eaten(21, 2400), weighIns, profile, today)).toEqual({ average: 2400, trend: expect.closeTo(-0.5), maintenance: 2650, suggested: 2150 })
-    expect(adaptiveCalories(eaten(21, 2400), weighIns, { ...profile, goal: 'maintain', pace: 0 }, today)?.suggested).toBe(2650)
+    expect(adaptiveCalories(eaten(21, 2400), weighIns, profile, today)).toEqual({ average: 2400, trend: expect.closeTo(-0.5), maintenance: 2650, target: 2150, suggested: 2150, leftOut: [] })
+  })
+
+  it('changes your goal by 200 kcal at most, and still says where your numbers point', () => {
+    expect(adaptiveCalories(eaten(21, 2400), weighIns, { ...profile, goal: 'maintain', pace: 0 }, today)).toMatchObject({ target: 2650, suggested: 2200 })
+    expect(adaptiveCalories(eaten(21, 2400), weighIns, { ...profile, calorieGoal: 2600 }, today)).toMatchObject({ target: 2150, suggested: 2400 })
   })
 
   it('waits for enough data, and stays quiet when your goal is already close', () => {
@@ -293,6 +297,39 @@ describe('adaptiveCalories', () => {
 
   it('never suggests less than the safe floor', () => {
     expect(adaptiveCalories(eaten(21, 1000), weighIns, { ...profile, calorieGoal: 1300 }, today)?.suggested).toBe(1500)
+    expect(adaptiveCalories(eaten(21, 1000), weighIns, { ...profile, calorieGoal: 1000 }, today)?.suggested).toBe(1500) // not even as a step up to it
+  })
+
+  describe('days that look half logged', () => {
+    // 21 days of breakfast and dinner, 2,400 kcal each, but for what's said of some of them (1 = yesterday).
+    const logged = (days: Record<number, Partial<DayTotals>>): DayTotals[] => eaten(21, 2400).map((d, i) => ({ ...d, meals: ['breakfast', 'dinner'], ...days[i + 1] }))
+    const breakfastOnly: Partial<DayTotals> = { calories: 500, meals: ['breakfast'] }
+    const me = { ...profile, calorieGoal: 1900 }
+
+    it('are left out of the average, until you say one counts', () => {
+      const days = logged({ 3: breakfastOnly, 8: breakfastOnly })
+      const advice = adaptiveCalories(days, weighIns, me, today)
+      expect(advice).toMatchObject({ average: 2400, target: 2150 })
+      expect(advice!.leftOut.map((d) => d.date)).toEqual([addDays(today, -3), addDays(today, -8)])
+      const counted = adaptiveCalories(days, weighIns, me, today, [addDays(today, -3)])
+      expect(counted!.average).toBe(2305) // 19 days of 2,400 and one of 500
+      expect(counted!.leftOut.map((d) => d.date)).toEqual([addDays(today, -8)])
+    })
+
+    it('are only the low ones without a meal you usually log', () => {
+      const days = logged({
+        2: { calories: 1200 }, // a light day, with both your meals
+        5: { calories: 2600, meals: ['dinner'] }, // no breakfast, but a big day
+        9: { calories: 1500, meals: ['breakfast', 'lunch', 'dinner'] }, // lunch isn't a meal you usually log
+      })
+      expect(adaptiveCalories(days, weighIns, me, today)!.leftOut).toEqual([])
+    })
+
+    it("don't count toward the 14 days it needs", () => {
+      const half = (count: number) => logged(Object.fromEntries(Array.from({ length: count }, (_, i) => [i + 1, breakfastOnly])))
+      expect(adaptiveCalories(half(7), weighIns, me, today)).toMatchObject({ average: 2400 }) // 14 left
+      expect(adaptiveCalories(half(8), weighIns, me, today)).toBeUndefined() // 13
+    })
   })
 })
 

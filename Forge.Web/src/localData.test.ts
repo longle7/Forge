@@ -36,8 +36,8 @@ describe('food log on the phone', () => {
     await api.saveFoodEntry('b', food({ date: '2026-12-12' }))
     await api.saveFoodEntry('c', food({ date: '2026-11-01' }))
     expect(await api.getFoodDays('2026-12-01', '2026-12-13')).toEqual([
-      { date: '2026-12-12', calories: 300, protein: 10 },
-      { date: '2026-12-13', calories: 600, protein: 20 },
+      { date: '2026-12-12', calories: 300, protein: 10, meals: ['breakfast'] },
+      { date: '2026-12-13', calories: 600, protein: 20, meals: ['breakfast'] },
     ])
   })
 

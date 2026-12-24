@@ -208,11 +208,12 @@ export interface FoodPortion {
   grams: number
 }
 
-/** A day's calories and protein (what Progress charts). */
+/** A day's calories and protein (what Progress charts), and the meals you logged something at. */
 export interface DayTotals {
   date: string
   calories: number
   protein: number
+  meals?: Meal[] // only from getFoodDays
 }
 
 /**
@@ -376,11 +377,11 @@ export const getFoodLog = async (date: string) => get('foodLog').filter((f) => f
 /** Each day's totals from `from` to `to`, oldest first (days with nothing logged are left out). */
 export const foodDaysPath = (from: string, to: string) => `/food-log/days?from=${from}&to=${to}`
 export async function getFoodDays(from: string, to: string): Promise<DayTotals[]> {
-  const days = new Map<string, DayTotals>()
+  const days = new Map<string, Required<DayTotals>>()
   for (const f of get('foodLog')) {
     if (f.date < from || f.date > to) continue
-    const day = days.get(f.date) ?? { date: f.date, calories: 0, protein: 0 }
-    days.set(f.date, { date: f.date, calories: day.calories + f.calories * f.servings, protein: day.protein + f.protein * f.servings })
+    const day = days.get(f.date) ?? { date: f.date, calories: 0, protein: 0, meals: [] }
+    days.set(f.date, { date: f.date, calories: day.calories + f.calories * f.servings, protein: day.protein + f.protein * f.servings, meals: [...new Set([...day.meals, f.meal])] })
   }
   return [...days.values()].sort((a, b) => a.date.localeCompare(b.date))
 }

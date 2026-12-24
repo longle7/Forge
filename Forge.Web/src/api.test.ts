@@ -243,14 +243,16 @@ describe('food log', () => {
     expect(await api.getFoodLog('2026-12-14')).toEqual([])
   })
 
-  it('totals calories and protein by servings, the first and last days included', async () => {
+  it('totals calories and protein by servings, the first and last days included, and says which meals each day has', async () => {
     await api.saveFoodEntry('a', food({ date: '2026-12-01', servings: 1.5 }))
+    await api.saveFoodEntry('e', food({ date: '2026-12-01', meal: 'dinner' }))
+    await api.saveFoodEntry('f', food({ date: '2026-12-01', calories: 0, protein: 0 })) // breakfast again
     await api.saveFoodEntry('b', food({ date: '2026-12-07', calories: 0, protein: 0 }))
     await api.saveFoodEntry('c', food({ date: '2026-12-08' }))
     await api.saveFoodEntry('d', food({ date: '2026-11-30' }))
     expect(await api.getFoodDays('2026-12-01', '2026-12-07')).toEqual([
-      { date: '2026-12-01', calories: 450, protein: 15 },
-      { date: '2026-12-07', calories: 0, protein: 0 },
+      { date: '2026-12-01', calories: 750, protein: 25, meals: ['breakfast', 'dinner'] },
+      { date: '2026-12-07', calories: 0, protein: 0, meals: ['breakfast'] },
     ])
   })
 
