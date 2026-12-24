@@ -17,6 +17,8 @@ function seed() {
     'forge.activeWorkout': JSON.stringify({ id: 'd1', name: 'Legs', startedAt: workout.startedAt, exercises: [] }),
     'forge.rest': '{"1":120}',
     'forge.scanConsent': '1',
+    'forge.foodTab': 'recent',
+    'forge.foodVerifiedOnly': 'true',
     'forge.adaptiveDismissed': '2026-12-01',
     'forge.equipment': '["dumbbell"]',
     'forge.units': 'kg',

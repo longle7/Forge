@@ -40,7 +40,7 @@ export default function SettingsPage() {
     saveDraft(undefined)
     void notifyRestEnd(undefined)
     void endWorkout()
-    for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY, REMINDERS_KEY]) write(key, null)
+    for (const key of ['forge.rest', 'forge.scanConsent', 'forge.foodTab', 'forge.foodVerifiedOnly', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY, REMINDERS_KEY]) write(key, null)
     remindHabits([]) // takes back the ones already scheduled
     // What the old server version left behind (its sign-in, unsent saves, ID, and cached copies of your data).
     for (const key of ['forge.token', 'forge.outbox', 'forge.userId', ...Object.keys(localStorage).filter((k) => k.startsWith('forge.cache.'))]) write(key, null)

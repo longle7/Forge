@@ -15,6 +15,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+# All these jobs need from GitHub is the code.
+permissions:
+  contents: read
+
 jobs:
   # The web app: lint, unit tests, and the production build (which type-checks first).
   web:
