@@ -142,15 +142,30 @@ describe('profile and weekly plan', () => {
     expect(await api.getProfile()).toEqual(profile)
   })
 
-  it('lists planned days Sunday first, keeps when a day was first planned, and makes rest days', async () => {
+  it('lists planned days Sunday first, and keeps when a day was first planned', async () => {
     await api.savePlanDay(3, { name: ' Legs ', exercises: [] })
     await api.savePlanDay(1, { name: 'Push', exercises: [{ exerciseId: 1, sets: 3, reps: 8 }] })
     vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
     const renamed = await api.savePlanDay(3, { name: 'Leg Day', exercises: [] })
     expect(renamed).toEqual({ dayOfWeek: 3, name: 'Leg Day', exercises: [], createdAt: NOW.toISOString() })
     expect((await api.getPlan()).map((d) => [d.dayOfWeek, d.name])).toEqual([[1, 'Push'], [3, 'Leg Day']])
+  })
+
+  it('keeps a day made a rest day with the day it ended, but not one planned only that day', async () => {
+    const push = { name: 'Push', exercises: [{ exerciseId: 1, sets: 3, reps: 8 }] }
+    await api.savePlanDay(1, push)
+    vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
     await api.makeRestDay(1)
-    expect((await api.getPlan()).map((d) => d.dayOfWeek)).toEqual([3])
+    const ended = { dayOfWeek: 1, name: 'Push', createdAt: NOW.toISOString(), exercises: [], until: '2026-12-20' }
+    expect(await api.getPlan()).toEqual([ended])
+
+    // Planned again, it starts over; the weeks before keep the plan they had.
+    const again = await api.savePlanDay(1, push)
+    expect(await api.getPlan()).toEqual([ended, { dayOfWeek: 1, ...push, createdAt: '2026-12-20T09:00:00.000Z' }])
+    expect(await api.savePlanDay(1, { ...push, name: 'Pull' })).toEqual({ ...again, name: 'Pull' })
+    await api.makeRestDay(1)
+    await reopen()
+    expect(await api.getPlan()).toEqual([ended])
   })
 })
 

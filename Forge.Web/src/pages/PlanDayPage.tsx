@@ -25,7 +25,7 @@ export default function PlanDayPage() {
       </Page>
     )
   }
-  return <PlanEditor day={day} existing={plan.data?.find((p) => p.dayOfWeek === day)} exercises={exercises.data ?? []} />
+  return <PlanEditor day={day} existing={plan.data?.find((p) => p.dayOfWeek === day && !p.until)} exercises={exercises.data ?? []} />
 }
 
 function PlanEditor({ day, existing, exercises }: { day: number; existing: PlanDay | undefined; exercises: Exercise[] }) {

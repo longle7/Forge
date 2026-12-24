@@ -68,5 +68,19 @@ it('makes a planned day a rest day only once you confirm', async () => {
   vi.stubGlobal('confirm', () => true)
   tap('button', 'Make It a Rest Day')
   expect(await screen.findByText('Rest day')).toBeTruthy()
-  expect(onPhone('plan')).toEqual([MONDAY])
+  expect(onPhone('plan')).toEqual([MONDAY, { ...THURSDAY, exercises: [], until: '2026-12-17' }]) // kept for the weeks before
+})
+
+it('looks as it did before the first plan once every weekday is a rest day again', async () => {
+  vi.stubGlobal('confirm', () => true)
+  await openApp('/workouts/plan/4', { seed: () => saved('plan', [{ ...MONDAY, exercises: [], until: '2026-12-16' }, THURSDAY]) })
+  await screen.findByRole('button', { name: 'Start Push Day' })
+  tap('button', 'Make It a Rest Day')
+  expect(await screen.findByRole('button', { name: 'Start Workout' })).toBeTruthy()
+  expect(screen.queryByText('Rest day')).toBeNull()
+  expect(screen.getByRole('link', { name: 'Monday' })).toBeTruthy() // it was planned, and missed
+
+  fireEvent.click(screen.getByRole('link', { name: 'Thursday (today)' }))
+  expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Workout name' })).value).toBe('')
+  expect(screen.getByRole('button', { name: 'Keep It a Rest Day' })).toBeTruthy()
 })

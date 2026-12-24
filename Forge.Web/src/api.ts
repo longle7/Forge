@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { builtInExercises } from './builtInExercises'
+import { localDate } from './dates'
 import { get, set, update } from './store'
 
 // What Forge keeps: the shapes saved on the phone (store.ts), the same as the old server's JSON.
@@ -119,6 +120,7 @@ export interface PlanDay {
   name: string // "Push Day"
   createdAt: string // when it was first planned
   exercises: PlanExercise[]
+  until?: string // "YYYY-MM-DD", the day it became a rest day again: it's kept, so the weeks before keep the plan they had
 }
 
 export interface PlanExercise {
@@ -298,15 +300,24 @@ export async function saveProfile(profile: Profile): Promise<Profile> {
   return profile
 }
 
-/** The planned weekdays, Sunday first; one that isn't listed is a rest day. */
+/** The planned weekdays, Sunday first, with those made rest days since. plan.ts says which count on a day. */
 export const getPlan = async () => [...get('plan')].sort((a, b) => a.dayOfWeek - b.dayOfWeek)
 export async function savePlanDay(day: number, plan: { name: string; exercises: PlanExercise[] }): Promise<PlanDay> {
-  const existing = get('plan').find((d) => d.dayOfWeek === day)
+  const planned = (d: PlanDay) => d.dayOfWeek === day && !d.until
+  const existing = get('plan').find(planned)
   const planDay = { dayOfWeek: day, name: plan.name.trim(), exercises: plan.exercises, createdAt: existing?.createdAt ?? new Date().toISOString() }
-  await update('plan', (list) => upsert(list, (d) => d.dayOfWeek === day, planDay))
+  await update('plan', (list) => upsert(list, planned, planDay))
   return planDay
 }
-export const makeRestDay = (day: number) => update('plan', (list) => list.filter((d) => d.dayOfWeek !== day))
+/** Ends a weekday's plan today, leaving the weeks before as they were. One planned only today just goes. */
+export const makeRestDay = (day: number) => {
+  const today = localDate(new Date())
+  return update('plan', (list) =>
+    list
+      .map((d) => (d.dayOfWeek === day && !d.until ? { ...d, exercises: [], until: today } : d))
+      .filter((d) => d.until !== localDate(new Date(d.createdAt))),
+  )
+}
 
 /** Every habit, archived ones too, in the order they were added. */
 export const getHabits = async () => [...get('habits')].sort((a, b) => a.createdAt.localeCompare(b.createdAt))

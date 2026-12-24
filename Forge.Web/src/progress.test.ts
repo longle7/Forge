@@ -54,6 +54,33 @@ describe('sticking to the plan', () => {
     expect(statuses.map((week) => week.map((d) => d.status).join(' '))).toEqual(weeks)
   })
 
+  // Regression: past days went by today's plan, so a weekday planned now was missed all along, and one made a rest day
+  // took the workouts done on it out of the streak.
+  describe('when the plan changed', () => {
+    const [monday, thursday] = plan
+    const at = (month: number, day: number) => new Date(2026, month - 1, day, 9).toISOString()
+
+    it('judges each day by the plan it had', () => {
+      // Monday ended on 10/7, and Tuesday was planned on 10/8.
+      const changed: PlanDay[] = [{ ...monday, exercises: [], until: '2026-10-07' }, { ...thursday, dayOfWeek: 2, createdAt: at(10, 8) }, thursday]
+      expect(weekStatuses(changed, workouts, today, 3).map((week) => week.map((d) => d.status).join(' '))).toEqual([
+        'done rest rest done rest rest rest',
+        'missed rest rest done rest extra rest',
+        'rest planned rest planned rest rest rest',
+      ])
+      expect(plannedDays(changed, workouts, '2026-09-01', today).map((d) => `${d.day}${d.done ? '✓' : '✗'}`)).toEqual(['2026-09-28✓', '2026-10-01✓', '2026-10-05✗', '2026-10-08✓'])
+    })
+
+    it('has no rest days, and none missed, while no weekday was planned', () => {
+      const ended = plan.map((day) => ({ ...day, exercises: [], until: '2026-10-02' }))
+      expect(weekStatuses([...ended, { ...monday, createdAt: at(10, 12) }], workouts, today, 3).map((week) => week.map((d) => d.status).join(' '))).toEqual([
+        'done rest rest done none none none',
+        'none none none done none done none',
+        'planned rest rest rest rest rest rest',
+      ])
+    })
+  })
+
   it('weekStatuses gives each training day all its workouts, earliest first', () => {
     const morning = { ...trainedOn('2026-10-08'), id: 'morning', startedAt: new Date(2026, 9, 8, 7).toISOString() }
     const week = weekStatuses(plan, [...workouts, morning], today, 1, '2026-10-08')[0]

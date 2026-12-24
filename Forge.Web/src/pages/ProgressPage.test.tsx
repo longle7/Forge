@@ -235,6 +235,25 @@ describe('the training calendar', () => {
   })
 })
 
+it('shows no plan once every weekday is a rest day again, though its past is kept for streaks', async () => {
+  const push = planned(1, 'Push Day', '2026-11-16')
+  const workouts = [workout('w', '2026-12-08')]
+  await open({ plan: [push], workouts })
+  expect(cards()).toContain('Sticking to the plan')
+  expect(card('Training calendar').textContent).toMatch(/missed/i) // what the dots mean
+
+  cleanup()
+  await open({ plan: [{ ...push, exercises: [], until: TODAY }], workouts })
+  expect(cards()).not.toContain('Sticking to the plan')
+  expect(card('Training calendar').textContent).not.toMatch(/missed/i)
+  expect(within(card('Training calendar')).getByLabelText('Mon, Dec 7: no workout')).toBeTruthy()
+  expect(within(card('Training calendar')).getByLabelText('Tue, Dec 8: trained')).toBeTruthy()
+
+  cleanup()
+  await open({ plan: [{ ...push, exercises: [], until: TODAY }] })
+  expect(cards()).toEqual(['Weight'])
+})
+
 it('a weigh-in on Progress updates the chart at once', async () => {
   await open({ weighIns: [{ date: '2026-12-10', weight: 182 }, { date: YESTERDAY, weight: 181 }] })
   expect(stat('Weight', 'Change, 4 weeks')).toEqual(['−1 lb', 'since Dec 10'])
