@@ -501,10 +501,11 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { crashed:
     return { crashed: true }
   }
 
-  // Going to another page clears it: App keys this boundary by page.
+  // Going to another page clears it: App keys this boundary by page. Home may be what crashed, though, and going from
+  // Home to Home changes nothing, so Go Home loads the app again.
   render() {
     return this.state.crashed ? (
-      <NotFound title="Something went wrong" message="Forge hit an unexpected problem. Your workout in progress is still saved on this phone." />
+      <NotFound title="Something went wrong" message="Forge hit an unexpected problem. Your workout in progress is still saved on this phone." reload />
     ) : (
       this.props.children
     )
@@ -516,17 +517,19 @@ export function NotFound({
   title = 'Page not found',
   message = "This page doesn't exist. It may have moved.",
   back,
+  reload,
 }: {
   title?: string
   message?: string
   back?: { to: string; label: string }
+  reload?: boolean // the way on loads the app again
 }) {
   useTitle(title)
   return (
     <div className="space-y-4 pt-12 text-center">
       <h1 className="text-[28px] font-bold">{title}</h1>
       <p className="text-muted">{message}</p>
-      <Link to={back?.to ?? '/'} className={primaryButton}>
+      <Link to={back?.to ?? '/'} reloadDocument={reload} className={primaryButton}>
         {back?.label ?? 'Go Home'}
       </Link>
     </div>
