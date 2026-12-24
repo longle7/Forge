@@ -487,7 +487,7 @@ export function SearchInput({ value, onChange, placeholder, onSubmit }: {
         placeholder={placeholder}
         aria-label={placeholder}
         enterKeyHint="search"
-        className="min-h-11 w-full bg-transparent text-[17px] outline-none placeholder:text-muted/70"
+        className="min-h-11 w-full bg-transparent text-[17px] outline-none placeholder:text-muted"
       />
     </form>
   )
@@ -594,8 +594,9 @@ export function DayDot({ status }: { status: DayStatus }) {
         <Icon name="check" className="size-4 stroke-[3]" />
       </span>
     )
-  if (status === 'missed') return <span className={`${base} border-2 border-muted/40`} />
-  if (status === 'planned') return <span className={`${base} border-2 border-coral/50`} />
-  // Rest days get a dash; days with no workout and nothing planned (before the plan, or without one), a faint dot.
-  return <span className={`${base} text-muted/50`}>{status === 'rest' ? '–' : '·'}</span>
+  if (status === 'missed') return <span className={`${base} border-2 border-muted`} />
+  if (status === 'planned') return <span className={`${base} border-2 border-coral-ink`} />
+  if (status === 'rest') return <span className={`${base} text-muted`}>–</span>
+  // Days with no workout and nothing planned (before the plan, or without one) get a faint dot.
+  return <span className={`${base} text-muted/50`}>·</span>
 }
