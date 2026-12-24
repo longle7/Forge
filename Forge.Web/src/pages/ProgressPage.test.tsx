@@ -177,6 +177,25 @@ describe('with months of data', () => {
     expect(press('Escape')).toBeUndefined()
   })
 
+  // Regression: a bar chart stayed on the bar you touched first. A finger's moves all go to the element it came down on.
+  it.each(['Weight', 'Calories'])("%s's chart follows a finger along it", async (title) => {
+    await open(months)
+    const chart = card(title).querySelector('svg[viewBox="0 0 320 170"]')!
+    chart.getBoundingClientRect = () => ({ left: 0, width: 320 }) as DOMRect // jsdom has no layout
+    const touched = chart.querySelector('rect')!
+    const at = (clientX: number) => ({ clientX, pointerType: 'touch' })
+    const readout = () => within(chart.parentElement!).getByRole('status').textContent
+    fireEvent.pointerEnter(touched, at(40))
+    fireEvent.pointerDown(touched, at(40))
+    expect(readout()).toContain('Nov 21')
+    fireEvent.pointerMove(touched, at(308))
+    expect(readout()).toContain('Dec 18')
+    fireEvent.pointerMove(touched, at(400)) // past the end
+    expect(readout()).toContain('Dec 18')
+    fireEvent.pointerLeave(touched, at(400))
+    expect(readout()).toContain('Dec 18') // stays after the finger lifts
+  })
+
   it('shows months in kilograms too', async () => {
     localStorage.clear()
     await openApp('/progress', {

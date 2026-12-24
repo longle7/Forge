@@ -244,6 +244,8 @@ export function BarChart({ bars, bucket, goal, label, color, format }: {
   const slot = PLOT_W / bars.length
   const width = Math.max(2, Math.min(24, slot - 2)) // never wider than 24 px, and a 2 px surface gap between neighbors
   const center = (i: number) => PAD.left + slot * i + slot / 2
+  // The bar under the pointer, or the nearest when it's past either end.
+  const showUnder = (e: PointerEvent<SVGElement>) => setActive(Math.max(0, Math.min(bars.length - 1, Math.floor((pointerX(e) - PAD.left) / slot))))
   const period = (start: string) => (bucket === 'day' ? shortDate(start) : bucket === 'week' ? `Week of ${shortDate(start)}` : shortDate(start, 'month'))
 
   return (
@@ -285,10 +287,18 @@ export function BarChart({ bars, bucket, goal, label, color, format }: {
           </text>
         </g>
       )}
-      {/* Each slot is its bar's hit area: taller and wider than the bar itself. */}
-      {bars.map((bar, i) => (
-        <rect key={bar.start} x={PAD.left + slot * i} y={0} width={slot} height={BASE} fill="transparent" onPointerEnter={() => setActive(i)} onPointerMove={() => setActive(i)} onPointerLeave={onPointerLeave} onPointerCancel={clear} />
-      ))}
+      {/* One hit area for all the bars, not one each: a finger's moves all go to the element it came down on. */}
+      <rect
+        x={PAD.left}
+        y={0}
+        width={PLOT_W}
+        height={BASE}
+        fill="transparent"
+        onPointerDown={showUnder}
+        onPointerMove={showUnder}
+        onPointerLeave={onPointerLeave}
+        onPointerCancel={clear}
+      />
     </Frame>
   )
 }
