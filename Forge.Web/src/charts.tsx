@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import type { HeartRatePoint } from './api'
+import { isNative, type HeartRatePoint } from './api'
 import { RING } from './colors'
 import { parseDate } from './dates'
 import { ZONES, zoneFloors } from './heartRate'
@@ -46,7 +46,7 @@ const pointerX = (e: PointerEvent<SVGElement>) => {
 function Frame({ label, readout, children, onKeyDown, onBlur }: { label: string; readout?: { x: number; value: string; detail: string }; children: ReactNode; onKeyDown: (e: KeyboardEvent) => void; onBlur: () => void }) {
   return (
     // touch-pan-y: a sideways drag reads along the chart, and an up-and-down one still scrolls the page.
-    <div className="relative mt-3 touch-pan-y rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-coral" tabIndex={0} role="group" aria-label={`${label}. Use the arrow keys to read each value.`} onKeyDown={onKeyDown} onBlur={onBlur}>
+    <div className="relative mt-3 touch-pan-y rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-coral" tabIndex={0} role="group" aria-label={isNative ? label : `${label}. Use the arrow keys to read each value.`} onKeyDown={onKeyDown} onBlur={onBlur}>
       <svg viewBox={`0 0 ${W} ${H}`} className="block w-full overflow-visible select-none" aria-hidden>
         {children}
       </svg>

@@ -50,7 +50,7 @@ describe('Settings → Apple Health', () => {
     healthHas()
     await open('/settings')
     await tap('Connect Apple Health')
-    expect(await screen.findByText('Brought in 1 workout.')).toBeTruthy()
+    expect((await screen.findByText('Brought in 1 workout.')).getAttribute('role')).toBe('status') // VoiceOver reads it out
     expect(Health.requestAccess).toHaveBeenCalledOnce()
     expect(saved('workouts')).toEqual([expect.objectContaining({ id: 'aaaa', name: 'Run', source: 'health', activeCalories: 310, maxHeartRate: 171, sets: [expect.objectContaining({ distance: 3.1, durationSeconds: 1800 })] })])
     expect(saved('activity')).toEqual([{ date: '2026-12-18', kcal: 512 }])

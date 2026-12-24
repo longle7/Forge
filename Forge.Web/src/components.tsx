@@ -266,7 +266,7 @@ export function Stepper({ value, text, onChange, min, max, label }: {
   )
 }
 
-/** iOS's on/off switch. */
+/** iOS's on/off switch. It's 32 px tall, so its tap area reaches 6 px past each edge, to 44 px (tapArea is for 36 px). */
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean }) {
   const toggle = () => {
     void haptic('tap')
@@ -280,7 +280,7 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
       aria-label={label}
       disabled={disabled}
       onClick={toggle}
-      className={`relative h-8 w-13 shrink-0 rounded-full transition disabled:opacity-50 ${checked ? 'bg-green-strong' : 'bg-muted/30'}`}
+      className={`relative h-8 w-13 shrink-0 rounded-full transition before:absolute before:-inset-1.5 disabled:opacity-50 ${checked ? 'bg-green-strong' : 'bg-muted/30'}`}
     >
       <span className={`absolute top-1 left-1 size-6 rounded-full bg-white shadow transition ${checked ? 'translate-x-5' : ''}`} />
     </button>
@@ -319,11 +319,15 @@ export function Segmented<T extends string | number>({ options, value, onChange,
   )
 }
 
+// The button or link tapped last, for Sheet to give focus back to: Safari doesn't focus one that's tapped.
+let tapped: HTMLElement | null = null
+document.addEventListener('click', (event) => (tapped = (event.target as Element).closest<HTMLElement>('button, a')), true)
+
 /**
  * A bottom sheet: a native modal <dialog> that slides up from the bottom, with Cancel at its top left and `action`
  * (Save, Add) at its top right, in bold like iOS's Done and above the keyboard. It traps focus; Escape, Cancel, or a
- * tap on the dimmed backdrop calls `onClose`, and the owner removes it from the page when it's done. `full` fills the
- * screen.
+ * tap on the dimmed backdrop calls `onClose`, and the owner removes it from the page when it's done. Focus then goes
+ * back to the button that opened it, so VoiceOver goes on from there. `full` fills the screen.
  */
 export function Sheet({ title, full, action, onClose, children }: {
   title: string
@@ -334,7 +338,12 @@ export function Sheet({ title, full, action, onClose, children }: {
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
+    // The button just tapped, as a rule. When one sheet follows another (a scan's steps), that button went with the sheet
+    // before, which has just given focus back to its own opener, so this one will too. Never a field: focus there would
+    // bring up the keyboard.
+    const opener = tapped?.isConnected ? tapped : document.activeElement?.closest<HTMLElement>('button, a')
     if (!dialog.current?.open) dialog.current?.showModal() // StrictMode runs this twice in development
+    return () => opener?.focus({ preventScroll: true, focusVisible: false }) // does nothing if it's off the page by now
   }, [])
   // A tap on the backdrop lands on the <dialog> itself, outside the panel. A full sheet has no backdrop, and a tap on
   // the <dialog> there is on its empty space, which mustn't close it.
@@ -436,7 +445,7 @@ export function Status({ error, loading, rows = 3, onRetry = () => location.relo
   if (error) {
     return (
       <div className={`flex items-center justify-between gap-3 rounded-2xl p-4 text-[15px] ${errorColors}`}>
-        <p>{friendlyError(error)}</p>
+        <p role="alert">{friendlyError(error)}</p>
         <button onClick={onRetry} className="min-h-11 shrink-0 rounded-lg bg-red-900/10 px-3 font-semibold dark:bg-white/10">
           Try again
         </button>
