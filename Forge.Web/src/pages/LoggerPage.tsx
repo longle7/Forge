@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router'
 import { getExercises, getMaxes, getWorkouts, isCardio, saveWorkout, type Exercise, type TestedMax, type Workout, type WorkoutSet } from '../api'
 import { readJson, write } from '../cache'
 import { Card, dangerButton, field, Notice, plainButton, primaryButton, Sheet, SupersetGroup, tintedButton } from '../components'
-import { leaveSuperset, loadDraft, replaceExercise, restsAfter, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
+import { blockOf, leaveSuperset, loadDraft, replaceExercise, restsAfter, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
 import { FULL_GYM, swapsFor } from '../equipment'
 import { ExercisePicker } from '../ExercisePicker'
 import { LiftIcon } from '../LiftFigure'
@@ -43,12 +43,13 @@ import {
 } from '../workouts'
 import { estimatedMax } from '../maxes'
 
-/** `fn`, keeping each answer: for an exercise's history, which stays the same while you log. */
-function remember<T>(fn: (exerciseId: number) => T): (exerciseId: number) => T {
-  const answers = new Map<number, T>()
-  return (exerciseId) => {
-    if (!answers.has(exerciseId)) answers.set(exerciseId, fn(exerciseId))
-    return answers.get(exerciseId)!
+/** `fn`, keeping each answer: for an exercise's history (and `block`, see blockOf), which stays the same while you log. */
+function remember<T>(fn: (exerciseId: number, block: number) => T): (exerciseId: number, block?: number) => T {
+  const answers = new Map<string, T>()
+  return (exerciseId, block = 0) => {
+    const key = `${exerciseId}-${block}`
+    if (!answers.has(key)) answers.set(key, fn(exerciseId, block))
+    return answers.get(key)!
   }
 }
 
@@ -154,22 +155,32 @@ function Logger({ draft, update, workouts, exercises, tested }: {
 
   const excludeId = draft.editing ? draft.id : undefined
   // Your history doesn't change while you log, but the page renders on every keystroke and every second (the clock),
-  // so each exercise's last 3 workouts and best before today are worked out once.
-  const sessions = useMemo(() => remember((exerciseId: number) => recentSessions(workouts, exerciseId, excludeId, 3)), [workouts, excludeId])
+  // so each exercise's last 3 workouts and best before today are worked out once. The second of an exercise that's in
+  // this workout twice goes by the first one's when no workout has had two.
+  const sessions = useMemo(
+    () =>
+      remember((exerciseId, block) => {
+        const own = recentSessions(workouts, exerciseId, excludeId, 3, block)
+        return own.length ? own : recentSessions(workouts, exerciseId, excludeId, 3)
+      }),
+    [workouts, excludeId],
+  )
   const bestBefore = useMemo(() => remember((exerciseId: number) => estimatedMax(workouts.filter((w) => w.id !== draft.id), tested, exerciseId)?.value), [workouts, tested, draft.id])
-  const previous = (exerciseId: number) => sessions(exerciseId)[0] ?? []
-  // The weight to try for set `s`, from the last 3 workouts with this exercise and the sets checked off so far.
-  const suggestionFor = (ex: DraftExercise, s: number) =>
-    suggestWeight({
-      history: sessions(ex.exerciseId),
-      today: ex.sets.map((set) => toSet(ex.exerciseId, set)),
-      index: s,
-      sets: ex.sets,
-      legs: legs.has(ex.exerciseId),
-    })
+  // Set `s` of an exercise among all the sets last time's are matched with (see blockOf).
+  const lookUp = (ex: DraftExercise, s: number) => {
+    const { block, before } = blockOf(draft.exercises, draft.exercises.indexOf(ex))
+    return { history: sessions(ex.exerciseId, block), sets: [...before, ...ex.sets], index: before.length + s }
+  }
+  // The weight to try for set `s`, from the last 3 workouts with this exercise and its own sets checked off so far.
+  const suggestionFor = (ex: DraftExercise, s: number) => {
+    const { history, sets, index } = lookUp(ex, s)
+    const today = sets.map((set, i) => (i < index - s ? undefined : toSet(ex.exerciseId, set)))
+    return suggestWeight({ history, today, index, sets, legs: legs.has(ex.exerciseId) })
+  }
   // What last time says for set `s`: its set then, and the weight to try now.
   const hintFor = (ex: DraftExercise, s: number) => {
-    const last = previousFor(previous(ex.exerciseId), ex.sets, s)
+    const { history, sets, index } = lookUp(ex, s)
+    const last = previousFor(history[0] ?? [], sets, index)
     return last && { last, weight: suggestionFor(ex, s)?.weight ?? last.weight }
   }
   const restFor = (exerciseId: number) => rests[exerciseId] ?? REST_SECONDS

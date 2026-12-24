@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { loadDraft } from '../draft'
 import { get } from '../store'
 import { openApp } from '../testUi'
+import { at, saved, set, workout } from './workouts.testutil'
+
+const BENCH = 1
+const ROW = 13
 
 const input = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement
 const type = (name: string, value: string) => fireEvent.change(input(name), { target: { value } })
@@ -107,6 +111,29 @@ it('Discard asks first, then drops the workout', async () => {
   expect(await screen.findByRole('button', { name: 'Start Workout' })).toBeTruthy()
   expect(loadDraft()).toBeUndefined()
   expect(get('workouts')).toEqual([])
+})
+
+/** What each exercise's "Next: …" line says. */
+const nextLines = () => screen.queryAllByText(/^Next: /).map((line) => line.textContent)
+
+// Regression: the lighter one got the heavy one's weight, and checking it off logged that as a PR.
+it.each([
+  { name: 'back to back', heavySets: 3, between: [] as number[] },
+  { name: 'with another lift in between, and one heavy set more last time', heavySets: 4, between: [ROW] },
+])('gives a lift planned twice, heavy then lighter, each one’s own weight: $name', async ({ heavySets, between }) => {
+  await openApp('/workouts/plan/4', {
+    seed: () => {
+      const planned = (exerciseId: number, reps: number) => ({ exerciseId, sets: 3, reps })
+      const done = (sets: number, exerciseId: number, weight: number, reps: number) => Array.from({ length: sets }, () => set(exerciseId, weight, reps))
+      saved('plan', [{ dayOfWeek: 4, name: 'Push Day', createdAt: at('2026-12-01'), exercises: [planned(BENCH, 5), ...between.map((id) => planned(id, 8)), planned(BENCH, 10)] }])
+      saved('workouts', [workout('last', '2026-12-10', 'Push Day', [...done(heavySets, BENCH, 225, 5), ...between.flatMap((id) => done(3, id, 135, 8)), ...done(3, BENCH, 185, 10)])])
+    },
+  })
+  fireEvent.click(await screen.findByRole('button', { name: 'Start Push Day' }))
+
+  await waitFor(() => expect([nextLines()[0], nextLines().at(-1)]).toEqual(['Next: 230 lb × 5 · every rep last time', 'Next: 190 lb × 10 · every rep last time']))
+  fireEvent.click(screen.getAllByRole('checkbox', { name: 'Set 1 done' }).at(-1)!)
+  expect(loadDraft()!.exercises.at(-1)!.sets[0]).toMatchObject({ weight: '190', reps: '10', done: true })
 })
 
 it('saves a run of 1.5 miles typed with a decimal comma, as the keypad does in comma regions', async () => {

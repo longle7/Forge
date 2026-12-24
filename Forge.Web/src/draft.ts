@@ -137,6 +137,24 @@ export function toSet(exerciseId: number, s: DraftSet): WorkoutSet | undefined {
   return reps > 0 ? { exerciseId, weight: Number(s.weight) || 0, reps, kind: s.kind } : undefined
 }
 
+/**
+ * Where the exercise at `index` finds its own sets from last time when it's in the workout twice (heavy, then lighter):
+ * `block`, which one it is (see recentSessions), and `before`, the sets ahead of its own in that block, since two in a
+ * row are saved as one (groupSets).
+ * ponytail: so after two in a row, a set more or fewer in the first one moves the second one's sets along by one.
+ */
+export function blockOf(exercises: DraftExercise[], index: number): { block: number; before: DraftSet[] } {
+  let block = 0
+  let before: DraftSet[] = []
+  exercises.slice(0, index).forEach(({ exerciseId, superset, sets }, i) => {
+    if (exerciseId !== exercises[index].exerciseId) return
+    const next = exercises[i + 1]
+    if (next.exerciseId === exerciseId && next.superset === superset) before = [...before, ...sets]
+    else [block, before] = [block + 1, []]
+  })
+  return { block, before }
+}
+
 // Supersets: exercises done back to back share a number, and an exercise is in a superset only while a neighbour shares
 // its number (groupSupersets). So moving, removing, or replacing an exercise needs no cleanup.
 

@@ -102,14 +102,15 @@ export function livePr(workouts: Workout[], exerciseId: number, sets: (WorkoutSe
 
 /**
  * This exercise's sets in each of the last `count` workouts that have it, newest first. `workouts` are newest first, as
- * the API returns them; `excludeId` skips the workout being edited.
+ * the API returns them; `excludeId` skips the workout being edited. An exercise can be in a workout twice (heavy, then
+ * lighter): `block` is which one, 0 for the first, and workouts without it are passed over.
  */
-export function recentSessions(workouts: Workout[], exerciseId: number, excludeId: string | undefined, count: number): WorkoutSet[][] {
+export function recentSessions(workouts: Workout[], exerciseId: number, excludeId: string | undefined, count: number, block = 0): WorkoutSet[][] {
   const sessions: WorkoutSet[][] = []
   for (const workout of workouts) {
     if (sessions.length === count) break
-    const sets = workout.sets.filter((s) => s.exerciseId === exerciseId)
-    if (workout.id !== excludeId && sets.length > 0) sessions.push(sets)
+    const group = groupSets(workout.sets).filter((g) => g.exerciseId === exerciseId)[block]
+    if (workout.id !== excludeId && group) sessions.push(group.sets)
   }
   return sessions
 }
