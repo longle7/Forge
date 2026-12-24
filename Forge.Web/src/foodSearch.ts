@@ -56,8 +56,8 @@ export async function searchFoods(query: string, signal?: AbortSignal, onUpdate?
     unlessDown(searchOpenFoodFacts(q, signal), signal).then(answered(1)),
   ])
   // A service can answer after a newer search took over (on the iPhone, Open Food Facts isn't stopped), so a search given
-  // up rejects here. Not throwIfAborted: iOS 15.0–15.3 lack it.
-  if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError')
+  // up rejects here.
+  signal?.throwIfAborted()
   if (answers.every((foods) => foods === null) && everyday.length === 0) throw new Error(OFFLINE_MESSAGE)
   return results()
 }
