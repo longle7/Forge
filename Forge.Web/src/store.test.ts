@@ -28,7 +28,7 @@ it('writes quick changes to a collection once, newest last, with no timer to wai
 // The iPhone build: a JSON file per collection in the app's Data folder, through Capacitor's Filesystem, here a Map.
 describe('on the iPhone', () => {
   const disk = new Map<string, string>()
-  const refuse = { write: undefined as string | undefined, once: false, rename: false, read: false }
+  const refuse = { write: undefined as string | undefined, once: false, rename: false, read: false, draft: '' } // draft: why a draft can't be read
   const missing = () => new Error('File does not exist.')
   const tick = () => Promise.resolve()
 
@@ -42,6 +42,7 @@ describe('on the iPhone', () => {
         readFile: async ({ path }: { path: string }) => {
           await tick()
           if (refuse.read) throw new Error('The operation couldn’t be completed. Operation not permitted')
+          if (refuse.draft && path.endsWith('.saving') && disk.has(path)) throw new Error(refuse.draft)
           if (!disk.has(path)) throw missing()
           return { data: disk.get(path) }
         },
@@ -72,7 +73,7 @@ describe('on the iPhone', () => {
 
   beforeEach(() => {
     disk.clear()
-    Object.assign(refuse, { write: undefined, once: false, rename: false, read: false })
+    Object.assign(refuse, { write: undefined, once: false, rename: false, read: false, draft: '' })
   })
   afterEach(() => {
     vi.doUnmock('@capacitor/core')
@@ -110,6 +111,47 @@ describe('on the iPhone', () => {
     const store = await iPhoneStore()
     await store.openStore()
     expect(store.get('weighIns')).toEqual([])
+  })
+
+  // Regression: a phone that filled up in the middle of an emoji (or an é) left a draft that isn't text at all. Every
+  // launch after that stopped at iOS's words for it, though the saved file was whole.
+  it.each([
+    { before: 'the file before it', files: { 'forge/habits.json': '[{"id":"water"}]' }, opens: [{ id: 'water' }] },
+    { before: 'nothing saved when there was none', files: {}, opens: [] },
+  ])('opens after a draft cut off inside a character, with $before', async ({ files, opens }) => {
+    for (const [path, text] of Object.entries({ ...files, 'forge/habits.json.saving': '[{"id":"water","emoji":"' })) disk.set(path, text)
+    refuse.draft = 'The file couldn’t be opened using text encoding Unicode (UTF-8).'
+    const store = await iPhoneStore()
+    await store.openStore()
+    expect(store.get('habits')).toEqual(opens)
+  })
+
+  it("won't open as empty when the only copy is a draft the phone refuses to read", async () => {
+    disk.set('forge/weighIns.json.saving', '[{"date":"2026-12-13","weight":180}]')
+    refuse.draft = 'The operation couldn’t be completed. Operation not permitted'
+    const store = await iPhoneStore()
+    await expect(store.openStore()).rejects.toThrow('not permitted')
+  })
+
+  // Regression: iOS deletes the old file before it moves the draft into its place. Closed right then, the draft was the
+  // only copy, and stayed one: the next save, cut off, was written over it, and everything in it was gone.
+  it('moves a whole draft into place as it opens, so the next save is never written over the only copy', async () => {
+    disk.set('forge/weighIns.json.saving', '[{"date":"2026-12-13","weight":180}]')
+    const store = await iPhoneStore()
+    await store.openStore()
+    refuse.write = 'weighIns'
+    await expect(store.set('weighIns', [{ date: '2026-12-14', weight: 179 }])).rejects.toThrow('No space left')
+    const nextLaunch = await iPhoneStore()
+    await nextLaunch.openStore()
+    expect(nextLaunch.get('weighIns')).toEqual([{ date: '2026-12-13', weight: 180 }])
+  })
+
+  it('opens with a whole draft that can’t be moved yet', async () => {
+    disk.set('forge/weighIns.json.saving', '[{"date":"2026-12-13","weight":180}]')
+    refuse.rename = true
+    const store = await iPhoneStore()
+    await store.openStore()
+    expect(store.get('weighIns')).toHaveLength(1)
   })
 
   it("won't open over a saved file it can't read, so the next save can't overwrite it", async () => {
