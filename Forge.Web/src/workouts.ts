@@ -29,6 +29,9 @@ export const isCardioSet = (set: WorkoutSet) => set.distance != null || set.dura
 /** A warm-up set: it only gets you ready, so PRs, maxes, and totals leave it out. */
 export const isWarmup = (set: Pick<WorkoutSet, 'kind'>) => set.kind === 'warmup'
 
+/** What a set is for: warm-ups and drop sets have lighter weights of their own; every other set is a working set. */
+export const role = (set: Pick<WorkoutSet, 'kind'>) => (set.kind === 'warmup' || set.kind === 'drop' ? set.kind : 'working')
+
 /** A set to estimate a 1-rep max from: weighted, not cardio, and not a warm-up. */
 export const isLift = (set: WorkoutSet) => set.weight > 0 && !isCardioSet(set) && !isWarmup(set)
 
@@ -115,14 +118,17 @@ export function recentSessions(workouts: Workout[], exerciseId: number, excludeI
 export const previousSets = (workouts: Workout[], exerciseId: number, excludeId?: string): WorkoutSet[] => recentSessions(workouts, exerciseId, excludeId, 1)[0] ?? []
 
 /**
- * Last time's set to show beside set `index` of `sets`, and to fill it in from: warm-ups match warm-ups and working sets
- * match working sets, by their place among their own kind, or the last one of that kind when last time had fewer.
+ * Last time's set to show beside set `index` of `sets`, and to fill it in from: warm-ups match warm-ups, drop sets match
+ * drop sets, and working sets match working sets, by their place among their own, or the last of those when last time had
+ * fewer. When last time had none, a drop set or working set goes by its place among all sets but the warm-ups.
  */
 export function previousFor(previous: WorkoutSet[], sets: Pick<WorkoutSet, 'kind'>[], index: number): WorkoutSet | undefined {
-  const warmup = isWarmup(sets[index])
-  const sameKind = previous.filter((s) => isWarmup(s) === warmup)
-  const place = sets.slice(0, index).filter((s) => isWarmup(s) === warmup).length
-  return sameKind[place] ?? sameKind.at(-1)
+  const inPlace = (like: (set: Pick<WorkoutSet, 'kind'>) => boolean) => {
+    const then = previous.filter(like)
+    return then[sets.slice(0, index).filter(like).length] ?? then.at(-1)
+  }
+  const own = inPlace((s) => role(s) === role(sets[index]))
+  return own || isWarmup(sets[index]) ? own : inPlace((s) => !isWarmup(s))
 }
 
 /** What each kind of set is called, in menus and to screen readers, and the letter that marks it in a list of sets. */
@@ -202,12 +208,12 @@ export function workoutLength(workout: Workout): number {
 export const pace = (set: WorkoutSet) => (set.distance && set.durationSeconds ? set.durationSeconds / set.distance : undefined)
 
 /**
- * How much weight to add this time, in pounds: 5 lb or 2.5 kg in your unit (twice that for legs) when last time's sets,
- * warm-ups aside, all hit their target reps (this workout's reps, which a plan fills in), with at least as many sets;
+ * How much weight to add this time, in pounds: 5 lb or 2.5 kg in your unit (twice that for legs) when last time's
+ * working sets all hit their target reps (this workout's reps, which a plan fills in), with at least as many sets;
  * otherwise 0, as with no weights to go on.
  */
 export function progressionStep(previous: WorkoutSet[], targets: number[], legs: boolean): number {
-  const workingSets = previous.filter((s) => !isWarmup(s))
+  const workingSets = previous.filter((s) => role(s) === 'working')
   const hitEveryRep =
     targets.length > 0 && workingSets.length >= targets.length && targets.every((reps, i) => reps > 0 && workingSets[i].weight > 0 && workingSets[i].reps >= reps)
   return hitEveryRep ? loadStep(legs) : 0
@@ -222,11 +228,14 @@ const loadStep = (legs: boolean) => (legs ? 2 : 1) * weightStep()
  */
 const heavier = (lb: number, legs: boolean) => fromInput(toDisplay(lb) + (legs ? 2 : 1) * LOAD_STEP[loadUnit()])
 
-/** `lb` less `percent`%, rounded down to a weight you can load (a 5 lb or 2.5 kg step in your unit), and at least one step. */
+/**
+ * `lb` less `percent`%, rounded down to a weight you can load (a 5 lb or 2.5 kg step in your unit), and at least one
+ * step. A weight already under one step (a 3 lb dumbbell) stays.
+ */
 function lighter(lb: number, percent: number): number {
   const step = LOAD_STEP[loadUnit()]
   const steps = Math.floor((toDisplay(lb) * (100 - percent)) / 100 / step)
-  return fromInput(Math.max(1, steps) * step)
+  return Math.min(lb, fromInput(Math.max(1, steps) * step))
 }
 
 /**
@@ -237,7 +246,7 @@ function lighter(lb: number, percent: number): number {
  *   more when it beat it by 3 or more, about 5% less when it missed by 3 or more.
  * - Before any: last time's weight, a step more when you hit every rep (progressionStep), or 10% less when the last 2
  *   workouts both missed the target on this set.
- * - A warm-up: last time's weight.
+ * - A warm-up or a drop set: last time's weight.
  * Undefined with nothing to go on: no history, or a bodyweight or cardio set.
  */
 export function suggestWeight({ history, today, index, sets, legs }: {
@@ -250,9 +259,9 @@ export function suggestWeight({ history, today, index, sets, legs }: {
   const lastTime = previousFor(history[0] ?? [], sets, index)
   if (!lastTime || !(lastTime.weight > 0)) return undefined
   const reps = Number(sets[index].reps) || lastTime.reps
-  if (isWarmup(sets[index])) return { weight: lastTime.weight, reps, reason: 'warm-up, as last time' }
+  if (role(sets[index]) !== 'working') return { weight: lastTime.weight, reps, reason: isWarmup(sets[index]) ? 'warm-up, as last time' : 'as last time' }
 
-  const latest = today.slice(0, index).findLast((s) => s && isLift(s))
+  const latest = today.slice(0, index).findLast((s) => s && isLift(s) && role(s) === 'working')
   if (latest) {
     const result = `${latest.reps}/${reps} last set`
     if (latest.reps >= reps + 3) return { weight: heavier(latest.weight, legs), reps, reason: `hit ${result}` }
@@ -261,8 +270,9 @@ export function suggestWeight({ history, today, index, sets, legs }: {
   }
 
   const timeBefore = previousFor(history[1] ?? [], sets, index)
-  if (lastTime.reps < reps && timeBefore && timeBefore.reps < reps) return { weight: lighter(lastTime.weight, 10), reps, reason: 'missed reps twice: deload' }
-  const step = progressionStep(history[0], sets.filter((s) => !isWarmup(s)).map((s) => Number(s.reps)), legs)
+  const deload = lighter(lastTime.weight, 10)
+  if (lastTime.reps < reps && timeBefore && timeBefore.reps < reps && deload < lastTime.weight) return { weight: deload, reps, reason: 'missed reps twice: deload' }
+  const step = progressionStep(history[0], sets.filter((s) => role(s) === 'working').map((s) => Number(s.reps)), legs)
   return { weight: step ? heavier(lastTime.weight, legs) : lastTime.weight, reps, reason: step ? 'every rep last time' : 'as last time' }
 }
 
