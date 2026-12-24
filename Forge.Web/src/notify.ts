@@ -5,6 +5,9 @@ import type { Habit } from './api'
 import { FIRST_REMINDER_ID, habitReminders, loadReminders } from './habits'
 
 const REST_ID = 1
+// An iPhone shows a notification without a sound unless it's given one. A name that isn't a sound file in the app plays
+// the phone's usual sound; an empty one stays silent.
+const sound = 'default'
 let resting = Promise.resolve()
 
 /**
@@ -21,7 +24,7 @@ export function notifyRestEnd(at: number | undefined): Promise<void> {
       await LocalNotifications.cancel({ notifications: [{ id: REST_ID }] })
       if (!at || at <= Date.now()) return
       if ((await LocalNotifications.requestPermissions()).display !== 'granted') return
-      await LocalNotifications.schedule({ notifications: [{ id: REST_ID, title: 'Rest is up', body: 'Time for your next set.', schedule: { at: new Date(at) } }] })
+      await LocalNotifications.schedule({ notifications: [{ id: REST_ID, title: 'Rest is up', body: 'Time for your next set.', sound, schedule: { at: new Date(at) } }] })
     } catch {
       // no notification: the timer on screen still counts down
     }
@@ -46,7 +49,7 @@ export function remindHabits(habits: Habit[]) {
       if (old.length) await LocalNotifications.cancel({ notifications: old.map(({ id }) => ({ id })) })
       const reminders = habitReminders(habits, loadReminders(), new Date())
       if (!reminders.length || (await LocalNotifications.requestPermissions()).display !== 'granted') return
-      await LocalNotifications.schedule({ notifications: reminders.map(({ at, ...n }) => ({ ...n, schedule: { at } })) })
+      await LocalNotifications.schedule({ notifications: reminders.map(({ at, ...n }) => ({ ...n, sound, schedule: { at } })) })
     } catch {
       // no reminders: the habits on Time Out still show what's left today
     }

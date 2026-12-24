@@ -6,7 +6,7 @@ import type { Habit } from './api'
 const phone = vi.hoisted(() => ({
   native: true,
   permission: 'granted',
-  pending: new Map<number, { id: number; title: string; body: string; schedule: { at: Date } }>(),
+  pending: new Map<number, { id: number; title: string; body: string; sound?: string; schedule: { at: Date } }>(),
   fail: false,
   haptics: [] as string[],
 }))
@@ -75,9 +75,9 @@ afterEach(() => vi.useRealTimers())
 describe('notifyRestEnd', () => {
   const in90s = NOW.getTime() + 90_000
 
-  it('schedules "Rest is up" for when the rest ends', async () => {
+  it('schedules "Rest is up" for when the rest ends, with a sound: the phone is often locked by then', async () => {
     await notifyRestEnd(in90s)
-    expect([...phone.pending.values()]).toEqual([{ id: REST, title: 'Rest is up', body: 'Time for your next set.', schedule: { at: new Date(in90s) } }])
+    expect([...phone.pending.values()]).toEqual([{ id: REST, title: 'Rest is up', body: 'Time for your next set.', sound: 'default', schedule: { at: new Date(in90s) } }])
   })
 
   it('moves the notification when the rest changes (+15s), keeping one', async () => {
@@ -146,6 +146,7 @@ describe('remindHabits', () => {
     remindHabits([habit('water'), habit('no time')])
     await settle()
     expect(reminderTitles()).toEqual(['💧 water'])
+    expect([...phone.pending.values()].filter((n) => n.id !== REST && n.sound !== 'default')).toEqual([]) // each with a sound
     expect(phone.pending.has(REST)).toBe(true)
     expect(phone.pending.size).toBeGreaterThanOrEqual(1 + 6) // the rest timer, and at least the next six days
   })
