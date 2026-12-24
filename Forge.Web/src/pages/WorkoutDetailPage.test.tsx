@@ -114,6 +114,7 @@ it('repeats a workout as a new one, with nothing checked off, and leaves the old
   tap('button', 'Repeat')
   expect(await screen.findByText(/0 of 5 sets/)).toBeTruthy()
   expect(input('Warm-up weight in pounds').value).toBe('155')
+  expect([input('Set 2 weight in pounds').value, input('Set 2 reps').value]).toEqual(['145', '8']) // you did 6, after a set of 8
   expect(screen.getByRole('heading', { name: 'Superset' })).toBeTruthy()
   fireEvent.click(screen.getAllByRole('checkbox', { name: 'Set 1 done' })[0])
   tap('button', 'Finish Workout')

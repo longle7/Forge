@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router'
 import { readJson, write } from './cache'
 import { randomId, type PlanDay, type PlanExercise, type Routine, type SetKind, type Workout, type WorkoutInput, type WorkoutSet } from './api'
-import { formatClock, groupSets, isCardioSet, parseDuration } from './workouts'
+import { atLastWeights, formatClock, groupSets, isCardioSet, parseDuration } from './workouts'
 
 /**
  * The workout in progress. It lives in localStorage until Finish saves it to your workouts, so a reload or a closed
@@ -60,6 +60,15 @@ export function workoutName(now: Date): string {
   return `${hour < 12 ? 'Morning' : hour < 17 ? 'Afternoon' : 'Evening'} Workout`
 }
 
+/** A name Forge gave a workout ("Workout" is for one saved without a name), not one you chose. */
+const isAutomatic = (name: string) => /^((Morning|Afternoon|Evening) )?Workout$/.test(name.trim())
+
+/**
+ * The workouts with this name, whose weights to go by: a heavy and a light day each have their own. None for an automatic
+ * name, as one evening's workout may be nothing like the last.
+ */
+export const sameName = (workouts: Workout[], name: string) => (isAutomatic(name) ? [] : workouts.filter((w) => w.name.trim().toLowerCase() === name.trim().toLowerCase()))
+
 export const emptyDraft = (now = new Date()): Draft => ({ id: randomId(), name: workoutName(now), startedAt: now.toISOString(), exercises: [] })
 
 const draftExercises = (workout: Pick<Workout, 'sets'>, done: boolean): DraftExercise[] =>
@@ -73,12 +82,15 @@ const draftExercises = (workout: Pick<Workout, 'sets'>, done: boolean): DraftExe
     ),
   }))
 
-/** A new workout with the same exercises and sets as `workout`, values filled in, nothing checked off yet. */
-export const repeatDraft = (workout: Pick<Workout, 'name' | 'sets'>, now = new Date()): Draft => ({
+/**
+ * A new workout with the same exercises and sets as `workout`, values filled in, nothing checked off yet: the weights of
+ * the last one with its name (`workouts`: yours, newest first), each aiming for the most reps done at it.
+ */
+export const repeatDraft = (workout: Pick<Workout, 'name' | 'sets'>, workouts: Workout[], now = new Date()): Draft => ({
   ...emptyDraft(now),
   // A name you chose ("Push day") carries over; an automatic one follows the time of day.
-  name: /^(Morning|Afternoon|Evening) Workout$/.test(workout.name) ? workoutName(now) : workout.name,
-  exercises: draftExercises(workout, false),
+  name: isAutomatic(workout.name) ? workoutName(now) : workout.name,
+  exercises: draftExercises({ sets: atLastWeights(workout.sets, sameName(workouts, workout.name), true) }, false),
 })
 
 /**
@@ -93,12 +105,21 @@ export const planDraft = (plan: PlanDay, cardio: Set<number>, now = new Date()):
 })
 
 /**
- * A routine, ready to log: its exercises, sets, reps, kinds, supersets, and each set's weight. A set with no weight
- * (left to decide in the gym) and cardio values stay empty, as in planDraft, so they come from last time with the
- * progression hint.
+ * A routine at the weights it starts with: those of the last workout with its name (`workouts`: yours, newest first), or
+ * its own when you've changed it by hand since.
  */
-export function routineDraft(routine: Routine, now = new Date()): Draft {
-  const exercises = routineToBuilder(routine).map((e) => ({
+export const currentRoutine = (routine: Routine, workouts: Workout[]): Routine => ({
+  ...routine,
+  sets: atLastWeights(routine.sets, sameName(workouts, routine.name).filter((w) => !routine.editedAt || w.startedAt > routine.editedAt)),
+})
+
+/**
+ * A routine, ready to log: its exercises, sets, reps, kinds, supersets, and each set's weight (see currentRoutine). A set
+ * with no weight (left to decide in the gym) and cardio values stay empty, as in planDraft, so they come from last time
+ * with the progression hint.
+ */
+export function routineDraft(routine: Routine, workouts: Workout[], now = new Date()): Draft {
+  const exercises = routineToBuilder(currentRoutine(routine, workouts)).map((e) => ({
     ...e,
     // Only cardio sets have a distance and time.
     sets: e.sets.map((s) => (s.distance === undefined ? s : { ...s, distance: '', time: '' })),

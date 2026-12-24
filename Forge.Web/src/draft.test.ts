@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Routine, Workout, WorkoutSet } from './api'
+import type { Routine, SetKind, Workout, WorkoutSet } from './api'
 import {
   builderToPlanExercises,
   builderToRoutineSets,
@@ -16,6 +16,7 @@ import {
   restsAfter,
   routineDraft,
   routineToBuilder,
+  sameName,
   separateFromNext,
   supersetWithNext,
   toWorkout,
@@ -55,7 +56,7 @@ it('emptyDraft gets a new ID each time', () => {
 
 it('repeatDraft copies the exercises, kinds, supersets, and values with nothing checked off, under a new ID', () => {
   const now = new Date(2026, 9, 10, 7)
-  const draft = repeatDraft(saved, now)
+  const draft = repeatDraft(saved, [saved], now)
 
   expect(draft.id).not.toBe(saved.id)
   expect(draft.name).toBe('Push day') // a chosen name carries over
@@ -73,7 +74,50 @@ it('repeatDraft copies the exercises, kinds, supersets, and values with nothing 
     { exerciseId: 25, superset: 1, sets: [{ weight: '20', reps: '12', kind: 'failure', done: false }] },
     { exerciseId: 1, sets: [{ weight: '115', reps: '10', kind: 'drop', done: false }] },
   ])
-  expect(repeatDraft({ ...saved, name: 'Evening Workout' }, now).name).toBe('Morning Workout')
+  expect(repeatDraft({ ...saved, name: 'Evening Workout' }, [], now).name).toBe('Morning Workout')
+})
+
+describe('the weights and goals a repeat or a routine starts with', () => {
+  const lift = (exerciseId: number, ...sets: [weight: number, reps: number, kind?: SetKind][]): WorkoutSet[] => sets.map(([weight, reps, kind]) => ({ exerciseId, weight, reps, kind }))
+  const did = (name: string, day: number, sets: WorkoutSet[]): Workout => ({ id: `${name} ${day}`, name, startedAt: `2026-12-${day}T17:00:00.000Z`, finishedAt: `2026-12-${day}T18:00:00.000Z`, sets })
+  const starts = (draft: Draft) => draft.exercises.flatMap((e) => e.sets.map((s) => `${s.weight} × ${s.reps}`))
+
+  it('repeatDraft aims for the most reps done at each weight, a set to failure on its own', () => {
+    const push = did('Push', 10, lift(1, [225, 5], [225, 5], [225, 4], [185, 8], [185, 7], [185, 12, 'failure']))
+    expect(starts(repeatDraft(push, [push]))).toEqual(['225 × 5', '225 × 5', '225 × 5', '185 × 8', '185 × 8', '185 × 12'])
+  })
+
+  it('repeatDraft takes an older workout’s weights and goals from the last one with its name', () => {
+    const older = did('Push', 10, lift(1, [135, 8], [135, 8], [135, 6]))
+    const last = did('Push', 15, lift(1, [140, 7], [140, 6]))
+    expect(starts(repeatDraft(older, [did('Heavy', 16, lift(1, [225, 3])), last, older]))).toEqual(['140 × 7', '140 × 7', '140 × 7'])
+  })
+
+  it.each([
+    { name: 'a third set goes along with the first two', own: lift(1, [135, 8], [135, 8], [135, 8]), last: lift(1, [140, 8], [140, 6]), weights: ['140', '140', '140'] },
+    { name: 'a heavier set you skipped keeps its own', own: lift(1, [135, 8], [145, 6], [155, 4]), last: lift(1, [140, 8], [150, 6]), weights: ['140', '150', '155'] },
+    { name: 'warm-ups and drop sets each by their place', own: lift(1, [45, 10, 'warmup'], [135, 8], [135, 8], [95, 12, 'drop']), last: lift(1, [55, 10, 'warmup'], [140, 8], [140, 8], [140, 8], [100, 12, 'drop']), weights: ['55', '140', '140', '100'] },
+    { name: 'a lift that is in it twice, each by its own', own: [...lift(1, [225, 5]), ...lift(28, [30, 10]), ...lift(1, [185, 10])], last: [...lift(1, [230, 5], [230, 5]), ...lift(28, [35, 10]), ...lift(1, [190, 10])], weights: ['230', '35', '190'] },
+    { name: 'a lift you skipped last time, from the time before', own: [...lift(1, [135, 8]), ...lift(28, [30, 10])], last: lift(1, [140, 8]), weights: ['140', '20'] },
+    { name: 'a set with no weight stays empty', own: lift(1, [0, 8]), last: lift(1, [140, 8]), weights: [''] },
+    { name: 'a weight typed in kg stays the same pounds', own: lift(1, [135, 8]), last: lift(1, [137.79, 8]), weights: ['137.79'] },
+  ])('routineDraft keeps a routine’s reps and takes the weights of its last workout: $name', ({ own, last, weights }) => {
+    const workouts = [did('Heavy', 16, lift(1, [315, 1])), did(' push a', 15, last), did('Push A', 10, [...lift(1, [100, 8]), ...lift(28, [20, 10])])]
+    const sets = routineDraft({ id: 'r1', name: 'Push A', sets: own }, workouts).exercises.flatMap((e) => e.sets)
+    expect(sets.map((s) => s.weight)).toEqual(weights)
+    expect(sets.map((s) => s.reps)).toEqual(own.map((s) => String(s.reps)))
+  })
+
+  it('a routine you changed keeps its own weights until you do it again', () => {
+    const routine: Routine = { id: 'r1', name: 'Push A', sets: lift(1, [130, 8]), editedAt: '2026-12-12T12:00:00.000Z' }
+    const before = did('Push A', 10, lift(1, [140, 8]))
+    expect(starts(routineDraft(routine, [before]))).toEqual(['130 × 8'])
+    expect(starts(routineDraft(routine, [did('Push A', 14, lift(1, [135, 8])), before]))).toEqual(['135 × 8'])
+  })
+
+  it.each(['Evening Workout', 'Workout'])('workouts Forge named, like %s, have only their name in common', (name) => {
+    expect(sameName([did(name, 10, [])], name)).toEqual([])
+  })
 })
 
 it('editDraft keeps the ID and times, with every set checked off, and saves back the same sets', () => {
@@ -139,7 +183,7 @@ it('toWorkout saves cardio as distance and time, and repeating one shows its tim
     { exerciseId: RUNNING, weight: 0, reps: 0, distance: 3.1, durationSeconds: 1620 },
     { exerciseId: RUNNING, weight: 0, reps: 0, distance: null, durationSeconds: 600 },
   ])
-  expect(repeatDraft({ ...saved, sets }).exercises[0].sets).toEqual([
+  expect(repeatDraft({ ...saved, sets }, []).exercises[0].sets).toEqual([
     { weight: '', reps: '', distance: '3.1', time: '27:00', done: false },
     { weight: '', reps: '', distance: '', time: '10:00', done: false },
   ])
@@ -156,7 +200,7 @@ it('routineDraft keeps the sets, reps, kinds, supersets, and each set’s weight
     ],
   }
   const now = new Date(2026, 9, 10, 7)
-  const draft = routineDraft(routine, now)
+  const draft = routineDraft(routine, [], now)
 
   expect(draft).toMatchObject({ name: 'Evening Workout', routineId: 'r1', startedAt: now.toISOString() })
   expect(draft.exercises).toEqual([
@@ -296,7 +340,7 @@ describe('the workout builder', () => {
       { exerciseId: 1, weight: 155, reps: 6 },
       { exerciseId: 1, weight: 165, reps: 4 },
     ])
-    expect(routineDraft({ id: 'r1', name: 'Bench', sets: builderToRoutineSets([heavier]) }).exercises[0].sets.map((s) => s.weight)).toEqual(['95', '145', '155', '165'])
+    expect(routineDraft({ id: 'r1', name: 'Bench', sets: builderToRoutineSets([heavier]) }, []).exercises[0].sets.map((s) => s.weight)).toEqual(['95', '145', '155', '165'])
   })
 
   it('a routine’s set with no weight is an empty field, saved back as 0', () => {

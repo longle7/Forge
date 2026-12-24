@@ -148,7 +148,7 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
       <div className="grid grid-cols-2 gap-2">
         {workout.sets.length > 0 && (
           <>
-            <button onClick={() => open(repeatDraft(workout))} className={tintedButton}>
+            <button onClick={() => open(repeatDraft(workout, workouts))} className={tintedButton}>
               <Icon name="repeat" className="size-5" />
               Repeat
             </button>

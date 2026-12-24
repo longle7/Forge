@@ -17,7 +17,7 @@ import {
   personalRecords,
   platesPerSide,
   previousFor,
-  previousSets,
+
   progressionStep,
   recentSessions,
   setKindsSummary,
@@ -171,12 +171,6 @@ it('bestSet finds the highest estimated 1RM and its workout', () => {
   expect(bestSet(workouts, SQUAT)).toBeUndefined()
 })
 
-it('previousSets comes from the most recent workout with the exercise, skipping the one being edited', () => {
-  const workouts = [workout('c', 5, [set(SQUAT, 185, 5)]), workout('b', 3, [set(BENCH, 140, 8), set(BENCH, 140, 7)]), workout('a', 1, [set(BENCH, 135, 8)])]
-  expect(previousSets(workouts, BENCH)).toEqual([set(BENCH, 140, 8), set(BENCH, 140, 7)])
-  expect(previousSets(workouts, BENCH, 'b')).toEqual([set(BENCH, 135, 8)])
-  expect(previousSets(workouts, PULL_UP)).toEqual([])
-})
 
 it('volume, formatSet, and formatDuration', () => {
   expect(volume(workout('a', 1, [set(BENCH, 135, 8), set(PULL_UP, 0, 10)]))).toBe(1080)
@@ -292,10 +286,10 @@ describe('suggestWeight', () => {
     expect(suggestWeight({ history: [[set(PULL_UP, 0, 10)]], today: [], index: 0, sets: [target(8)], legs: false })).toBeUndefined()
   })
 
-  it('recentSessions finds the exercise in its last workouts, newest first, skipping the one being edited', () => {
+  it('recentSessions finds the exercise in its last workouts, newest first', () => {
     const workouts = [workout('d', 4, [set(BENCH, 195, 8)]), workout('c', 3, [set(SQUAT, 225, 5)]), workout('b', 2, [set(BENCH, 190, 8)]), workout('a', 1, [set(BENCH, 185, 8)])]
-    expect(recentSessions(workouts, BENCH, 'd', 2)).toEqual([[set(BENCH, 190, 8)], [set(BENCH, 185, 8)]])
-    expect(recentSessions(workouts, BENCH, undefined, 2)).toEqual([[set(BENCH, 195, 8)], [set(BENCH, 190, 8)]])
+    expect(recentSessions(workouts, BENCH, 2)).toEqual([[set(BENCH, 195, 8)], [set(BENCH, 190, 8)]])
+    expect(recentSessions(workouts, PULL_UP, 2)).toEqual([])
   })
 })
 

@@ -102,21 +102,43 @@ export function livePr(workouts: Workout[], exerciseId: number, sets: (WorkoutSe
 
 /**
  * This exercise's sets in each of the last `count` workouts that have it, newest first. `workouts` are newest first, as
- * the API returns them; `excludeId` skips the workout being edited. An exercise can be in a workout twice (heavy, then
- * lighter): `block` is which one, 0 for the first, and workouts without it are passed over.
+ * the API returns them. An exercise can be in a workout twice (heavy, then lighter): `block` is which one, 0 for the
+ * first, and workouts without it are passed over.
  */
-export function recentSessions(workouts: Workout[], exerciseId: number, excludeId: string | undefined, count: number, block = 0): WorkoutSet[][] {
+export function recentSessions(workouts: Workout[], exerciseId: number, count: number, block = 0): WorkoutSet[][] {
   const sessions: WorkoutSet[][] = []
   for (const workout of workouts) {
     if (sessions.length === count) break
     const group = groupSets(workout.sets).filter((g) => g.exerciseId === exerciseId)[block]
-    if (workout.id !== excludeId && group) sessions.push(group.sets)
+    if (group) sessions.push(group.sets)
   }
   return sessions
 }
 
-/** The "Previous" column: this exercise's sets from the most recent workout that has it (see recentSessions). */
-export const previousSets = (workouts: Workout[], exerciseId: number, excludeId?: string): WorkoutSet[] => recentSessions(workouts, exerciseId, excludeId, 1)[0] ?? []
+/**
+ * The sets of a routine, or of a workout to repeat, at the weights of the last of `workouts` (newest first) that has each
+ * exercise: warm-ups, drop sets and working sets each by their place. A set it didn't have goes along with one that had
+ * the same weight (a third set at 135, when the first two went to 140), or keeps its own, as does one with no weight.
+ * `mostReps`: each also aims for the most reps done at its weight (5, 5, 4 becomes three 5s), among sets of its kind, so
+ * a set to failure doesn't raise the others.
+ */
+export function atLastWeights(sets: WorkoutSet[], workouts: Workout[], mostReps = false): WorkoutSet[] {
+  const groups = groupSets(sets)
+  return groups.flatMap((group, i) => {
+    const block = groups.slice(0, i).filter((g) => g.exerciseId === group.exerciseId).length
+    const last = recentSessions(workouts, group.exerciseId, 1, block)[0] ?? []
+    const became = new Map<string, number>() // last time's weight, by the set's own
+    return group.sets.map((set, s) => {
+      const like = (other: WorkoutSet) => role(other) === role(set)
+      const then = last.filter(like)[group.sets.slice(0, s).filter(like).length]
+      const own = `${role(set)} ${set.weight}`
+      if (set.weight > 0 && then?.weight) became.set(own, then.weight)
+      const weight = became.get(own) ?? set.weight
+      const done = [...last, ...group.sets].filter((other) => other.weight === weight && (other.kind ?? null) === (set.kind ?? null))
+      return { ...set, weight, reps: mostReps && done.length ? Math.max(...done.map((other) => other.reps)) : set.reps }
+    })
+  })
+}
 
 /**
  * Last time's set to show beside set `index` of `sets`, and to fill it in from: warm-ups match warm-ups, drop sets match

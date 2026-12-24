@@ -3,7 +3,7 @@ import { Navigate, useNavigate } from 'react-router'
 import { getExercises, getMaxes, getWorkouts, isCardio, saveWorkout, type Exercise, type TestedMax, type Workout, type WorkoutSet } from '../api'
 import { readJson, write } from '../cache'
 import { Card, dangerButton, field, Notice, plainButton, primaryButton, Sheet, SupersetGroup, tintedButton } from '../components'
-import { blockOf, leaveSuperset, loadDraft, replaceExercise, restsAfter, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
+import { blockOf, leaveSuperset, loadDraft, replaceExercise, restsAfter, sameName, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
 import { FULL_GYM, swapsFor } from '../equipment'
 import { ExercisePicker } from '../ExercisePicker'
 import { LiftIcon } from '../LiftFigure'
@@ -23,6 +23,7 @@ import {
   formatClock,
   formatDay,
   formatMiles,
+  formatSet,
   formatWeight,
   groupSupersets,
   isCardioSet,
@@ -36,6 +37,7 @@ import {
   previousFor,
   recentExercises,
   recentSessions,
+  role,
   SET_KINDS,
   setLabels,
   showWeight,
@@ -51,6 +53,21 @@ function remember<T>(fn: (exerciseId: number, block: number) => T): (exerciseId:
     if (!answers.has(key)) answers.set(key, fn(exerciseId, block))
     return answers.get(key)!
   }
+}
+
+/**
+ * What you did last time: an exercise's sets in your last 3 workouts with this name, so a heavy and a light day each go by
+ * their own, or in any when there's none. `newer`: the workout with another name you've done it in since, with only its
+ * sets. `workouts`: the ones before this one, newest first. `block`: see blockOf.
+ */
+function lastTime(workouts: Workout[], name: string, exerciseId: number, block: number): { history: WorkoutSet[][]; newer?: Workout } {
+  const any = recentSessions(workouts, exerciseId, 3, block)
+  // The second of an exercise that's in this workout twice goes by the first one's when no workout has had two.
+  if (!any.length && block) return lastTime(workouts, name, exerciseId, 0)
+  const history = recentSessions(sameName(workouts, name), exerciseId, 3, block)
+  if (!history.length) return { history: any }
+  const latest = workouts.find((w) => recentSessions([w], exerciseId, 1, block).length)!
+  return { history, newer: sameName([latest], name).length ? undefined : { ...latest, sets: any[0] } }
 }
 
 /** Rest after a checked-off set: 90 seconds, unless you choose another length for the exercise (kept on this device). */
@@ -153,23 +170,16 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   const withSet = (e: number, s: number, change: Partial<DraftSet>) =>
     draft.exercises.map((ex, i) => (i !== e ? ex : { ...ex, sets: ex.sets.map((set, j) => (j !== s ? set : { ...set, ...change })) }))
 
-  const excludeId = draft.editing ? draft.id : undefined
   // Your history doesn't change while you log, but the page renders on every keystroke and every second (the clock),
-  // so each exercise's last 3 workouts and best before today are worked out once. The second of an exercise that's in
-  // this workout twice goes by the first one's when no workout has had two.
-  const sessions = useMemo(
-    () =>
-      remember((exerciseId, block) => {
-        const own = recentSessions(workouts, exerciseId, excludeId, 3, block)
-        return own.length ? own : recentSessions(workouts, exerciseId, excludeId, 3)
-      }),
-    [workouts, excludeId],
-  )
+  // so each exercise's last 3 workouts and best before today are worked out once. A saved workout you edit goes by the
+  // ones before it, not by later ones.
+  const earlier = useMemo(() => workouts.filter((w) => w.startedAt < draft.startedAt), [workouts, draft.startedAt])
+  const sessions = useMemo(() => remember((exerciseId, block) => lastTime(earlier, draft.name, exerciseId, block)), [earlier, draft.name])
   const bestBefore = useMemo(() => remember((exerciseId: number) => estimatedMax(workouts.filter((w) => w.id !== draft.id), tested, exerciseId)?.value), [workouts, tested, draft.id])
   // Set `s` of an exercise among all the sets last time's are matched with (see blockOf).
   const lookUp = (ex: DraftExercise, s: number) => {
     const { block, before } = blockOf(draft.exercises, draft.exercises.indexOf(ex))
-    return { history: sessions(ex.exerciseId, block), sets: [...before, ...ex.sets], index: before.length + s }
+    return { ...sessions(ex.exerciseId, block), sets: [...before, ...ex.sets], index: before.length + s }
   }
   // The weight to try for set `s`, from the last 3 workouts with this exercise and its own sets checked off so far.
   const suggestionFor = (ex: DraftExercise, s: number) => {
@@ -182,6 +192,12 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     const { history, sets, index } = lookUp(ex, s)
     const last = previousFor(history[0] ?? [], sets, index)
     return last && { last, weight: suggestionFor(ex, s)?.weight ?? last.weight }
+  }
+  // The same set in a newer workout with another name, when it had another weight.
+  const newerFor = (ex: DraftExercise, s: number) => {
+    const { history, newer, sets, index } = lookUp(ex, s)
+    const set = newer && previousFor(newer.sets, sets, index)
+    return set?.weight && set.weight !== previousFor(history[0], sets, index)?.weight ? `Newer: ${formatSet(set)} in ${newer!.name}, ${formatDay(newer!.startedAt)}` : undefined
   }
   const restFor = (exerciseId: number) => rests[exerciseId] ?? REST_SECONDS
   const changeRest = (exerciseId: number, seconds: number) => {
@@ -363,6 +379,8 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     const next = upNext >= 0 ? suggestionFor(ex, upNext) : undefined
     const rest = restFor(ex.exerciseId)
     const done = ex.sets.map((s) => toSet(ex.exerciseId, s))
+    // For the first working set: the ones after it go by today's.
+    const newer = next && role(ex.sets[upNext]) === 'working' && !done.some((s) => s && role(s) === 'working') ? newerFor(ex, upNext) : undefined
     const pr = livePr(workouts, ex.exerciseId, done, draft.editing ? draft.id : undefined)
     // The best estimated 1-rep max checked off so far, next to your best before this workout.
     const bestToday = Math.max(0, ...done.filter((s) => s && isLift(s)).map((s) => oneRepMax(s!.weight, s!.reps)))
@@ -409,6 +427,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
             </div>
           )}
           {next && <p className="mt-2 text-[15px] text-green-ink">Next: {showWeight(next.weight)} × {next.reps} · {next.reason}</p>}
+          {newer && <p className="text-[13px] text-muted">{newer}</p>}
           <div className="mt-2 text-center text-[15px]">
             <div className={`${setColumns} mb-0.75 text-[13px] font-semibold text-muted`}>
               <span>SET</span>
