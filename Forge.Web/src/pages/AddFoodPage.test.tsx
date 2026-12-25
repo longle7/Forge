@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { FoodResult } from '../api'
 import { searchFoods } from '../foodSearch'
 import { get } from '../store'
@@ -54,6 +54,60 @@ it('searches, measures a food in another portion, logs it, and the Calories page
   expect(get('foodLog')).toEqual([
     expect.objectContaining({ date: '2026-12-18', meal: 'dinner', name: YOGURT.name, serving: '1 cup (245 g)', servings: 2, calories: 144.1, protein: 24.5, source: 'search' }),
   ])
+})
+
+describe('an amount typed first', () => {
+  const search = async (value: string) => fireEvent.change(await screen.findByRole('searchbox', { name: /Search foods/ }), { target: { value } })
+  const amount = () => (screen.getByRole('textbox', { name: 'Amount' }) as HTMLInputElement).value
+  const searched = () => vi.mocked(searchFoods).mock.calls.at(-1)?.[0]
+
+  it('is how many to log, where a serving is one of them: “2 eggs”', async () => {
+    vi.mocked(searchFoods).mockResolvedValue([{ ...YOGURT, name: 'Egg', serving: '1 large (50 g)', grams: 50, portions: null, calories: 72 }])
+    await openApp('/calories/add?meal=lunch')
+    await search('2 eggs')
+    const row = await screen.findByRole('button', { name: /^Egg/ })
+    expect(searched()).toBe('eggs')
+    expect(row.textContent).toMatch(/2 × 1 large \(50 g\)144 kcal$/)
+    fireEvent.click(row)
+    expect(amount()).toBe('2')
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(await screen.findByRole('heading', { name: 'Lunch · 144 kcal' })).toBeTruthy()
+    expect(get('foodLog')).toEqual([expect.objectContaining({ name: 'Egg', serving: '1 large (50 g)', servings: 2 })])
+  })
+
+  it("isn't 10 cups for “10 grapes”", async () => {
+    vi.mocked(searchFoods).mockResolvedValue([{ ...YOGURT, name: 'Grapes', serving: '1 cup (151 g)', grams: 151, portions: null, calories: 104 }])
+    await openApp('/calories/add?meal=lunch')
+    await search('10 grapes')
+    fireEvent.click(await screen.findByRole('button', { name: /^Grapes.*1 cup \(151 g\)104 kcal$/ }))
+    expect(searched()).toBe('grapes')
+    expect(amount()).toBe('1')
+  })
+
+  it('stays in the search when it may be a name: “7 up”', async () => {
+    await openApp('/calories/add?meal=lunch')
+    await search('7 up')
+    expect(await screen.findByText('Nothing found for “7 up”.')).toBeTruthy()
+    expect(searched()).toBe('7 up')
+  })
+})
+
+it('hides the scan tiles while you type a search, but not for a barcode', async () => {
+  await openApp('/calories/add?meal=lunch')
+  const box = await screen.findByRole('searchbox', { name: /Search foods/ })
+  const type = (value: string) => fireEvent.change(box, { target: { value } })
+  const tile = () => screen.queryByText('Scan a Label')
+  expect(tile()).toBeTruthy()
+  type('greek')
+  expect(tile()).toBeNull()
+  type('0689544083016') // if nobody has it, scanning its label is what's left
+  expect(tile()).toBeTruthy()
+  type('greek')
+  fireEvent.click(screen.getByRole('radio', { name: 'Recent' }))
+  expect(tile()).toBeTruthy()
+  fireEvent.click(screen.getByRole('radio', { name: 'Search' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: /Search foods/ }), { target: { value: '' } })
+  expect(tile()).toBeTruthy()
 })
 
 it.each(['0', 'abc', ''])("doesn't log an amount of %j", async (amount) => {

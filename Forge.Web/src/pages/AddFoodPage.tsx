@@ -21,6 +21,7 @@ import { localDate, realDay } from '../dates'
 import { isBarcode, searchFoods } from '../foodSearch'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
+import { searchedFor } from '../mealParse'
 import { BarcodeScanner } from '../photo'
 import { ScanFlow } from '../ScanFlow'
 import { decimalText } from '../units'
@@ -54,6 +55,9 @@ export default function AddFoodPage() {
     write(TAB_KEY, next)
   }
   const [chosen, setChosen] = useState<Choice>()
+  const [query, setQuery] = useState('')
+  // The scan tiles make way for what you search for. Not for a barcode: if nobody has it, Scan a Label is next.
+  const typing = tab === 'search' && query.trim() !== '' && !isBarcode(query.trim())
   // One ID for what's logged here: a save that fails (a full phone) and is tried again is the same entry, not a second.
   const [entryId] = useState(randomId)
   const back = date === today ? '/calories' : `/calories?date=${date}`
@@ -71,13 +75,15 @@ export default function AddFoodPage() {
   return (
     <Page title="Add Food" back={{ to: back, label: 'Calories' }}>
       <Segmented label="Meal" options={MEALS.map((m) => ({ value: m.id, label: m.label }))} value={meal} onChange={setMeal} />
-      <ScanFlow date={date} meal={meal} onLogged={() => navigate(back, { replace: true })} />
+      {!typing && <ScanFlow date={date} meal={meal} onLogged={() => navigate(back, { replace: true })} />}
       <Segmented label="How to add" options={TABS} value={tab} onChange={chooseTab} />
 
       {tab === 'search' && (
         <FoodSearch
           meal={meal}
-          onChoose={(food) => setChosen({ ...food, servings: 1, source: 'search' })}
+          query={query}
+          onQuery={setQuery}
+          onChoose={(food, servings) => setChosen({ ...food, servings, source: 'search' })}
           onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })}
           onQuickAdd={() => chooseTab('quick')}
         />
@@ -110,16 +116,18 @@ function mealAt(now: Date): Meal {
 /**
  * Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. Your recent foods
  * that match show first, at once, the ones you log most on top: they're what you actually eat. Before you type, the
- * foods you log most at this meal. When search doesn't have a food, Search with AI asks Claude to look it up on the web.
+ * foods you log most at this meal. An amount typed first ("2 eggs") is how many to log (see searchedFor). When search
+ * doesn't have a food, Search with AI asks Claude to look it up on the web.
  */
-function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
+function FoodSearch({ meal, query, onQuery: setQuery, onChoose, onChooseRecent, onQuickAdd }: {
   meal: Meal
-  onChoose: (food: FoodResult) => void
+  query: string
+  onQuery: (query: string) => void
+  onChoose: (food: FoodResult, servings: number) => void
   onChooseRecent: (entry: FoodEntry) => void
   onQuickAdd: () => void
 }) {
   const recent = usePolling(getRecentFoods, '/food-log/recent')
-  const [query, setQuery] = useState('')
   // `searching`: the foods so far; more may come from USDA or Open Food Facts.
   const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string; searching?: boolean }>()
   // AI search's answer, for the query it was asked for (no foods or error yet: still looking).
@@ -134,6 +142,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
   const scanned = useRef<string>(undefined)
   const [scans, setScans] = useState(0) // so a barcode scanned again, already in the box, searches again
   const q = query.trim()
+  const { food: wanted, servings } = searchedFor(q)
 
   const scan = async () => {
     setScanError(undefined)
@@ -155,7 +164,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
     let done = false
     const timer = setTimeout(
       () =>
-        searchFoods(q, controller.signal, (foods) => setFound({ query: q, foods, searching: !done })).then(
+        searchFoods(wanted, controller.signal, (foods) => setFound({ query: q, foods, searching: !done })).then(
           (foods) => {
             done = true
             setFound({ query: q, foods })
@@ -168,7 +177,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [q, scans])
+  }, [q, wanted, scans])
 
   const current = found?.query === q ? found : undefined
   const ai = aiFound?.query === q ? aiFound : undefined
@@ -186,18 +195,23 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
   const canAskAi = !!hasKey && !!current && !current.searching && !isBarcode(q) && (!ai || !!ai.error)
   const aiButtonLabel = `Search with AI for “${q}”`
   // 8 at most, so the search results stay in sight.
-  const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, q))).slice(0, 8) : []
+  const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, wanted))).slice(0, 8) : []
   const often = q.length < 2 ? mostLogged(recent.data ?? [], meal).filter((entry) => timesLogged(entry, meal) > 0).slice(0, 8) : []
   // A scanned barcode's food opens by itself, once, when the search is done: Open Food Facts can answer first with its
   // copy, which USDA's then replaces.
   useEffect(() => {
     if (!scanned.current || current?.query !== scanned.current || current.searching || current.foods?.length !== 1) return
     scanned.current = undefined
-    onChoose(current.foods[0])
+    onChoose(current.foods[0], 1)
   }, [current, onChoose])
   // A barcode finds a packaged food, never a verified one, so Verified only doesn't apply to it.
   const canFilter = !isBarcode(q) && !!current?.foods?.length
   const shown = canFilter && verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
+  const row = (food: FoodResult, i: number) => {
+    const count = servings(food.serving)
+    const detail = foodDetail({ ...food, serving: servingLabel({ serving: food.serving, servings: count }) })
+    return <FoodRow key={i} name={food.name} verified={food.verified} ai={food.ai} detail={detail} calories={food.calories * count} onClick={() => onChoose(food, count)} />
+  }
   return (
     <>
       <div className="flex gap-2">
@@ -261,11 +275,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
         </p>
       )}
       {shown && shown.length > 0 && (
-        <Group>
-          {shown.map((food, i) => (
-            <FoodRow key={i} name={food.name} verified={food.verified} ai={food.ai} detail={foodDetail(food)} calories={food.calories} onClick={() => onChoose(food)} />
-          ))}
-        </Group>
+        <Group>{shown.map(row)}</Group>
       )}
       {canAskAi && current.foods?.length !== 0 && (
         <button onClick={askAi} className={plainButton}>
@@ -280,11 +290,7 @@ function FoodSearch({ meal, onChoose, onChooseRecent, onQuickAdd }: {
       )}
       {ai?.error && <AiErrorNotice error={ai.error} />}
       {ai?.foods && (
-        <Group title="AI results">
-          {ai.foods.map((food, i) => (
-            <FoodRow key={i} name={food.name} ai detail={foodDetail(food)} calories={food.calories} onClick={() => onChoose(food)} />
-          ))}
-        </Group>
+        <Group title="AI results">{ai.foods.map(row)}</Group>
       )}
     </>
   )

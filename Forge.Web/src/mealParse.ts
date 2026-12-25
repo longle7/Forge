@@ -17,6 +17,8 @@ const AMOUNT = /^(a couple(?: of)?|a half|half(?: an?)?|\d+\/\d+|\d+(?:\.\d+)?|[
 
 const UNITS = new Set(['slice', 'cup', 'tbsp', 'tsp', 'g', 'oz', 'piece', 'bowl', 'can', 'bottle', 'scoop', 'glass', 'small', 'medium', 'large'])
 const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', ounce: 'oz' }
+const MEASURES = new Set<string | undefined>(['cup', 'tbsp', 'tsp', 'g', 'oz']) // the rest count things
+const SIZES = new Set(['small', 'medium', 'large'])
 const GRAMS_PER_OZ = 28.35
 // More than anyone eats at once, in any unit (1,000 g is a kilo): left to Claude, or to you.
 const MAX_AMOUNT = 1000
@@ -70,6 +72,31 @@ function amountOf(word: string): number | undefined {
   const [top, bottom] = word.split('/')
   const value = bottom ? Number(top) / Number(bottom) : /^\d/.test(word) ? Number(word) : NUMBERS[word.replace(/ of$/, '').replace(/^half an?$/, 'half')]
   return value && value > 0 && value <= MAX_AMOUNT ? value : undefined // "1/0" isn't an amount, nor is a million eggs
+}
+
+/**
+ * How many of a serving an amount comes to: "2 eggs" is 2 of "1 large", "10 crackers" 2 of "5 crackers", "a grapefruit"
+ * 2 of "0.5 fruit". Undefined when the serving can't tell: "10 grapes" isn't 10 cups.
+ */
+function servingsSaid({ amount, unit }: Said, serving: string): number | undefined {
+  const portion = portionUnit(serving)
+  if (!portion) return undefined
+  // "1 small box" of raisins isn't one raisin, nor "1 medium serving" of fries one fry.
+  const items = !MEASURES.has(portion.unit) && !/\b(?:box|serving)\b/.test(serving)
+  if (unit && !SIZES.has(unit) ? portion.unit !== unit : !items) return undefined
+  const servings = amount / portion.count
+  return Math.round(servings * 100) / 100 || servings
+}
+
+/**
+ * A search with an amount in front ("2 eggs"): the food to look for, and how many of its serving that comes to (1 when
+ * the serving can't tell). Only for an everyday food, as a number can be part of a name: "7 up" is searched as typed.
+ */
+export function searchedFor(q: string): { food: string; servings: (serving: string) => number } {
+  const amount = said(q)
+  const [best] = amount.counted ? matchEveryday(amount.food) : []
+  // With a unit it's surely an amount ("2 slices of cheese"); a bare number needs the food's whole name.
+  return best && (amount.unit || best.best[2] === 2) ? { food: amount.food, servings: (serving) => servingsSaid(amount, serving) ?? 1 } : { food: q, servings: () => 1 }
 }
 
 const scanned = (f: ScannedFood & { servings: number }): ScannedFood => ({

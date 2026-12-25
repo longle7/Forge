@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FoodEntry } from './api'
-import { parseMeal } from './mealParse'
+import { parseMeal, searchedFor } from './mealParse'
 
 const recent = (over: Partial<FoodEntry>): FoodEntry => ({
   id: 'f', date: '2026-12-13', meal: 'lunch', name: 'Big Mac', serving: '1 sandwich (219 g)', servings: 1, calories: 590, protein: 25, carbs: 46, fat: 34, source: 'voice', ...over,
@@ -79,6 +79,35 @@ describe('parseMeal', () => {
       '150g chicken breast and 1 cup broccoli', 'a large latte', 'salad with ranch dressing', 'a handful of almonds',
     ]
     expect(phrases.filter((p) => !parseMeal(p, []).confident)).toEqual(['a bowl of oatmeal with blueberries', 'a big mac and fries', 'a handful of almonds'])
+  })
+})
+
+describe('searchedFor', () => {
+  it('takes an amount off the front of an everyday food', () => {
+    const searched = (q: string) => searchedFor(q).food
+    expect(['2 eggs', '10 grapes', 'half an avocado', '2 slices of cheese', '100g chicken'].map(searched)).toEqual(['eggs', 'grapes', 'avocado', 'cheese', 'chicken'])
+    // A number or an "a" that's part of the name, or of something it doesn't know, stays.
+    for (const q of ['7 up', '3 musketeers', '100 grand', '2% milk', 'half and half', 'half baked', 'one bar', '12 grain bread', '0689544083016', 'eggs']) expect(searched(q)).toBe(q)
+  })
+
+  it.each([
+    ['2 eggs', '1 large (50 g)', 2],
+    ['half an avocado', '1 avocado (201 g)', 0.5],
+    ['2 large bananas', '1 medium (118 g)', 2],
+    ['2 slices of bread', '1 slice (29 g)', 2],
+    ['3 cups of rice', '1 cup (158 g)', 3],
+    ['10 crackers', '5 crackers (14.9 g)', 2], // a serving that's several, or part of one
+    ['a grapefruit', '0.5 fruit (123 g)', 2],
+    ['2 meatballs', '3 pieces (56 g)', 0.67],
+    ['10 grapes', '1 cup (151 g)', 1], // a serving that can't tell: one of it
+    ['3 eggs', '100 g', 1],
+    ['10 raisins', '1 small box (43 g)', 1],
+    ['10 fries', '1 medium serving (117 g)', 1],
+    ['2 slices of tomato', '1 medium (123 g)', 1],
+    ['100g eggs', '1 large (50 g)', 1],
+    ['chicken breast', '0.5 breast (86 g)', 1], // no amount typed
+  ])('“%s” is so many of “%s”: %s', (q, serving, servings) => {
+    expect(searchedFor(q).servings(serving)).toBe(servings)
   })
 })
 

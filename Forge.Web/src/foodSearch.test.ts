@@ -150,12 +150,28 @@ describe('food search', () => {
 
   it('lists Open Food Facts products sold in the US first among equal matches', async () => {
     fake = { off: { hits: [
-      { product_name: 'Peanut butter', brands: ['xx:calve'], countries_tags: ['en:netherlands'], nutriments: { 'energy-kcal_100g': 600 } },
-      { product_name: 'Peanut butter', brands: ['xx:jif'], countries_tags: ['en:canada', 'en:united-states'], nutriments: { 'energy-kcal_100g': 590 } },
-      { product_name: 'Peanut butter', brands: ['xx:skippy'], countries_tags: ['en:united-states'], nutriments: { 'energy-kcal_100g': 590 } },
+      { product_name: 'Peanut butter', brands: ['xx:calve'], countries: ['en:netherlands'], nutriments: { 'energy-kcal_100g': 600 } },
+      { product_name: 'Peanut butter', brands: ['xx:jif'], countries: ['en:canada', 'en:united-states'], nutriments: { 'energy-kcal_100g': 590 } },
+      { product_name: 'Peanut butter', brands: ['xx:skippy'], countries: ['en:united-states'], nutriments: { 'energy-kcal_100g': 590 } },
       { product_name: 'Peanut butter', brands: ['xx:duerrs'], nutriments: { 'energy-kcal_100g': 600 } },
     ] } }
     expect((await search('peanut butter')).map((f) => f.brand)).toEqual(['Jif', 'Skippy', 'Calve', 'Duerrs'])
+    // Its search sends them as `countries`; asked for `countries_tags`, it sends nothing.
+    expect(requests.find((r) => r.url.host === 'search.openfoodfacts.org')!.url.searchParams.get('fields')!.split(',')).toContain('countries')
+  })
+
+  it('finds a product by its brand, and puts one named only with its brand after those that say what they are', async () => {
+    const chobani = (product_name: string) => ({ product_name, brands: ['xx:chobani'], nutriments: { 'energy-kcal_100g': 60 } })
+    fake = { off: { hits: [chobani('Chobani'), chobani('Greek Yogurt, Strawberry'), chobani('Chobani Flip'), { ...chobani('Skyr'), brands: ['xx:siggi-s'] }] } }
+    expect((await search('chobani')).map((f) => f.name)).toEqual(['Chobani Flip', 'Greek Yogurt, Strawberry', 'Chobani', 'Skyr'])
+    expect((await search('chobani greek yogurt'))[0].name).toBe('Greek Yogurt, Strawberry')
+  })
+
+  it('among equal matches, puts foods that say all their macros first, then a real serving before 100 g', async () => {
+    const macros = { 'energy-kcal_100g': 257, proteins_100g: 12, carbohydrates_100g: 20, fat_100g: 15 }
+    const bigMac = (brand: string, nutriments: object, serving_quantity?: number) => ({ product_name: 'Big Mac', brands: [`xx:${brand}`], nutriments, serving_quantity })
+    fake = { off: { hits: [bigMac('no-fat', { ...macros, fat_100g: undefined }, 219), bigMac('per-100-g', macros), bigMac('whole', macros, 219)] } }
+    expect((await search('big mac')).map((f) => [f.brand, f.serving, f.fat])).toEqual([['Whole', '219 g', 32.9], ['Per 100 G', '100 g', 15], ['No Fat', '219 g', 0]])
   })
 
   it('finds Open Food Facts foods when USDA is down', async () => {
@@ -251,6 +267,13 @@ describe('ranking', async () => {
     ['egg powder', 'Egg, whole, dried, powder', 'Egg, whole, raw'], // unless that's what was searched for
   ])('for “%s”, %s before %s', (query, better, worse) => {
     expect(compare(score(query, generic(better)), score(query, generic(worse)))).toBeGreaterThan(0)
+  })
+
+  it('for “chicken”, chicken before a brand with chicken in its name', () => {
+    const strips = { name: 'Grilled chicken strips', brand: 'Tyson', generic: false }
+    const tuna = { name: 'Tuna', brand: 'Chicken of the Sea', generic: false }
+    expect(compare(score('chicken', strips), score('chicken', tuna))).toBeGreaterThan(0)
+    expect(score('chicken of the sea tuna', tuna)[2]).toBe(2) // the brand and the name, exactly
   })
 
   it.each([
@@ -368,7 +391,7 @@ describe('odd answers', () => {
       offFood('Granola C', undefined, { serving_quantity: '45', serving_size: '1/2 cup (45 g)' }), // a number as text, as OFF sometimes sends
     ] } }
     const foods = await search('granola')
-    expect(foods.map((f) => [f.name, f.serving, f.calories])).toEqual([['Granola A', '100 g', 100], ['Granola B', '100 g', 100], ['Granola C', '1/2 cup (45 g)', 45]])
+    expect(foods.map((f) => [f.name, f.serving, f.calories])).toEqual([['Granola C', '1/2 cup (45 g)', 45], ['Granola A', '100 g', 100], ['Granola B', '100 g', 100]])
   })
 
   it('USDA per 100 ml is shown in ml, and an unknown unit is per 100 g', async () => {
