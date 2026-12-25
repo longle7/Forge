@@ -102,8 +102,9 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
         <Sheet title={step.kind === 'voice' ? 'Voice Logging' : 'Photo Logging'} onClose={close}>
           <p>
             {step.kind === 'voice'
-              ? "To work out what you ate, Forge sends what you said, as text, to Anthropic's Claude. It isn't stored: only the foods you choose to log are saved."
-              : "To read a label or recognize your food, Forge sends the photo to Anthropic's Claude. The photo isn't stored: only the foods you choose to log are saved."}
+              ? "To work out what you ate, Forge sends what you said, as text, to Anthropic's Claude."
+              : "To read a label or recognize your food, Forge sends the photo to Anthropic's Claude."}{' '}
+            Forge keeps only the foods you choose to log, and Anthropic normally deletes what it was sent within 30 days.
           </p>
           <button
             onClick={() => {

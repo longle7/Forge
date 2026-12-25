@@ -80,6 +80,12 @@ describe('your Claude API key', () => {
     expect(screen.queryByRole('button', { name: /Say a Meal/ })).toBeNull()
   })
 
+  it.each(['/privacy', '/support'])('can stay when the app is deleted, and %s says how to remove it', async (page) => {
+    await openApp(page)
+    const words = (await screen.findByText(/Erase All Data removes everything/)).textContent
+    expect(words).toContain("except your Claude API key, which can stay in the iPhone's Keychain: remove it first, with Settings → Claude API key → Remove Key.")
+  })
+
   it('is never in a backup or an export', async () => {
     await open(OLD)
     for (const name of ['Back Up All Data', 'Export My Data (CSV)']) {

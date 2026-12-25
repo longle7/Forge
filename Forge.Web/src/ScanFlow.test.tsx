@@ -5,7 +5,7 @@ import type { FoodEntry } from './api'
 import { describeMeal, scanLabel, type ScannedFood } from './claude'
 import type { TextBox } from './labelParse'
 import { BarcodeScanner, shrinkPhoto } from './photo'
-import { food, fullPhone, saved } from './seed.testutil'
+import { food, fullPhone, reopenApp, saved } from './seed.testutil'
 import { get } from './store'
 import { openApp } from './testUi'
 
@@ -47,7 +47,7 @@ async function open({ key = false, consent = true, foodLog = [] as FoodEntry[] }
     seed: () => {
       saved({ foodLog })()
       if (key) localStorage.setItem('forge.claudeKey', 'sk-ant-test')
-      if (consent) localStorage.setItem('forge.scanConsent', '1')
+      if (consent) localStorage.setItem('forge.scanConsent', '2')
     },
   })
 }
@@ -129,7 +129,18 @@ describe('Scan a Label', () => {
     expect(BarcodeScanner.readText).not.toHaveBeenCalled()
     fireEvent.click(within(consent).getByRole('button', { name: 'Continue' }))
     expect(await screen.findByRole('dialog', { name: 'Check and Log' })).toBeTruthy()
-    expect(localStorage.getItem('forge.scanConsent')).toBe('1')
+    expect(localStorage.getItem('forge.scanConsent')).toBe('2')
+  })
+
+  it('asks again if you agreed before it said how long Anthropic keeps the photo, as the policy does too', async () => {
+    vi.mocked(BarcodeScanner.readText).mockResolvedValue({ boxes: CLEAR_LABEL })
+    await open({ consent: false })
+    localStorage.setItem('forge.scanConsent', '1') // to "The photo isn't stored"
+    await choosePhoto()
+    const consent = await screen.findByRole('dialog', { name: 'Photo Logging' })
+    expect(consent.textContent).toContain('Forge keeps only the foods you choose to log, and Anthropic normally deletes what it was sent within 30 days.')
+    await reopenApp('/privacy')
+    expect((await screen.findByText(/Under its commercial terms/)).textContent).toContain('it normally deletes them within 30 days')
   })
 })
 
