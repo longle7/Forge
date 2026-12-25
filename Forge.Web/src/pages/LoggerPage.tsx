@@ -6,6 +6,7 @@ import { Card, dangerButton, field, Notice, plainButton, primaryButton, Sheet, S
 import { leaveSuperset, loadDraft, replaceExercise, restsAfter, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
 import { FULL_GYM, swapsFor } from '../equipment'
 import { ExercisePicker } from '../ExercisePicker'
+import { syncHealth } from '../health'
 import { LiftIcon } from '../LiftFigure'
 import { equipmentOf } from '../lifts'
 import { ExerciseMenu, SetMenu, type ExerciseAction } from '../LoggerMenus'
@@ -297,6 +298,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     setMessage(undefined)
     try {
       await saveWorkout(pending.id, workout)
+      void syncHealth(true).catch(() => {}) // what the Watch recorded of it, if that's in Health already
       close(`/workouts/history/${pending.id}`, !pending.editing)
     } catch (error) {
       setSaving(false)

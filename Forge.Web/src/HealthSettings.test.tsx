@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addExercise, input } from './pages/workouts.testutil'
 import { Health, newPhone, putData, saved } from './testPhone'
 import { openApp } from './testUi'
 
@@ -44,6 +45,39 @@ beforeEach(() => {
   newPhone()
 })
 afterEach(() => vi.useRealTimers())
+
+// Regression: the Watch's workout came in before yours was saved, and the session was in your history twice.
+describe('a workout the Watch recorded, too', () => {
+  const lifts = { uuid: 'LIFT', activity: 'strength', start: time(12, 2), end: time(12, 55), source: 'Workout', activeCalories: 380, avgHeartRate: 118, maxHeartRate: 160 }
+
+  it('is one workout once you finish it, with your sets and the Watch’s numbers', async () => {
+    await open('/workouts', CONNECTED)
+    await tap('Start Workout')
+    await screen.findByRole('textbox', { name: 'Workout name' })
+    await addExercise('Push Up')
+    fireEvent.change(input('Set 1 reps'), { target: { value: '20' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Set 1 done' }))
+
+    healthHas([lifts])
+    vi.setSystemTime(time(12, 57))
+    document.dispatchEvent(new Event('visibilitychange')) // back from ending it on the Watch
+    await waitFor(() => expect(runs()).toEqual(['lift']))
+    vi.setSystemTime(time(13))
+    await tap('Finish Workout')
+    expect(await screen.findByText('Workout saved')).toBeTruthy()
+    await waitFor(() => expect(saved('workouts')).toEqual([expect.objectContaining({ source: 'forge', activeCalories: 380, avgHeartRate: 118, sets: [expect.objectContaining({ reps: 20 })] })]))
+    expect(await screen.findAllByText(/118/)).toBeTruthy() // the average heart rate, on its page
+  })
+
+  it('is one workout once you log it afterwards', async () => {
+    const watched = { id: 'lift', name: 'Strength Training', startedAt: new Date(time(11, 3)).toISOString(), finishedAt: new Date(time(11, 58)).toISOString(), sets: [], source: 'health', activity: 'strength', activeCalories: 380 }
+    await open('/workouts/log', CONNECTED, { workouts: [watched] })
+    await screen.findByRole('heading', { level: 1, name: 'Log Past Workout' })
+    await addExercise('Push Up')
+    await tap('Save') // an hour that just ended, 11 to 12
+    await waitFor(() => expect(saved('workouts')).toEqual([expect.objectContaining({ source: 'forge', activeCalories: 380, sets: expect.arrayContaining([expect.objectContaining({ exerciseId: expect.any(Number) })]) })]))
+  })
+})
 
 describe('Settings → Apple Health', () => {
   it('connects, bringing in workouts, calories, and weights; Sync Now adds only what is new; then stops syncing', async () => {

@@ -1,7 +1,9 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getActivity, getExercises, getWeighIns, getWorkouts, saveActivity, saveWeighIn, saveWorkout, saveWorkoutHealth, type Exercise, type HeartRatePoint, type WeighIn, type Workout, type WorkoutHealth, type WorkoutInput } from './api'
+import { deleteWorkout, getActivity, getExercises, getWeighIns, saveActivity, saveWeighIn, saveWorkout, saveWorkoutHealth, type Exercise, type HeartRatePoint, type WeighIn, type Workout, type WorkoutHealth, type WorkoutInput } from './api'
 import { read, readJson, write } from './cache'
 import { addDays, localDate } from './dates'
+import { get } from './store'
+import { isCardioSet } from './workouts'
 
 /** A workout from Apple Health (plugins/health), recorded by the Apple Watch or another app. Times in ms since 1970. */
 export interface WatchWorkout {
@@ -120,7 +122,7 @@ const NAMES: Record<string, string> = {
  * The workout you logged in Forge that an Apple Health workout is the same session as: they overlap by at least half
  * of the shorter one. Workouts that came from Health themselves don't count.
  */
-export function matchWorkout(watch: WatchWorkout, workouts: Workout[]): Workout | undefined {
+export function matchWorkout(watch: Pick<WatchWorkout, 'start' | 'end'>, workouts: Workout[]): Workout | undefined {
   let best: { workout: Workout; overlap: number } | undefined
   for (const workout of workouts) {
     if (workout.source === 'health') continue
@@ -129,6 +131,25 @@ export function matchWorkout(watch: WatchWorkout, workouts: Workout[]): Workout 
     if (overlap > 0 && overlap >= Math.min(end - start, watch.end - watch.start) / 2 && (!best || overlap > best.overlap)) best = { workout, overlap }
   }
   return best?.workout
+}
+
+const hasWatchNumbers = (w: WorkoutHealth) => (w.activeCalories ?? w.avgHeartRate ?? w.maxHeartRate ?? undefined) !== undefined
+
+/**
+ * Puts a Watch workout where it belongs, so one session is one workout: its calories and heart rate go to the one you
+ * logged in Forge at the same time, or else it's one of its own. One that's in already (not `isNew`) came before you
+ * finished yours: it joins yours now, unless it has a distance or time that yours doesn't. Numbers yours has already are
+ * never written over; both stay then.
+ */
+function placeWatchWorkout(watch: Workout, isNew: boolean): Promise<unknown>[] {
+  const yours = matchWorkout({ start: Date.parse(watch.startedAt), end: Date.parse(watch.finishedAt) }, get('workouts'))
+  const hasItsSets = () => watch.sets.every((s) => isCardioSet(s) && yours?.sets.some((y) => y.exerciseId === s.exerciseId && (y.distance || !s.distance)))
+  if (yours && !hasWatchNumbers(yours) && (isNew || hasItsSets())) {
+    const { activeCalories, avgHeartRate, maxHeartRate, heartRate } = watch
+    const joined = saveWorkoutHealth(yours.id, { activeCalories, avgHeartRate, maxHeartRate, heartRate })
+    return isNew ? [joined] : [joined, deleteWorkout(watch.id)]
+  }
+  return isNew ? [saveWorkout(watch.id, watch)] : []
 }
 
 /**
@@ -256,10 +277,10 @@ let syncing: Promise<number> | undefined
 /**
  * Brings in Apple Health workouts since the last sync (the last 30 days the first time): one that's the same session
  * as a workout you logged in Forge adds its calories and heart rate to it; any other becomes a workout of its own,
- * saved under Apple Health's ID so it's never added twice. Then the last week's active calories, for the calorie
- * budget (see dayBudget), and the last 30 days' weights from a smart scale, as weigh-ins on days without one. Runs when
- * the app opens or comes back (at most every 5 minutes) and from Settings → Sync Now (`force`). Resolves to how many
- * workouts came in or got Watch data.
+ * saved under Apple Health's ID so it's never added twice (see placeWatchWorkout). Then the last week's active calories,
+ * for the calorie budget (see dayBudget), and the last 30 days' weights from a smart scale, as weigh-ins on days without
+ * one. Runs when the app opens or comes back (at most every 5 minutes), and with `force` once you've saved a workout and
+ * from Settings → Sync Now. Resolves to how many workouts came in or got Watch data.
  */
 export function syncHealth(force = false): Promise<number> {
   if (!healthConnected()) return Promise.resolve(0)
@@ -271,8 +292,9 @@ export function syncHealth(force = false): Promise<number> {
 async function sync(): Promise<number> {
   const startedAt = Date.now()
   // A day of overlap: the Watch can hand a workout to the phone hours after it ended.
-  const since = (lastHealthSync() ?? startedAt - FIRST_SYNC_DAYS * 86_400_000) - 86_400_000
-  const [{ workouts: watch }, workouts, exercises] = await Promise.all([Health.workouts({ since }), getWorkouts(), getExercises()])
+  const last = lastHealthSync()
+  const since = (last ?? startedAt - FIRST_SYNC_DAYS * 86_400_000) - 86_400_000
+  const [{ workouts: watch }, exercises] = await Promise.all([Health.workouts({ since }), getExercises()])
   const seen = new Set(readJson<string[]>(SEEN_KEY) ?? [])
   const failedBefore = read(HEART_RATE_FAILED_KEY)
   const fresh: { w: WatchWorkout; id: string; points: HeartRatePoint[] }[] = []
@@ -281,6 +303,9 @@ async function sync(): Promise<number> {
     // Already in (Health can list one twice), still going, or ending before it starts (another app's mistake).
     if (seen.has(id) || w.end > startedAt || !(w.end > w.start)) continue
     seen.add(id)
+    // With no sync before this one, after a restore, Health also lists those that joined yours before: they're in already.
+    const joined = last ? undefined : matchWorkout(w, get('workouts'))
+    if (joined && hasWatchNumbers(joined)) continue
     const points = await Health.heartRate({ start: w.start, end: w.end }).then(
       (r) => r.points,
       (error) => {
@@ -293,14 +318,16 @@ async function sync(): Promise<number> {
     )
     fresh.push({ w, id, points })
   }
-  // Saved all together, with nothing awaited in between: store.ts writes changes made together as one write of the
-  // file, not one each (a first sync can bring in dozens). The same for the calories and weights below.
-  await Promise.all(
-    fresh.map(({ w, id, points }) => {
-      const match = matchWorkout(w, workouts)
-      return match ? saveWorkoutHealth(match.id, workoutHealth(w, points)) : saveWorkout(id, toForgeWorkout(w, exercises, points))
-    }),
-  )
+  const incoming = fresh.map(({ w, id, points }): Workout => ({ id, ...toForgeWorkout(w, exercises, points) }))
+  // Watch workouts already in, from the time of one of yours that has no Watch numbers. Times are compared as they're
+  // saved, as text: reading them all as dates, for each Watch workout, would hold up the app after a few years.
+  const bare = get('workouts').filter((w) => w.source !== 'health' && !hasWatchNumbers(w))
+  const early = get('workouts').filter((w) => w.source === 'health' && bare.some((b) => b.startedAt < w.finishedAt && b.finishedAt > w.startedAt))
+  // The longest first, so a cooldown doesn't take the place of the lifts before it. Saved all together, with nothing
+  // awaited in between: store.ts writes changes made together as one write of the file, not one each (a first sync can
+  // bring in dozens). The same for the calories and weights below.
+  const length = (w: Workout) => Date.parse(w.finishedAt) - Date.parse(w.startedAt)
+  await Promise.all([...incoming, ...early].sort((a, b) => length(b) - length(a)).flatMap((w) => placeWatchWorkout(w, incoming.includes(w))))
   write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a day of overlap
   write(SYNCED_KEY, String(startedAt))
   write(HEART_RATE_FAILED_KEY, null)

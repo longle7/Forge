@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Exercise, Workout } from './api'
+import { saveWorkout, type Exercise, type Workout, type WorkoutSet } from './api'
 import { addDays, localDate } from './dates'
-import { disconnectHealth, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
+import { disconnectHealth, healthRestored, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
 import { eraseAll, get, openStore } from './store'
 import { workoutTotals } from './workouts'
 
@@ -276,6 +276,70 @@ describe('syncHealth', () => {
     health.workouts.mockResolvedValue({ workouts: [run('back', hoursAgo(2), -30), run('zero', hoursAgo(2), 0), run('going', NOW - 60_000, 30), run('ok', hoursAgo(4))] })
     expect(await syncHealth(true)).toBe(1)
     expect(get('workouts').map((w) => w.id)).toEqual(['ok'])
+  })
+
+  describe('one session is one workout', () => {
+    const lifts = (uuid: string, start: number, minutes = 60, activeCalories = 400): WatchWorkout => ({ ...run(uuid, start, minutes), activity: 'strength', activeCalories, avgHeartRate: 120, maxHeartRate: 155 })
+    const BENCH: WorkoutSet = { exerciseId: 1, weight: 185, reps: 5 }
+    const finish = (start: number, minutes = 60, sets = [BENCH]) =>
+      saveWorkout('push', { name: 'Push Day', startedAt: new Date(start).toISOString(), finishedAt: new Date(start + minutes * 60_000).toISOString(), sets })
+    const calories = () => Object.fromEntries(get('workouts').map((w) => [w.id, w.activeCalories]))
+
+    // Regression: the Watch's workout came in while you were still logging yours, and then there were two for good.
+    it("a Watch workout that came in before you finished yours joins it, in one write, and doesn't come back", async () => {
+      health.workouts.mockResolvedValue({ workouts: [lifts('W', hoursAgo(2))] })
+      health.heartRate.mockResolvedValue({ points: [{ s: 0, bpm: 110 }] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ w: 400 })
+      await finish(hoursAgo(2.1), 70)
+      saves.length = 0
+      await syncHealth(true)
+      expect(get('workouts')).toEqual([expect.objectContaining({ id: 'push', source: 'forge', name: 'Push Day', sets: [BENCH], activeCalories: 400, avgHeartRate: 120, maxHeartRate: 155, heartRate: [{ s: 0, bpm: 110 }] })])
+      expect(saves).toEqual(['workouts'])
+      expect(await syncHealth(true)).toBe(0)
+      expect(get('workouts')).toHaveLength(1)
+    })
+
+    it('joins a workout you finish while the sync is still reading Health', async () => {
+      health.workouts.mockResolvedValue({ workouts: [lifts('W', hoursAgo(2))] })
+      health.heartRate.mockImplementation(() => finish(hoursAgo(2)).then(() => ({ points: [] })))
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400 })
+    })
+
+    it('never writes over the numbers yours has: the longest Watch workout gives them, and any other stays its own', async () => {
+      health.workouts.mockResolvedValue({ workouts: [lifts('cooldown', hoursAgo(1.1), 5, 15)] })
+      await syncHealth(true)
+      await finish(hoursAgo(2.1), 70)
+      health.workouts.mockResolvedValue({ workouts: [run('warmup', hoursAgo(2.1), 6, { activeCalories: 50 }), lifts('W', hoursAgo(2), 50), lifts('cooldown', hoursAgo(1.1), 5, 15)] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400, warmup: 50, cooldown: 15 })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400, warmup: 50, cooldown: 15 })
+    })
+
+    it('a Watch workout that joined yours before a backup was made is not brought in again by restoring it', async () => {
+      await finish(hoursAgo(2))
+      health.workouts.mockResolvedValue({ workouts: [lifts('W', hoursAgo(2))] })
+      await syncHealth(true)
+      healthRestored(get('workouts'))
+      health.workouts.mockResolvedValue({ workouts: [lifts('W', hoursAgo(2), 60, 412)] }) // Health has added to it since
+      expect(await syncHealth(true)).toBe(0)
+      expect(calories()).toEqual({ push: 400 })
+    })
+
+    // A run comes in with its distance, which must not go with it.
+    it.each([
+      { yours: 'has the run, too', sets: [BENCH, { exerciseId: 36, weight: 0, reps: 0, distance: 3, durationSeconds: 1800 }], left: { push: 300 } },
+      { yours: 'has its time but no distance', sets: [{ exerciseId: 36, weight: 0, reps: 0, durationSeconds: 1800 }], left: { push: undefined, r: 300 } },
+      { yours: 'has no run', sets: [BENCH], left: { push: undefined, r: 300 } },
+    ])('a run that came in before you finished joins yours only if nothing is lost: yours $yours', async ({ sets, left }) => {
+      health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })] })
+      await syncHealth(true)
+      await finish(hoursAgo(2), 60, sets)
+      await syncHealth(true)
+      expect(calories()).toEqual(left)
+    })
   })
 
   it('leaves out days with no or negative active calories, and caps a glitch', async () => {

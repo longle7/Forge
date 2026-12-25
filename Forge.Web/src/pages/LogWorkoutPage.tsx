@@ -4,6 +4,7 @@ import { randomId, saveWorkout } from '../api'
 import { field, Notice, Page, plainButton } from '../components'
 import { localDate, localTime, parseDateTime } from '../dates'
 import { builderToSets, hasEmptySet, hasSetWithoutReps, workoutName, type DraftExercise } from '../draft'
+import { syncHealth } from '../health'
 import { haptic } from '../notify'
 import { useAction, useNow } from '../usePolling'
 import { WorkoutBuilder } from '../WorkoutBuilder'
@@ -43,6 +44,7 @@ export default function LogWorkoutPage() {
     if (finishedAt.getTime() > Date.now()) return setError('That ends in the future. Pick an earlier start or a shorter length.')
     void run(async () => {
       await saveWorkout(id, { name: name?.trim() || automaticName, startedAt: startedAt.toISOString(), finishedAt: finishedAt.toISOString(), sets: builderToSets(exercises) })
+      void syncHealth(true).catch(() => {}) // what the Watch recorded of it, if that's in Health already
       void haptic('success')
       navigate(`/workouts/history/${id}`, { replace: true })
     })
