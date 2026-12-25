@@ -16,6 +16,7 @@ import {
   restsAfter,
   routineDraft,
   routineToBuilder,
+  routineUpdate,
   sameName,
   separateFromNext,
   supersetWithNext,
@@ -222,6 +223,51 @@ it('routineDraft keeps the sets, reps, kinds, supersets, and each set’s weight
     },
     { exerciseId: RUNNING, sets: [{ weight: '', reps: '', distance: '', time: '', done: false }] },
   ])
+})
+
+describe('routineUpdate, with today’s sets', () => {
+  const [BENCH, ROW, FLY, CURL] = [1, 13, 5, 28]
+  type Lift = [weight: number, reps: number, kind?: SetKind]
+  const lift = (exerciseId: number, ...sets: Lift[]): WorkoutSet[] => sets.map(([weight, reps, kind]) => ({ exerciseId, weight, reps, kind }))
+  /** An exercise as you left it in the logger; null: a set not checked off. */
+  const did = (exerciseId: number, ...sets: (Lift | null)[]): DraftExercise => ({
+    exerciseId,
+    sets: sets.map((set) => ({ weight: String(set?.[0] ?? 100), reps: String(set?.[1] ?? 5), kind: set?.[2], done: !!set })),
+  })
+  const text = (sets: WorkoutSet[]) => sets.map((s) => `${s.exerciseId}: ${s.kind ?? ''}${s.weight} × ${s.reps}`)
+  const [W, D] = ['warmup', 'drop'] as const
+
+  it.each([
+    { name: 'one bad set lowers nothing', routine: lift(BENCH, [135, 8], [135, 8], [135, 8]), today: [did(BENCH, [135, 8], [135, 8], [135, 6])] },
+    { name: 'exactly the routine', routine: lift(BENCH, [135, 10], [135, 8], [135, 6]), today: [did(BENCH, [135, 10], [135, 8], [135, 6])] },
+    { name: 'nothing but skipped sets', routine: lift(BENCH, [135, 8], [135, 8]), today: [did(BENCH, [135, 8], null)] },
+    { name: 'another distance and time: a routine starts cardio from last time’s', routine: [{ exerciseId: RUNNING, weight: 0, reps: 0, distance: 3, durationSeconds: null }], today: [{ exerciseId: RUNNING, sets: [{ weight: '', reps: '', distance: '3.1', time: '27:00', done: true }] }] },
+  ])('changes nothing after $name', ({ routine, today }) => {
+    const { sets, changed, added } = routineUpdate(routine, today)
+    expect([changed, added, sets]).toEqual([[], [], routine])
+  })
+
+  it.each([
+    { name: 'goals go down only to the most you did at that weight', routine: lift(BENCH, [135, 8], [135, 8], [135, 8]), today: did(BENCH, [135, 6], [135, 6], [135, 5]), expected: lift(BENCH, [135, 6], [135, 6], [135, 6]) },
+    { name: 'a new weight keeps the goals you met in another set', routine: lift(BENCH, [135, 8], [135, 8]), today: did(BENCH, [140, 8], [140, 6]), expected: lift(BENCH, [140, 8], [140, 8]) },
+    { name: 'a set you skipped goes along with the others', routine: lift(BENCH, [135, 8], [135, 8]), today: did(BENCH, [140, 8], null), expected: lift(BENCH, [140, 8], [140, 8]) },
+    { name: 'a set of another weight you skipped stays, in its place', routine: lift(BENCH, [135, 8], [145, 6], [155, 4]), today: did(BENCH, [135, 8], null, [160, 4]), expected: lift(BENCH, [135, 8], [145, 6], [160, 4]) },
+    { name: 'a set more goes after the others like it', routine: lift(BENCH, [135, 8], [95, 12, D]), today: did(BENCH, [45, 10, W], [135, 8], [135, 7], [95, 12, D]), expected: lift(BENCH, [45, 10, W], [135, 8], [135, 8], [95, 12, D]) },
+  ])('$name', ({ routine, today, expected }) => {
+    const { sets, changed } = routineUpdate(routine, [today])
+    expect(text(sets)).toEqual(text(expected))
+    expect(changed).toEqual([BENCH])
+  })
+
+  it('keeps the exercises you skipped, a lift that is in it twice each for itself, and adds new ones at the end', () => {
+    const routine = [...lift(BENCH, [225, 5]), ...lift(ROW, [135, 8]).map((s) => ({ ...s, superset: 1 })), ...lift(CURL, [30, 12]).map((s) => ({ ...s, superset: 1 })), ...lift(BENCH, [185, 10])]
+    const pair = [did(FLY, [30, 12], [30, 10]), did(RUNNING - 1, [50, 15])].map((e) => ({ ...e, superset: 1 }))
+    const { sets, changed, added, kept } = routineUpdate(routine, [did(BENCH, null), { ...did(ROW, null), superset: 1 }, did(BENCH, [190, 10]), ...pair, did(CURL + 1, null)])
+
+    expect(text(sets)).toEqual(['1: 225 × 5', '13: 135 × 8', '28: 30 × 12', '1: 190 × 10', '5: 30 × 12', '5: 30 × 12', '35: 50 × 15'])
+    expect({ changed, added, kept }).toEqual({ changed: [BENCH], added: [FLY, 35], kept: 3 })
+    expect(sets.map((s) => s.superset)).toEqual([undefined, 1, 1, undefined, 2, 2, 2]) // a superset of its own, not the routine's
+  })
 })
 
 describe('supersets', () => {

@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router'
 import { readJson, write } from './cache'
 import { randomId, type PlanDay, type PlanExercise, type Routine, type SetKind, type Workout, type WorkoutInput, type WorkoutSet } from './api'
-import { atLastWeights, formatClock, groupSets, isCardioSet, parseDuration } from './workouts'
+import { atLastWeights, formatClock, groupSets, isCardioSet, parseDuration, role } from './workouts'
 
 /**
  * The workout in progress. It lives in localStorage until Finish saves it to your workouts, so a reload or a closed
@@ -125,6 +125,64 @@ export function routineDraft(routine: Routine, workouts: Workout[], now = new Da
     sets: e.sets.map((s) => (s.distance === undefined ? s : { ...s, distance: '', time: '' })),
   }))
   return { ...emptyDraft(now), name: routine.name, routineId: routine.id, exercises }
+}
+
+/** Each set's place among the warm-ups, working sets, or drop sets: "warmup 0", "working 0", "working 1". */
+const places = (sets: { kind?: SetKind | null }[]) => sets.map((set, i) => `${role(set)} ${sets.slice(0, i).filter((s) => role(s) === role(set)).length}`)
+
+/**
+ * A routine's sets after today's workout (`exercises`, as you left them in the logger). The sets you did replace its own,
+ * by their place; the ones you skipped stay, at the new weight if they had the same as one you did. Exercises it doesn't
+ * have go at the end, and one it has twice is matched each for itself. Cardio stays as it is: a routine starts it from
+ * last time's distance and time.
+ *
+ * A set's goal becomes the reps you did. When you fell short, it's the most you did at that weight, up to the old goal,
+ * so one bad set lowers nothing. `changed` and `added` are exercises, `kept` how many of its exercises you skipped.
+ * ponytail: a set you deleted in the logger, instead of leaving it unchecked, moves the ones after it up by one.
+ */
+export function routineUpdate(routine: WorkoutSet[], exercises: DraftExercise[]) {
+  const left = [...exercises]
+  const changed = new Set<number>()
+  let kept = 0
+  const sets = groupSets(routine).flatMap(({ exerciseId, sets: own }) => {
+    const at = left.findIndex((e) => e.exerciseId === exerciseId)
+    const today = at < 0 ? [] : left.splice(at, 1)[0].sets
+    const did = new Map<string, WorkoutSet>()
+    places(today).forEach((place, i) => {
+      const set = toSet(exerciseId, today[i])
+      if (set) did.set(place, set)
+    })
+    if (did.size === 0) {
+      kept++
+      return own
+    }
+
+    const most = (set: WorkoutSet) => Math.max(...[...did.values()].filter((s) => s.weight === set.weight && s.kind === set.kind).map((s) => s.reps))
+    const ownPlaces = places(own)
+    const next = own.map((set, i) => {
+      if (isCardioSet(set)) return set
+      const now = did.get(ownPlaces[i])
+      if (now) return { ...set, weight: now.weight, reps: Math.max(now.reps, Math.min(set.reps, most(now))), kind: now.kind }
+      const like = ownPlaces.find((place, j) => did.has(place) && role(own[j]) === role(set) && own[j].weight === set.weight)
+      return like ? { ...set, weight: did.get(like)!.weight } : set
+    })
+    // Sets it didn't have go after the last one like them; its first warm-ups go first.
+    for (const [place, set] of did) {
+      if (ownPlaces.includes(place)) continue
+      const last = next.map(role).lastIndexOf(role(set))
+      next.splice(last < 0 && role(set) !== 'warmup' ? next.length : last + 1, 0, { ...set, reps: most(set), superset: own[0].superset })
+    }
+
+    const values = (list: WorkoutSet[]) => String(list.map((s) => [s.weight, s.reps, s.kind ?? '']))
+    if (values(next) === values(own)) return own
+    changed.add(exerciseId)
+    return next
+  })
+
+  // Supersets of their own, not one of the routine's.
+  const highest = Math.max(0, ...routine.map((s) => s.superset ?? 0))
+  const added = atLastWeights(toSets(left.map((e) => ({ ...e, superset: e.superset && e.superset + highest }))), [], true)
+  return { sets: [...sets, ...added], changed: [...changed], added: [...new Set(added.map((s) => s.exerciseId))], kept }
 }
 
 /** A saved workout opened for editing: the same ID and times, every set checked off. */

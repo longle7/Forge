@@ -161,7 +161,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     saveDraft(undefined)
     void notifyRestEnd(undefined)
     void endWorkout()
-    navigate(to, { replace: true, state: finished ? { finished, routineId: draft.routineId } : undefined })
+    navigate(to, { replace: true, state: finished ? { finished, routineId: draft.routineId, exercises: draft.exercises } : undefined })
   }
 
   // A change to the sets means the workout isn't over yet: a new Finish sets the end time again.
