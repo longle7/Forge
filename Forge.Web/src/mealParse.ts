@@ -75,17 +75,25 @@ function amountOf(word: string): number | undefined {
 }
 
 /**
- * How many of a serving an amount comes to: "2 eggs" is 2 of "1 large", "10 crackers" 2 of "5 crackers", "a grapefruit"
- * 2 of "0.5 fruit". Undefined when the serving can't tell: "10 grapes" isn't 10 cups.
+ * How many of a serving an amount comes to: "2 eggs" is 2 of "1 large", "10 crackers" 2 of "5 crackers". Undefined when
+ * the serving can't tell: "10 grapes" isn't 10 cups.
  */
 function servingsSaid({ amount, unit }: Said, serving: string): number | undefined {
   const portion = portionUnit(serving)
   if (!portion) return undefined
-  // "1 small box" of raisins isn't one raisin, nor "1 medium serving" of fries one fry.
-  const items = !MEASURES.has(portion.unit) && !/\b(?:box|serving)\b/.test(serving)
-  if (unit && !SIZES.has(unit) ? portion.unit !== unit : !items) return undefined
+  // Not how many there are: "1 small box" of raisins, "1 medium serving" of fries, "2 slices" of a pizza, or "0.5 breast"
+  // of chicken, which most people call one.
+  const items = !MEASURES.has(portion.unit) && !/\b(?:box|serving|slices)\b/i.test(serving) && portion.count >= 1
+  const tells = (unit && portion.unit === unit) || ((!unit || SIZES.has(unit)) && items)
+  if (!tells) return undefined
   const servings = amount / portion.count
   return Math.round(servings * 100) / 100 || servings
+}
+
+/** `servingsSaid` for a food's own serving: one of it when that can't tell, which is sure only for "a coffee" or no amount. */
+function ownServings(part: Said, serving: string): { servings: number; sure: boolean } {
+  const servings = part.counted ? servingsSaid(part, serving) : 1
+  return { servings: servings ?? 1, sure: servings !== undefined || (part.amount === 1 && (portionUnit(serving)?.count ?? 1) === 1) }
 }
 
 /**
@@ -112,26 +120,29 @@ const scanned = (f: ScannedFood & { servings: number }): ScannedFood => ({
   sodium: f.sodium ?? null,
 })
 
-// One of your recent foods, named exactly ("eggs" for "Egg"), in the unit said or its own serving.
-function fromRecent({ amount, unit, food }: Said, recent: FoodEntry[]): { food: ScannedFood; sure: boolean } | undefined {
-  const fits = recent.flatMap((entry) => {
-    if (score(food, { name: entry.name, generic: true })[2] !== 2) return []
-    const serving = portionUnit(entry.serving)
-    if (unit && serving?.unit !== unit) return []
-    return [scanned({ ...entry, servings: unit ? amount / serving!.count : amount })]
-  })
+// One of your recent foods, named exactly ("egg" for "Eggs"), in the unit said or its own serving.
+function fromRecent(part: Said, recent: FoodEntry[]): { food: ScannedFood; sure: boolean } | undefined {
+  const [first, ...others] = recent.filter(
+    (entry) => score(part.food, { name: entry.name, generic: true })[2] === 2 && (!part.unit || portionUnit(entry.serving)?.unit === part.unit),
+  )
+  if (!first) return undefined
+  const { servings, sure } = ownServings(part, first.serving)
   // The same food logged in two servings, with no unit to choose between them, is a close second.
-  return fits.length ? { food: fits[0], sure: fits.length === 1 } : undefined
+  return { food: scanned({ ...first, servings }), sure: sure && others.length === 0 }
 }
 
 // The everyday food named, in the portion said: its own serving, else the one portion in that unit, else a plain one
 // ("1 cup", not "1 cup, mashed" and "1 cup, sliced"). g or oz weigh it.
-function fromEveryday({ amount, unit, food }: Said): { food: ScannedFood; sure: boolean } | undefined {
-  const [best, second] = matchEveryday(food)
+function fromEveryday(part: Said): { food: ScannedFood; sure: boolean } | undefined {
+  const { amount, unit } = part
+  const [best, second] = matchEveryday(part.food)
   if (!best) return undefined
   const clear = best.best[2] === 2 && second?.best[2] !== 2 // an exact name or alias, and no other
   const found = best.food
-  if (!unit) return { food: scanned(measuredFood(found, undefined, amount)), sure: clear }
+  if (!unit) {
+    const { servings, sure } = ownServings(part, found.serving)
+    return { food: scanned(measuredFood(found, undefined, servings)), sure: clear && sure }
+  }
   const units = foodUnits(found)
   const fits = units.filter((p) => portionUnit(p.label)?.unit === unit)
   const portion = fits[0]?.label === found.serving || fits.length === 1 ? fits[0] : fits.find((p) => portionUnit(p.label)!.bare)
