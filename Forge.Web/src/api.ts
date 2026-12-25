@@ -110,6 +110,7 @@ export interface Habit {
   archived: boolean
   createdAt: string
   checks: { date: string; count: number }[]
+  before?: { until: string; dailyTarget: number; days: number }[] // what it asked for before each change, oldest first, until (not on) that day
 }
 
 export type HabitInput = Pick<Habit, 'name' | 'emoji' | 'dailyTarget' | 'days' | 'archived'>
@@ -321,10 +322,15 @@ export const makeRestDay = (day: number) => {
 
 /** Every habit, archived ones too, in the order they were added. */
 export const getHabits = async () => [...get('habits')].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-/** Creates the habit or updates it; its check-offs stay. */
+/** Creates the habit or updates it; its check-offs stay, and the days so far go by the target and weekdays they had. */
 export async function saveHabit(id: string, input: HabitInput): Promise<Habit> {
   const existing = get('habits').find((h) => h.id === id)
-  const habit = { ...(existing ?? { id, createdAt: new Date().toISOString(), checks: [] }), ...input, name: input.name.trim(), emoji: input.emoji.trim() }
+  const today = localDate(new Date())
+  let before = existing?.before
+  // Changed again the same day, the first change says all there is to: what it asked for until today.
+  if (existing && (existing.dailyTarget !== input.dailyTarget || existing.days !== input.days) && before?.at(-1)?.until !== today)
+    before = [...(before ?? []), { until: today, dailyTarget: existing.dailyTarget, days: existing.days }]
+  const habit = { ...(existing ?? { id, createdAt: new Date().toISOString(), checks: [] }), ...input, name: input.name.trim(), emoji: input.emoji.trim(), before }
   await update('habits', (list) => upsert(list, (h) => h.id === id, habit))
   return habit
 }

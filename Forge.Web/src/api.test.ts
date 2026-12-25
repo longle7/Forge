@@ -181,6 +181,20 @@ describe('habits', () => {
     expect(edited).toMatchObject({ name: 'Long walk', archived: true, createdAt: NOW.toISOString(), checks: [{ date: '2026-12-13', count: 1 }] })
   })
 
+  it("keeps the target and weekdays from before you change them, once a day", async () => {
+    const latest = () => get('habits')[0]
+    await api.saveHabit('h', walk)
+    vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
+    await api.saveHabit('h', { ...latest(), name: 'Stroll' }) // the whole habit, as its sheet saves it
+    expect(latest().before).toBeUndefined()
+    await api.saveHabit('h', { ...latest(), dailyTarget: 2 })
+    await api.saveHabit('h', { ...latest(), dailyTarget: 3 }) // tried 2 first
+    vi.setSystemTime(new Date('2026-12-22T09:00:00Z'))
+    await api.saveHabit('h', { ...latest(), days: 62 })
+    await reopen()
+    expect(latest()).toMatchObject({ dailyTarget: 3, days: 62, before: [{ until: '2026-12-20', dailyTarget: 1, days: 127 }, { until: '2026-12-22', dailyTarget: 3, days: 127 }] })
+  })
+
   it('records one count a day, in date order, and 0 clears the day', async () => {
     await api.saveHabit('water', { ...walk, name: 'Water', dailyTarget: 8 })
     await api.saveHabit('other', walk)
