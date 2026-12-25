@@ -182,6 +182,7 @@ export interface FoodEntry extends Nutrition, Micros {
   date: string // YYYY-MM-DD it counts toward
   meal: Meal
   name: string
+  brand?: string // a product's: two brands of a food are two foods
   serving: string // "1 cup (227 g)"
   servings: number
   source: 'manual' | 'search' | 'label' | 'photo' | 'voice'
@@ -212,11 +213,12 @@ export interface FoodPortion {
   grams: number
 }
 
-/** A day's calories and protein (what Progress charts). */
+/** A day's calories and protein (what Progress charts), and the meals you logged something at. */
 export interface DayTotals {
   date: string
   calories: number
   protein: number
+  meals?: Meal[] // only from getFoodDays
 }
 
 /**
@@ -398,11 +400,11 @@ export const getFoodLog = async (date: string) => get('foodLog').filter((f) => f
 /** Each day's totals from `from` to `to`, oldest first (days with nothing logged are left out). */
 export const foodDaysPath = (from: string, to: string) => `/food-log/days?from=${from}&to=${to}`
 export async function getFoodDays(from: string, to: string): Promise<DayTotals[]> {
-  const days = new Map<string, DayTotals>()
+  const days = new Map<string, Required<DayTotals>>()
   for (const f of get('foodLog')) {
     if (f.date < from || f.date > to) continue
-    const day = days.get(f.date) ?? { date: f.date, calories: 0, protein: 0 }
-    days.set(f.date, { date: f.date, calories: day.calories + f.calories * f.servings, protein: day.protein + f.protein * f.servings })
+    const day = days.get(f.date) ?? { date: f.date, calories: 0, protein: 0, meals: [] }
+    days.set(f.date, { date: f.date, calories: day.calories + f.calories * f.servings, protein: day.protein + f.protein * f.servings, meals: [...new Set([...day.meals, f.meal])] })
   }
   return [...days.values()].sort((a, b) => a.date.localeCompare(b.date))
 }
@@ -413,7 +415,7 @@ export async function getFoodDays(from: string, to: string): Promise<DayTotals[]
 export async function getRecentFoods(): Promise<FoodEntry[]> {
   const foods = new Map<string, FoodEntry>()
   for (const entry of get('foodLog').slice(-RECENT_ENTRIES).reverse()) {
-    const key = `${entry.name.toLowerCase()}\n${entry.serving.toLowerCase()}`
+    const key = `${entry.name}\n${entry.brand ?? ''}\n${entry.serving}`.toLowerCase()
     const food = foods.get(key) ?? (foods.size < RECENT_FOODS ? { ...entry, timesLogged: {} } : undefined)
     if (food) foods.set(key, { ...food, timesLogged: { ...food.timesLogged, [entry.meal]: (food.timesLogged?.[entry.meal] ?? 0) + 1 } })
   }
@@ -437,7 +439,7 @@ export interface SavedMeal {
 }
 
 /** A food in a saved meal: a food log entry without its day and meal. */
-export type MealItem = Pick<FoodEntry, 'name' | 'serving' | 'servings' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'sodium'>
+export type MealItem = Pick<FoodEntry, 'name' | 'brand' | 'serving' | 'servings' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'sodium'>
 
 /** By name. */
 export const getSavedMeals = async () => byName(get('savedMeals'))

@@ -34,8 +34,10 @@ describe('workoutsCsv', () => {
 
 describe('foodLogCsv and weighInsCsv', () => {
   it('writes each entry as stored, unknown micros empty', () => {
-    const entry: FoodEntry = { id: 'f', date: '2026-10-17', meal: 'snack', name: 'Greek Yogurt', serving: '1 cup (227 g)', servings: 1.5, calories: 150, protein: 20, carbs: 9, fat: 4, sugar: 7, source: 'search' }
-    expect(lines(foodLogCsv([entry]))[1]).toBe('2026-10-17,snack,Greek Yogurt,1 cup (227 g),1.5,150,20,9,4,,7,')
+    const entry: FoodEntry = { id: 'f', date: '2026-10-17', meal: 'snack', name: 'Greek Yogurt', brand: 'Chobani', serving: '1 cup (227 g)', servings: 1.5, calories: 150, protein: 20, carbs: 9, fat: 4, sugar: 7, source: 'search' }
+    const [header, row] = lines(foodLogCsv([entry]))
+    expect(row).toBe('2026-10-17,snack,Greek Yogurt,1 cup (227 g),1.5,150,20,9,4,,7,,Chobani')
+    expect(header).toMatch(/,sodium_mg_per_serving,brand$/) // last, so the columns people know stay where they were
   })
 
   it('writes weights in pounds', () => {

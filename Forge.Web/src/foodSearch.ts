@@ -24,9 +24,10 @@ const MAX_PORTIONS = 25
 
 /**
  * A food from search, with what ranking needs. `generic`: one of USDA's own foods rather than a branded product.
- * `fdcId`: its USDA food, so an everyday food's USDA copy can be left out.
+ * `fdcId`: its USDA food, so an everyday food's USDA copy can be left out. `partial`: it doesn't say its protein, carbs,
+ * or fat, so that shows as 0.
  */
-type Found = FoodResult & { generic: boolean; fdcId?: number }
+type Found = FoodResult & { generic: boolean; fdcId?: number; partial?: boolean }
 
 /** A barcode, as a scanner reads one: 8 to 14 digits. */
 export const isBarcode = (q: string) => /^\d{8,14}$/.test(q)
@@ -83,7 +84,7 @@ function merged(q: string, everyday: Found[], found: Found[]): FoodResult[] {
 }
 
 // What the page gets: a FoodResult, without what only ranking needed.
-const shown = ({ generic: _generic, fdcId: _fdcId, ...food }: Found): FoodResult => food
+const shown = ({ generic: _generic, fdcId: _fdcId, partial: _partial, ...food }: Found): FoodResult => food
 
 // A search's foods, or null when its service couldn't answer. A search given up for a newer one still rejects.
 async function unlessDown(search: Promise<Found[]>, signal?: AbortSignal): Promise<Found[] | null> {
@@ -112,29 +113,36 @@ async function json<T>(response: Response): Promise<T> {
 // Ranking ----------------------------------------------------------------------------------------------------------
 
 /**
- * How well a food's name matches a search, so foods from USDA and Open Food Facts can be put in one order. Higher is
- * better, compared in turn (see compare):
- * - the name holds every word searched for, in any order ("Chicken, breast, raw" holds "chicken breast"), the last
- *   one maybe still half typed ("chick");
+ * How well a food matches a search, so foods from USDA and Open Food Facts can be put in one order. Higher is better,
+ * compared in turn (see compare):
+ * - the name, with its brand, holds every word searched for, in any order ("Chicken, breast, raw" holds "chicken
+ *   breast"), the last one maybe still half typed ("chick");
  * - a generic food (USDA's own) before a branded product, so "banana" is the fruit before banana-flavored things;
- * - the name is the search exactly, then starts with it (a plural counting as its word);
+ * - the name, or the brand and name, is the search exactly, then starts with it (a plural counting as its word). Last,
+ *   a product named only with its brand ("Chobani"), which doesn't say what it is;
  * - the search is the name's whole first part, USDA's way of naming the plain food: "Egg, whole, raw" before
  *   "Egg substitute, powder", "Bananas, raw" before "Banana peppers, raw";
  * - an everyday form before a stand-in or processed one, unless that's what was searched for: "Egg, white, raw"
  *   before "Egg, white, dried", "Chicken, ground, raw" before "Chicken, meatless";
  * - the searched words come sooner in the name: "Yogurt, Greek, plain" before "SMART SOUP, Greek Minestrone";
- * - fewer words besides those searched for.
+ * - fewer words besides those searched for;
+ * - all of its protein, carbs, and fat known, then a real serving before "100 g".
  */
-export function score(query: string, food: Pick<Found, 'name' | 'generic'>): number[] {
+export function score(query: string, food: Pick<Found, 'name' | 'generic'> & Partial<Found>): number[] {
   const wanted = words(query)
   const name = words(food.name)
+  const brand = words(food.brand ?? '')
+  const both = [...brand, ...name]
   const last = wanted.at(-1)
-  const everyWord = last !== undefined && wanted.slice(0, -1).every((w) => name.includes(w)) && name.some((w) => w.startsWith(last))
-  const match = same(name, wanted) ? 2 : same(name.slice(0, wanted.length), wanted) ? 1 : 0
+  const everyWord = last !== undefined && wanted.slice(0, -1).every((w) => both.includes(w)) && both.some((w) => w.startsWith(last))
+  const fit = (text: string[]) => (same(text, wanted) ? 2 : same(text.slice(0, wanted.length), wanted) ? 1 : 0)
+  // The brand and name count together only for a search that goes past the brand, or "chicken" would find Chicken of the
+  // Sea's tuna as soon as chicken.
+  const match = brand.length > 0 && name.every((w) => brand.includes(w)) ? -1 : Math.max(fit(name), wanted.length > brand.length ? fit(both) : 0)
   const plainFood = same(words(food.name.split(',')[0]), wanted)
   const first = wanted.length === 0 ? -1 : name.findIndex((w) => w.startsWith(wanted[0]))
   const everyday = !name.some((w) => UNUSUAL.has(w) && !wanted.includes(w))
-  return [+everyWord, +food.generic, match, +plainFood, +everyday, first < 0 ? -Infinity : -first, -Math.max(0, name.length - wanted.length)]
+  return [+everyWord, +food.generic, match, +plainFood, +everyday, first < 0 ? -Infinity : -first, -Math.max(0, name.length - wanted.length), +!food.partial, +(food.serving !== '100 g')]
 }
 
 /** Above 0 when score `a` is the better one, below 0 when `b` is. */
@@ -362,15 +370,16 @@ function usdaResult(food: UsdaFood, portions: UsdaPortion[] | undefined): Found 
   const perServing = size === null ? 1 : size / 100
   const amount = size === null ? '100 g' : `${round(size, 1)} ${unit}`
   const per = (n: number | null, digits: number) => (n === null ? null : round(n * perServing, digits))
+  const [protein, carbs, fat] = ['203', '205', '204'].map((n) => per(nutrient(n), 1))
 
   return {
     name: tidy(food.description)!,
     brand: tidy(food.brandName ?? food.brandOwner),
     serving: size !== null && household?.trim() ? `${householdServing(household)} (${amount})` : amount,
     calories: round(calories * perServing, 0),
-    protein: per(nutrient('203'), 1) ?? 0,
-    carbs: per(nutrient('205'), 1) ?? 0,
-    fat: per(nutrient('204'), 1) ?? 0,
+    protein: protein ?? 0,
+    carbs: carbs ?? 0,
+    fat: fat ?? 0,
     fiber: per(nutrient('291'), 1),
     sugar: per(nutrient('269'), 1),
     sodium: per(nutrient('307'), 0),
@@ -379,6 +388,7 @@ function usdaResult(food: UsdaFood, portions: UsdaPortion[] | undefined): Found 
     grams: size ?? 100,
     portions: portions?.map((p): FoodPortion => ({ label: portionLabel(p)!, grams: p.gramWeight! })),
     fdcId: food.fdcId,
+    partial: [protein, carbs, fat].includes(null),
   }
 }
 
@@ -404,7 +414,7 @@ const round = (n: number, digits: number) => Math.round(n * 10 ** digits) / 10 *
 // ponytail: OFF allows about 10 searches a minute; the page's 250 ms debounce and offSearches keep one person well
 // under that. If it starts to bite, search OFF only once typing stops for 800 ms.
 
-const OFF_FIELDS = 'product_name,serving_size,serving_quantity,serving_quantity_unit,nutriments,countries_tags'
+const OFF_FIELDS = 'product_name,serving_size,serving_quantity,serving_quantity_unit,nutriments'
 
 interface OffProduct {
   product_name?: string
@@ -414,13 +424,13 @@ interface OffProduct {
   serving_quantity?: number | string
   serving_quantity_unit?: string
   nutriments?: Record<string, unknown>
-  countries_tags?: string[]
+  countries?: string[]
 }
 
 // For as long as the app is open, like usdaSearches.
 const offSearches = new Map<string, Found[]>()
 
-const inUS = (product: OffProduct) => Array.isArray(product.countries_tags) && product.countries_tags.includes('en:united-states')
+const inUS = (product: OffProduct) => Array.isArray(product.countries) && product.countries.includes('en:united-states')
 
 async function searchOpenFoodFacts(q: string, signal?: AbortSignal): Promise<Found[]> {
   const key = q.toLowerCase()
@@ -437,12 +447,12 @@ async function searchOpenFoodFacts(q: string, signal?: AbortSignal): Promise<Fou
   return found
 }
 
-// Only the words are sent: the search reads punctuation as query syntax, so "coca-cola" would fail. It gives brands as
-// tags ("xx:kirkland").
+// Only the words are sent: the search reads punctuation as query syntax, so "coca-cola" would fail. It gives brands and
+// countries as tags ("xx:kirkland", "en:united-states").
 async function offSearch(q: string, signal?: AbortSignal): Promise<OffProduct[]> {
   const terms = words(q).join(' ')
   if (!terms) return [] // an empty search would list any products at all
-  const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(terms)}&page_size=50&fields=${OFF_FIELDS},brands`
+  const url = `https://search.openfoodfacts.org/search?q=${encodeURIComponent(terms)}&page_size=50&fields=${OFF_FIELDS},brands,countries`
   return list((await offGet<{ hits?: OffProduct[] }>(url, signal))?.hits)
 }
 
@@ -477,6 +487,7 @@ function offResult(product: OffProduct): Found | null {
   const size = sizeOf(Number(product.serving_quantity))
   const perServing = size === null ? 1 : size / 100
   const per = (n: number | null, digits: number, scale = 1) => (n === null ? null : round(n * scale * perServing, digits))
+  const [protein, carbs, fat] = ['proteins', 'carbohydrates', 'fat'].map((name) => per(per100(name), 1))
   // "1 cup (240 ml)" as the label says it; a bare "56.00000000000001g" tidied to "56 g". Open Food Facts sends some
   // text HTML-escaped ("7&quot; long"), so it's decoded here and in the name.
   const serving =
@@ -489,15 +500,16 @@ function offResult(product: OffProduct): Found | null {
     brand: offBrand(product.brands ?? product.brands_tags),
     serving,
     calories: round(calories * perServing, 0),
-    protein: per(per100('proteins'), 1) ?? 0,
-    carbs: per(per100('carbohydrates'), 1) ?? 0,
-    fat: per(per100('fat'), 1) ?? 0,
+    protein: protein ?? 0,
+    carbs: carbs ?? 0,
+    fat: fat ?? 0,
     fiber: per(per100('fiber'), 1),
     sugar: per(per100('sugars'), 1),
     sodium: per(per100('sodium'), 0, 1000),
     generic: false,
     verified: false,
     grams: size ?? 100,
+    partial: [protein, carbs, fat].includes(null),
   }
 }
 

@@ -4,11 +4,13 @@ import { tidy } from './foodSearch'
 
 // The AI features (Scan a Label, Snap a Meal, Say a Meal, Search with AI) ask Claude straight from this device, with
 // your own Anthropic API key (claudeKey.ts), so Anthropic bills your account. The photo, or the words, and an
-// instruction go in; structured output (a JSON schema) guarantees the answer's shape. Nothing is stored anywhere.
+// instruction go in; structured output (a JSON schema) guarantees the answer's shape. Forge stores neither; Anthropic
+// normally deletes both within 30 days.
 
 /** A food read from a photo or a description, per one serving, for you to check before logging. */
 export interface ScannedFood extends Nutrition, Micros {
   name: string // "" when the label doesn't show the product's name
+  brand?: string | null // only of one of your recent foods, said again
   serving: string // "1/2 cup (40 g)", or "150 g" for a food on a plate
   servings?: number // how many of that serving, when it isn't 1 ("2 eggs", worked out on the phone)
 }
@@ -172,8 +174,11 @@ export async function aiSearchFoods(query: string): Promise<FoodResult[]> {
 
 /** Resolves if Anthropic takes `key` (listing the models is free); rejects with an ApiError if not (401: rejected). */
 export async function checkClaudeKey(key: string): Promise<void> {
+  const rejected = new ApiError(401, "Anthropic didn't accept that key.")
+  // A character no request can carry (a curly quote, copied with it) would fail just as no internet does.
+  if (!/^[\x21-\x7e]+$/.test(key)) throw rejected
   const response = await call('/models', { headers: headers(key), signal: timeoutSignal(REQUEST_TIMEOUT_MS) })
-  if (response.status === 401) throw new ApiError(401, "Anthropic didn't accept that key.")
+  if (response.status === 401) throw rejected
   if (!response.ok) throw new ApiError(response.status, "Couldn't reach Anthropic to check your key. Try again in a minute.")
 }
 
