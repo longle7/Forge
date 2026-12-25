@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { COLLECTIONS, get } from '../store'
 import { openApp } from '../testUi'
@@ -16,6 +17,8 @@ function seed() {
     'forge.activeWorkout': JSON.stringify({ id: 'd1', name: 'Legs', startedAt: workout.startedAt, exercises: [] }),
     'forge.rest': '{"1":120}',
     'forge.scanConsent': '1',
+    'forge.foodTab': 'recent',
+    'forge.foodVerifiedOnly': 'true',
     'forge.adaptiveDismissed': '2026-12-01',
     'forge.equipment': '["dumbbell"]',
     'forge.units': 'kg',
@@ -75,6 +78,13 @@ it("says so when it can't erase everything, shows what's left, and finishes on t
   expect(await screen.findByText('Your data was erased. Forge starts fresh on this phone.')).toBeTruthy()
   expect(get('workouts')).toEqual([])
   expect(localStorage.getItem('forge.data.workouts')).toBe('[]')
+})
+
+it("shows the iPhone app's version", async () => {
+  // Xcode's project has the one the App Store shows ("1.0"), package.json the one here ("1.0.0").
+  const [, version] = readFileSync('ios/App/App.xcodeproj/project.pbxproj', 'utf8').match(/MARKETING_VERSION = (.+);/)!
+  await openApp('/settings')
+  expect((await screen.findByText('Version')).nextElementSibling!.textContent).toMatch(new RegExp(`^${version}(\\.0)?$`))
 })
 
 it("Erase All Data's Cancel keeps everything", async () => {

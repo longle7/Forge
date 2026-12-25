@@ -41,9 +41,6 @@ export const workoutDay = (workout: { startedAt: string }) => localDate(new Date
 
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
-/** The week Monday first, like most training plans: [1, 2, 3, 4, 5, 6, 0]. */
-export const WEEK = [1, 2, 3, 4, 5, 6, 0]
-
 /** "Today", "Yesterday", "Tomorrow", or "Sat, Oct 10". */
 export function dayLabel(day: string, today: string): string {
   if (day === today) return 'Today'

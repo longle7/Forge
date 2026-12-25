@@ -55,7 +55,7 @@ export function HealthSettings() {
             {busy ? 'Connecting…' : 'Connect Apple Health'}
           </button>
         )}
-        {result && !error && <p className="text-[15px] text-muted">{result}</p>}
+        {result && !error && <p role="status" className="text-[15px] text-muted">{result}</p>}
         {error && <Notice tone="error">{error}</Notice>}
       </div>
     </Group>

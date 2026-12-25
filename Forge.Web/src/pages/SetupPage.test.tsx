@@ -31,7 +31,7 @@ describe('the first time', () => {
 
     type('Birth year', '1990')
     type('Height (ft)', '5')
-    type('(in)', '10')
+    type('Height (in)', '10')
     type('Weight (lb)', '180')
     expect(screen.getByText('1,910')).toBeTruthy()
     expect(screen.getByText('Protein 162 g · Carbs 172 g · Fat 64 g')).toBeTruthy()
@@ -52,7 +52,7 @@ describe('the first time', () => {
     choose('Female')
     type('Birth year', '1990')
     type('Height (ft)', '5')
-    type('(in)', '4')
+    type('Height (in)', '4')
     type('Weight (lb)', '150')
     choose(/^Very active/)
     choose('Gain')
@@ -75,7 +75,7 @@ describe('changing them later', () => {
     const weighIns = [{ date: '2026-12-01', weight: 180 }]
     await openApp('/setup', { seed: saved({ profile: { ...LOSING, ...rules, goalWeight: 165, sodiumLimit: 2300 }, weighIns }) })
     await form()
-    expect([box('Birth year'), box('Height (ft)'), box('(in)'), box('Weight (lb)'), box(/^Goal weight/), box('Sodium (mg)')].map((b) => b.value)).toEqual(['1990', '5', '10', '180', '165', '2300'])
+    expect([box('Birth year'), box('Height (ft)'), box('Height (in)'), box('Weight (lb)'), box(/^Goal weight/), box('Sodium (mg)')].map((b) => b.value)).toEqual(['1990', '5', '10', '180', '165', '2300'])
     expect(screen.getByText('1,910')).toBeTruthy()
 
     choose('Maintain')
@@ -147,7 +147,7 @@ describe('in kilograms', () => {
     await form()
     type('Birth year', '1990')
     type('Height (ft)', '5')
-    type('(in)', '10')
+    type('Height (in)', '10')
     type('Weight (kg)', '81,6')
     type('Goal weight (kg, optional)', '75')
     expect(screen.getByText('1,910')).toBeTruthy()

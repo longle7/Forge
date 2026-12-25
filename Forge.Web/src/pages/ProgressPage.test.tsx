@@ -177,6 +177,25 @@ describe('with months of data', () => {
     expect(press('Escape')).toBeUndefined()
   })
 
+  // Regression: a bar chart stayed on the bar you touched first. A finger's moves all go to the element it came down on.
+  it.each(['Weight', 'Calories'])("%s's chart follows a finger along it", async (title) => {
+    await open(months)
+    const chart = card(title).querySelector('svg[viewBox="0 0 320 170"]')!
+    chart.getBoundingClientRect = () => ({ left: 0, width: 320 }) as DOMRect // jsdom has no layout
+    const touched = chart.querySelector('rect')!
+    const at = (clientX: number) => ({ clientX, pointerType: 'touch' })
+    const readout = () => within(chart.parentElement!).getByRole('status').textContent
+    fireEvent.pointerEnter(touched, at(40))
+    fireEvent.pointerDown(touched, at(40))
+    expect(readout()).toContain('Nov 21')
+    fireEvent.pointerMove(touched, at(308))
+    expect(readout()).toContain('Dec 18')
+    fireEvent.pointerMove(touched, at(400)) // past the end
+    expect(readout()).toContain('Dec 18')
+    fireEvent.pointerLeave(touched, at(400))
+    expect(readout()).toContain('Dec 18') // stays after the finger lifts
+  })
+
   it('shows months in kilograms too', async () => {
     localStorage.clear()
     await openApp('/progress', {
@@ -227,7 +246,9 @@ describe('the training calendar', () => {
 
     fireEvent.click(calendar().getByRole('button', { name: 'Previous month' }))
     expect(calendar().getByText('November 2026')).toBeTruthy()
-    expect(calendar().getAllByRole('cell')).toHaveLength(30)
+    // A group of links and images, not a table: VoiceOver reads nothing in a table without rows.
+    const days = within(calendar().getByRole('group', { name: 'Training days in November 2026' }))
+    expect([...days.getAllByRole('link'), ...days.getAllByRole('img')]).toHaveLength(30)
     expect(calendar().getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(['Mon, Nov 16: trained', 'Mon, Nov 30: trained'])
     expect(calendar().getByLabelText('Mon, Nov 9: no workout')).toBeTruthy() // before the plan
     fireEvent.click(calendar().getByRole('link', { name: 'Mon, Nov 30: trained' }))
@@ -244,4 +265,20 @@ it('a weigh-in on Progress updates the chart at once', async () => {
   fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(stat('Weight', 'Change, 4 weeks')).toEqual(['+2 lb', 'since Dec 10']))
   expect(table('Weigh-ins')).toEqual([['Dec 18', '184 lb'], ['Dec 17', '181 lb'], ['Dec 10', '182 lb']])
+})
+
+it('a sheet gives focus back to the button that opened it, saved or canceled', async () => {
+  await open({ weighIns: [{ date: YESTERDAY, weight: 181 }] })
+  const button = screen.getByRole('button', { name: 'Log Weight' })
+  const sheet = () => within(screen.getByRole('dialog', { name: 'Log Weight' }))
+  fireEvent.click(button) // doesn't focus it, as a tap in Safari doesn't
+  fireEvent.click(sheet().getByRole('button', { name: 'Cancel' }))
+  expect(document.activeElement).toBe(button)
+
+  button.blur()
+  fireEvent.click(button)
+  fireEvent.change(sheet().getByRole('textbox'), { target: { value: '180' } })
+  fireEvent.click(sheet().getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(document.activeElement).toBe(button)
 })

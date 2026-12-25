@@ -180,9 +180,9 @@ const TrainingCalendar = memo(function TrainingCalendar({ plan, workouts, today 
           <Icon name="chevronRight" className="size-5" />
         </button>
       </div>
-      <div className="mt-1 grid grid-cols-7 justify-items-center gap-y-1 text-[11px] text-muted" role="table" aria-label={`Training days in ${monthName}`}>
+      <div className="mt-1 grid grid-cols-7 justify-items-center gap-y-1 text-[11px] text-muted" role="group" aria-label={`Training days in ${monthName}`}>
         {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => (
-          <span key={i} role="columnheader" aria-hidden>
+          <span key={i} aria-hidden>
             {d}
           </span>
         ))}
@@ -209,13 +209,11 @@ function CalendarDay({ day, status, to, today }: { day: string; status: DayStatu
     </>
   )
   return to ? (
-    <span role="cell">
-      <Link to={to} aria-label={label} className={`${style} active:opacity-60`}>
-        {content}
-      </Link>
-    </span>
+    <Link to={to} aria-label={label} className={`${style} active:opacity-60`}>
+      {content}
+    </Link>
   ) : (
-    <span role="cell" aria-label={label} className={style}>
+    <span role="img" aria-label={label} className={style}>
       {content}
     </span>
   )

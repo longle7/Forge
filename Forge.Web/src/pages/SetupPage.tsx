@@ -109,7 +109,7 @@ function SetupForm({ existing, loadError }: { existing: Profile | null; loadErro
             </label>
             <label className="block">
               <span className="text-[15px] text-muted">(in)</span>
-              <input value={inches} onChange={(e) => setInches(e.target.value)} inputMode="numeric" placeholder="10" maxLength={2} className={field} />
+              <input value={inches} onChange={(e) => setInches(e.target.value)} inputMode="numeric" placeholder="10" maxLength={2} aria-label="Height (in)" className={field} />
             </label>
           </div>
           <label className="block">

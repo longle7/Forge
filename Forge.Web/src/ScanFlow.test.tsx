@@ -131,8 +131,8 @@ describe('Scan a Label', () => {
 })
 
 describe('Say a Meal', () => {
-  async function say(text: string, { key = true } = {}) {
-    await open({ key: true })
+  async function say(text: string, { key = true, consent = true } = {}) {
+    await open({ key: true, consent })
     fireEvent.click(await screen.findByRole('button', { name: /Say a Meal/ }))
     const sheet = screen.getByRole('dialog', { name: 'Say a Meal' })
     fireEvent.change(within(sheet).getByRole('textbox', { name: 'What you ate' }), { target: { value: text } })
@@ -153,6 +153,14 @@ describe('Say a Meal', () => {
       ['Egg', 2, 'voice'],
       ['White bread', 1, 'voice'],
     ])
+  })
+
+  it('gives focus back to its button at the end, through every step', async () => {
+    await say('2 eggs and a slice of toast', { consent: false })
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Voice Logging' })).getByRole('button', { name: 'Continue' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Check and Log' })).getAllByRole('button', { name: 'Cancel' })[0])
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Say a Meal/ }))
   })
 
   it("keeps what the phone matched, to fix by hand, when it isn't sure and there's no key", async () => {
