@@ -146,13 +146,24 @@ function save(name: Collection): Promise<void> {
 
 /**
  * Replaces a collection: in memory at once (pages show it right away), then on disk. Resolves once it's saved; a
- * phone too full to save rejects, so the button that saved shows why.
+ * phone too full to save rejects, so the button that saved shows why, and the change is taken back: the next save would
+ * write it after all.
  */
 export function set<K extends Collection>(name: K, value: Data[K]): Promise<void> {
-  data = { ...data, [name]: value }
-  window.dispatchEvent(new Event(CHANGED))
+  const before = data[name]
+  const show = (list: Data[K]) => {
+    data = { ...data, [name]: list }
+    window.dispatchEvent(new Event(CHANGED))
+  }
+  show(value)
   // An unfinished restore would come back over this at the next launch, so it isn't saved until that's finished.
-  return unfinished ? save(name).then(finishRestore) : save(name)
+  if (unfinished) return save(name).then(finishRestore)
+  return save(name).catch((error) => {
+    // Not when it has changed since: that change has a save of its own.
+    // ponytail: of two changes refused in one write, only the second is taken back. Keep what's on disk if that matters.
+    if (data[name] === value) show(before)
+    throw error
+  })
 }
 
 /** `set` with a change worked out from the collection as it is now. */

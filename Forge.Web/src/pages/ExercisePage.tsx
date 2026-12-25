@@ -8,7 +8,7 @@ import { localDate } from '../dates'
 import { loadEquipment, swapsFor } from '../equipment'
 import { Icon } from '../icons'
 import { LiftIcon } from '../LiftFigure'
-import { liftInfo, muscleDetail, musclesWorked } from '../lifts'
+import { equipmentOf, liftInfo, muscleDetail, musclesWorked } from '../lifts'
 import { estimatedMax, percentTable, repMaxes } from '../maxes'
 import { shortDate, strengthSeries } from '../progress'
 import { liftText, shareText } from '../shareCard'
@@ -120,7 +120,7 @@ export default function ExercisePage() {
       {(sharing.error || copied) && <Notice>{sharing.error ?? 'Copied. Paste it anywhere.'}</Notice>}
 
       {max && <RepMaxes reps={repMaxes(all, tested, id)} />}
-      {max && <Percentages max={max.value} />}
+      {max && <Percentages max={max.value} barbell={equipmentOf(exercise.name) === 'barbell'} />}
 
       {trend.length > 1 && (
         <Card>
@@ -204,8 +204,11 @@ function RepMaxes({ reps }: { reps: ReturnType<typeof repMaxes> }) {
   )
 }
 
-/** 95% down to 50% of your estimated max, rounded to loadable weights, for programs written in percentages. */
-function Percentages({ max }: { max: number }) {
+/**
+ * 95% down to 50% of your estimated max, rounded to loadable weights, for programs written in percentages. With the
+ * plates for each side when it's a `barbell` lift.
+ */
+function Percentages({ max, barbell }: { max: number; barbell: boolean }) {
   return (
     <Card>
       <details>
@@ -218,7 +221,7 @@ function Percentages({ max }: { max: number }) {
             <tr>
               <th className="py-1 font-normal">%</th>
               <th className="py-1 font-normal">Weight</th>
-              <th className="py-1 font-normal">Each side</th>
+              {barbell && <th className="py-1 font-normal">Each side</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
@@ -226,7 +229,7 @@ function Percentages({ max }: { max: number }) {
               <tr key={row.percent}>
                 <td className="py-1.5">{row.percent}%</td>
                 <td className="py-1.5 font-semibold">{`${formatWeight(row.weight)} ${unitLabel()}`}</td>
-                <td className="py-1.5 text-muted">{row.plates.length ? row.plates.join(' · ') : 'bar'}</td>
+                {barbell && <td className="py-1.5 text-muted">{row.plates.length ? row.plates.join(' · ') : 'bar'}</td>}
               </tr>
             ))}
           </tbody>

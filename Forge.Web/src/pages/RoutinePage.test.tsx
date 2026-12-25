@@ -6,7 +6,7 @@ import { loadDraft } from '../draft'
 import { get } from '../store'
 import { openApp } from '../testUi'
 import { saveUnit } from '../units'
-import { addExercise, input, onPhone, saved, set, tap, type } from './workouts.testutil'
+import { addExercise, input, onPhone, saved, set, tap, type, workout } from './workouts.testutil'
 
 const BENCH = 1
 const CURL = 28
@@ -42,6 +42,7 @@ it('builds a routine with its own weight for each set and a superset, then start
     {
       id: expect.any(String),
       name: 'Push A',
+      editedAt: expect.any(String),
       sets: [
         set(BENCH, 135, 10),
         set(BENCH, 140, 6),
@@ -97,6 +98,24 @@ it('changes a routine: its name, order, sets and superset, keeping its warm-up',
     [PUSHDOWN, 50, 12, undefined],
   ])
   expect(untouched).toEqual(other)
+})
+
+it('opens a routine at the weights it would start with, and keeps the ones you change until you do it again', async () => {
+  await openApp('/workouts/routines/push', {
+    seed: () => {
+      saved('routines', [{ id: 'push', name: 'Push A', sets: [set(BENCH, 135, 8), set(CURL, 30, 12)] }])
+      saved('workouts', [workout('w1', '2026-12-15', 'Push A', [set(BENCH, 140, 8), set(CURL, 35, 12)])])
+    },
+  })
+  await waitFor(() => expect(cards()).toEqual(['Bench Press (Barbell)', 'Bicep Curl (Dumbbell)']))
+  expect([input('Bench Press (Barbell) set 1 weight in pounds').value, input('Bicep Curl (Dumbbell) set 1 weight in pounds').value]).toEqual(['140', '35'])
+  type('Bench Press (Barbell) set 1 weight in pounds', '130')
+  tap('button', 'Save')
+
+  fireEvent.click(await screen.findByRole('button', { name: /^Push A/ }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Push A' })).getByRole('button', { name: 'Start Push A' }))
+  await screen.findByRole('textbox', { name: 'Workout name' })
+  expect(values('Set 1 weight in pounds')).toEqual(['130', '35'])
 })
 
 it("won't save without a name, an exercise, or a set's reps", async () => {

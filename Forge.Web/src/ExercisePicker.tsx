@@ -81,7 +81,6 @@ export function ExercisePicker({ title = 'Add Exercise', exercises, suggested, r
       {suggested && suggestedShown.length > 0 && <List title={suggested.title} exercises={suggestedShown} onPick={onPick} />}
       {recentShown.length > 0 && <List title="Recent" exercises={recentShown} onPick={onPick} />}
       <List title={suggestedShown.length || recentShown.length ? 'All exercises' : undefined} exercises={matches} onPick={onPick} />
-      {exercises.length === 0 && <p className="text-[15px] text-muted">The exercise list needs a connection the first time. Check your signal.</p>}
     </Sheet>
   )
 }

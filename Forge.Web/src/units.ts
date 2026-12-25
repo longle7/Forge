@@ -44,13 +44,15 @@ const convertText = (text: string, convert: (value: number) => number) => (text.
  * A number field's text with a decimal comma (the keypad's in comma regions: "22,5") as a point; else it isn't a number,
  * and saves as 0. A comma before exactly three digits is a thousands separator ("1,000" lb on the leg press), not 1 lb,
  * unless only a zero comes before it ("0,125"). A field that shows this text turns a typed comma into a point at once,
- * so there "1,125" keyed in is 1.125 miles, and only pasted text has thousands.
+ * so there "1,125" keyed in is 1.125 miles, and only pasted text has thousands. Only the first point stays: "22..5" is a
+ * slip for 22.5.
  */
 export const decimalText = (text: string) =>
   text
     .replace(/^(0*),/, '$1.')
     .replace(/,(?=\d{3}(?!\d))/g, '')
-    .replace(',', '.')
+    .replaceAll(',', '.')
+    .replace(/\..*/, (decimals) => `.${decimals.replaceAll('.', '')}`)
 
 /** A draft's weight (pounds, as text) as text in your unit, for a field. */
 export const toInputText = (lb: string, unit = loadUnit()) => (unit === 'lb' ? lb : convertText(lb, (value) => toDisplay(value, unit)))

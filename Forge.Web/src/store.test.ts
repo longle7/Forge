@@ -140,11 +140,26 @@ describe('on the iPhone', () => {
     refuse.write = 'weighIns'
     await expect(store.set('weighIns', [])).rejects.toThrow('No space left')
     expect(disk.get('forge/weighIns.json')).toBe('[{"date":"2026-12-12","weight":181}]')
+    // Not shown either: the next save would write it for good, though you were told it failed.
+    expect(store.get('weighIns')).toEqual([{ date: '2026-12-12', weight: 181 }])
 
     refuse.write = undefined
     await store.set('weighIns', [{ date: '2026-12-13', weight: 180 }])
     expect(JSON.parse(disk.get('forge/weighIns.json')!)).toEqual([{ date: '2026-12-13', weight: 180 }])
     expect(disk.has('forge/weighIns.json.saving')).toBe(false)
+  })
+
+  it("doesn't take back a change made while an older one was being refused", async () => {
+    disk.set('forge/weighIns.json', '[{"date":"2026-12-12","weight":181}]')
+    const store = await iPhoneStore()
+    await store.openStore()
+    Object.assign(refuse, { write: 'weighIns', once: true })
+    const refused = expect(store.set('weighIns', [])).rejects.toThrow('No space left')
+    await tick().then(tick).then(tick) // its write has started, so the next change gets one of its own
+    await store.set('weighIns', [{ date: '2026-12-13', weight: 180 }])
+    await refused
+    expect(store.get('weighIns')).toEqual([{ date: '2026-12-13', weight: 180 }])
+    expect(JSON.parse(disk.get('forge/weighIns.json')!)).toEqual([{ date: '2026-12-13', weight: 180 }])
   })
 
   describe('Erase All Data', () => {
