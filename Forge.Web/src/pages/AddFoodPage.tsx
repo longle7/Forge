@@ -18,7 +18,7 @@ import { read, write } from '../cache'
 import { aiSearchFoods } from '../claude'
 import { useHasClaudeKey } from '../claudeKey'
 import { AiErrorNotice, Card, field, FoodRow, Group, Notice, Page, plainButton, primaryButton, SearchInput, Segmented, Status, Switch } from '../components'
-import { localDate, realDay } from '../dates'
+import { dayLabel, localDate, realDay } from '../dates'
 import { isBarcode, searchFoods } from '../foodSearch'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
@@ -70,6 +70,8 @@ export default function AddFoodPage() {
   const [added, setAdded] = useState<FoodEntry>() // the last food logged with its +, for Undo
   const { busy: adding, error: addError, run } = useAction()
   const back = date === today ? '/calories' : `/calories?date=${date}`
+  // Not today: a day you went back to, or this page was left open past midnight.
+  const title = date === today ? 'Add Food' : `Add Food · ${dayLabel(date, today)}`
 
   const save = (food: FoodChoice, servings: number, mealId: Meal, source: FoodEntry['source']) =>
     saveFoodEntry(entryId, { date, meal: mealId, name: food.name, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
@@ -99,7 +101,7 @@ export default function AddFoodPage() {
   }
 
   return (
-    <Page title="Add Food" back={{ to: back, label: 'Calories' }}>
+    <Page title={title} back={{ to: back, label: 'Calories' }}>
       <Segmented label="Meal" options={MEALS.map((m) => ({ value: m.id, label: m.label }))} value={meal} onChange={setMeal} />
       {!typing && <ScanFlow date={date} meal={meal} onLogged={() => navigate(back, { replace: true })} />}
       <Segmented label="How to add" options={TABS} value={tab} onChange={chooseTab} />
@@ -133,7 +135,7 @@ export default function AddFoodPage() {
 
       {chosen && (
         <FoodSheet
-          title="Add Food"
+          title={title}
           food={chosen}
           initialServings={chosen.servings}
           initialMeal={meal}

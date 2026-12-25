@@ -136,6 +136,14 @@ describe('foods you log again', () => {
     expect(JSON.parse(localStorage.getItem('forge.data.foodLog')!)).toEqual(get('foodLog'))
   })
 
+  it("says which day it's for when that isn't today, on the food you open too", async () => {
+    await openApp(`/calories/add?date=${YESTERDAY}&meal=breakfast`, { seed: saved({ foodLog }) })
+    await heading('Add Food · Yesterday')
+    await heading('Often at Breakfast')
+    click(/^Oats/)
+    expect(screen.getByRole('dialog', { name: 'Add Food · Yesterday' })).toBeTruthy()
+  })
+
   it('says what goes here before you have logged anything', async () => {
     await openApp('/calories/add')
     await tab('Recent')
