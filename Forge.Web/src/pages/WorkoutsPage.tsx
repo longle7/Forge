@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { deleteRoutine, getExercises, getPlan, getRoutines, getWorkouts, isCardio, type PlanDay, type Routine, type Workout } from '../api'
 import { Card, dangerButton, DayDot, Group, Notice, Page, plainButton, primaryButton, SectionTitle, Sheet, Status, tintedButton, WorkoutRow } from '../components'
-import { addDays, DAY_NAMES, localDate, weekday } from '../dates'
+import { addDays, DAY_NAMES, localDate, weekday, workoutStart } from '../dates'
 import { emptyDraft, loadDraft, planDraft, repeatDraft, routineDraft, saveDraft, useStartWorkout, type Draft } from '../draft'
 import { Icon } from '../icons'
-import { planFor, workedOut } from '../plan'
+import { planFor, planToShow, workedOut } from '../plan'
 import { dayLink, DOT_LABELS, weekStatuses } from '../progress'
 import { failure, useAction, useNow, usePolling } from '../usePolling'
 import { exerciseNames, filterWorkouts, formatDay, formatTime, groupSets, personalRecords, plural, setsSummary } from '../workouts'
@@ -32,7 +32,7 @@ export default function WorkoutsPage() {
 
       <SectionTitle title="This Week" />
       <Group>
-        <WeekStrip plan={plan.data ?? []} workouts={workouts.data ?? []} today={today} />
+        <WeekStrip plan={planToShow(plan.data)} workouts={workouts.data ?? []} today={today} />
       </Group>
 
       <Routines />
@@ -220,7 +220,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
         {eyebrow(draft.editing ? 'Editing' : 'In progress')}
         <p className="mt-0.5 text-[22px] font-bold">{draft.name}</p>
         <p className="text-[15px] text-muted">
-          {draft.editing ? formatDay(draft.startedAt) : `Started ${formatTime(draft.startedAt)}`} ·{' '}
+          {draft.editing ? formatDay(workoutStart(draft)) : `Started ${formatTime(draft.startedAt)}`} ·{' '}
           {plural(draft.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0), 'set')} done
         </p>
         <button onClick={() => navigate('/workouts/active')} className={`mt-4 ${primaryButton}`}>
@@ -264,7 +264,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
     )
   }
 
-  if (plan.data?.length) {
+  if (planToShow(plan.data).length) {
     const next = [1, 2, 3, 4, 5, 6].map((n) => addDays(today, n)).find((day) => planFor(plan.data, day)) ?? today
     const nextPlan = planFor(plan.data, next)
     return (

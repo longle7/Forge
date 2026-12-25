@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { builtInExercises } from './builtInExercises'
+import { localDate, localTime } from './dates'
 import { get, set, update } from './store'
 
 // What Forge keeps: the shapes saved on the phone (store.ts), the same as the old server's JSON.
@@ -28,6 +29,7 @@ export interface Workout {
   id: string // made up by the app when the workout starts (see draft.ts); Apple Health's own ID for a Watch workout
   name: string
   startedAt: string // ISO, UTC
+  startedLocal?: string // the same by the clock where it was done, "2026-10-10T18:05" (see workoutStart); older ones have none
   finishedAt: string
   sets: WorkoutSet[] // in the order they were done; none for a Watch strength session (the Watch doesn't record sets)
   source?: 'forge' | 'health' // 'health': brought in from Apple Health (see health.ts)
@@ -109,6 +111,7 @@ export interface Habit {
   archived: boolean
   createdAt: string
   checks: { date: string; count: number }[]
+  before?: { until: string; dailyTarget: number; days: number }[] // what it asked for before each change, oldest first, until (not on) that day
 }
 
 export type HabitInput = Pick<Habit, 'name' | 'emoji' | 'dailyTarget' | 'days' | 'archived'>
@@ -119,6 +122,7 @@ export interface PlanDay {
   name: string // "Push Day"
   createdAt: string // when it was first planned
   exercises: PlanExercise[]
+  until?: string // "YYYY-MM-DD", the day it became a rest day again: it's kept, so the weeks before keep the plan they had
 }
 
 export interface PlanExercise {
@@ -277,7 +281,11 @@ export const getWorkouts = async () => [...get('workouts')].sort((a, b) => b.sta
 export async function saveWorkout(id: string, input: WorkoutInput): Promise<Workout> {
   const existing = get('workouts').find((w) => w.id === id)
   const { source, activity, activeCalories, avgHeartRate, maxHeartRate, heartRate } = input.source === 'health' || !existing ? input : existing
-  const workout: Workout = { ...input, id, name: input.name.trim() || 'Workout', source: source ?? 'forge', activity, activeCalories, avgHeartRate, maxHeartRate, heartRate }
+  const start = new Date(input.startedAt)
+  // An edit keeps the one it had, wherever you are by then.
+  // ponytail: a Watch workout that only comes in after a flight goes by the clock there; Health's HKTimeZone has its own.
+  const startedLocal = existing?.startedAt === input.startedAt ? existing.startedLocal : `${localDate(start)}T${localTime(start)}`
+  const workout: Workout = { ...input, startedLocal, id, name: input.name.trim() || 'Workout', source: source ?? 'forge', activity, activeCalories, avgHeartRate, maxHeartRate, heartRate }
   await update('workouts', (list) => upsert(list, (w) => w.id === id, workout))
   return workout
 }
@@ -298,22 +306,36 @@ export async function saveProfile(profile: Profile): Promise<Profile> {
   return profile
 }
 
-/** The planned weekdays, Sunday first; one that isn't listed is a rest day. */
+/** The planned weekdays, Sunday first, with those made rest days since. plan.ts says which count on a day. */
 export const getPlan = async () => [...get('plan')].sort((a, b) => a.dayOfWeek - b.dayOfWeek)
 export async function savePlanDay(day: number, plan: { name: string; exercises: PlanExercise[] }): Promise<PlanDay> {
-  const existing = get('plan').find((d) => d.dayOfWeek === day)
+  const planned = (d: PlanDay) => d.dayOfWeek === day && !d.until
+  const existing = get('plan').find(planned)
   const planDay = { dayOfWeek: day, name: plan.name.trim(), exercises: plan.exercises, createdAt: existing?.createdAt ?? new Date().toISOString() }
-  await update('plan', (list) => upsert(list, (d) => d.dayOfWeek === day, planDay))
+  await update('plan', (list) => upsert(list, planned, planDay))
   return planDay
 }
-export const makeRestDay = (day: number) => update('plan', (list) => list.filter((d) => d.dayOfWeek !== day))
+/** Ends a weekday's plan today, leaving the weeks before as they were. One planned only today just goes. */
+export const makeRestDay = (day: number) => {
+  const today = localDate(new Date())
+  return update('plan', (list) =>
+    list
+      .map((d) => (d.dayOfWeek === day && !d.until ? { ...d, exercises: [], until: today } : d))
+      .filter((d) => d.until !== localDate(new Date(d.createdAt))),
+  )
+}
 
 /** Every habit, archived ones too, in the order they were added. */
 export const getHabits = async () => [...get('habits')].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-/** Creates the habit or updates it; its check-offs stay. */
+/** Creates the habit or updates it; its check-offs stay, and the days so far go by the target and weekdays they had. */
 export async function saveHabit(id: string, input: HabitInput): Promise<Habit> {
   const existing = get('habits').find((h) => h.id === id)
-  const habit = { ...(existing ?? { id, createdAt: new Date().toISOString(), checks: [] }), ...input, name: input.name.trim(), emoji: input.emoji.trim() }
+  const today = localDate(new Date())
+  let before = existing?.before
+  // Changed again the same day, the first change says all there is to: what it asked for until today.
+  if (existing && (existing.dailyTarget !== input.dailyTarget || existing.days !== input.days) && before?.at(-1)?.until !== today)
+    before = [...(before ?? []), { until: today, dailyTarget: existing.dailyTarget, days: existing.days }]
+  const habit = { ...(existing ?? { id, createdAt: new Date().toISOString(), checks: [] }), ...input, name: input.name.trim(), emoji: input.emoji.trim(), before }
   await update('habits', (list) => upsert(list, (h) => h.id === id, habit))
   return habit
 }

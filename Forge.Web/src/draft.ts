@@ -11,6 +11,7 @@ export interface Draft {
   id: string // the workout's ID: Finish, a retry, or an edit all save to the same workout
   name: string
   startedAt: string // ISO
+  startedLocal?: string // when editing, the saved workout's
   finishedAt?: string // set by the first Finish, so a retry later keeps the real end time; kept when editing
   editing?: boolean // a saved workout opened from History
   routineId?: string // started from this routine: the finished workout offers to update it
@@ -190,6 +191,7 @@ export const editDraft = (workout: Workout): Draft => ({
   id: workout.id,
   name: workout.name,
   startedAt: workout.startedAt,
+  startedLocal: workout.startedLocal,
   finishedAt: workout.finishedAt,
   editing: true,
   exercises: draftExercises(workout, true),

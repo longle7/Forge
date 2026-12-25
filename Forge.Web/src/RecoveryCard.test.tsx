@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { addDays, parseDate } from './dates'
 import type { HealthDay, SleepSample } from './health'
-import { expectNoBadNumbers, saved, settled, TODAY } from './seed.testutil'
+import { expectNoBadNumbers, saved, setClock, settled, TODAY } from './seed.testutil'
 import type { Data } from './store'
 import { openApp } from './testUi'
 
@@ -58,22 +58,31 @@ const rows = (name: string) => within(screen.getByRole('table', { name, hidden: 
 it('says how recovered you are today against your usual, with last night and your steps', async () => {
   health.daily = {
     heartRateVariabilitySDNN: every(31, (i) => (i === 0 ? 30 : i % 2 ? 55 : 45)), // well under the usual
-    restingHeartRate: every(31, (i) => (i === 0 ? 58 : 60)),
+    heartRate: every(31, (i) => (i === 0 ? 58 : 60)),
     stepCount: every(2, (i) => (i ? 9000 : 6543.4)),
   }
   health.sleep = [night(TODAY, 7.5)]
   await open()
   expect(await screen.findByText('Take it easy')).toBeTruthy()
-  expect(screen.getByText('HRV 30 ms, usual 45–55')).toBeTruthy()
-  expect(screen.getByText('Resting heart rate 58 bpm, usual 58–62')).toBeTruthy()
+  expect(screen.getByText('HRV overnight 30 ms, usual 45–55')).toBeTruthy()
+  expect(screen.getByText('Heart rate overnight 58 bpm, usual 58–62')).toBeTruthy()
   expect(screen.getByText('Slept 7h 30m · 6,543 steps today')).toBeTruthy()
   expectNoBadNumbers()
 })
 
-it('waits for two weeks of readings before it judges, and shows nothing made up until then', async () => {
-  health.daily = { heartRateVariabilitySDNN: every(5, () => 50), restingHeartRate: every(1, () => 60) }
+// Regression: the start of today was compared with whole days, so an hour awake after midnight read "Take it easy".
+it("compares last night once it's over: until 6 AM, the night before is the last one", async () => {
+  setClock(TODAY, 1)
+  health.daily = { heartRate: every(32, (i) => [75, 57][i] ?? 60) } // 75 so far, still up
   await open()
-  expect(await screen.findByText(/after 2 weeks, Forge compares each day with your usual/)).toBeTruthy()
+  expect(await screen.findByText('Ready')).toBeTruthy()
+  expect(screen.getByText('Heart rate overnight 57 bpm, usual 58–62')).toBeTruthy()
+})
+
+it('waits for two weeks of readings before it judges, and shows nothing made up until then', async () => {
+  health.daily = { heartRateVariabilitySDNN: every(5, () => 50), heartRate: every(1, () => 60) }
+  await open()
+  expect(await screen.findByText(/after 2 weeks, Forge compares each night, midnight to 6 AM, with your usual/)).toBeTruthy()
   expect(screen.queryByText(/usual \d|steps today|Slept/)).toBeNull()
   expect(screen.queryByRole('heading', { name: 'Sleep and steps' })).toBeNull() // neither yet
   expectNoBadNumbers()

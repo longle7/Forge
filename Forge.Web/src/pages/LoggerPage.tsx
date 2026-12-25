@@ -3,9 +3,11 @@ import { Navigate, useNavigate } from 'react-router'
 import { getExercises, getMaxes, getWorkouts, isCardio, saveWorkout, type Exercise, type TestedMax, type Workout, type WorkoutSet } from '../api'
 import { readJson, write } from '../cache'
 import { Card, dangerButton, field, Notice, plainButton, primaryButton, Sheet, SupersetGroup, tintedButton } from '../components'
+import { workoutStart } from '../dates'
 import { blockOf, leaveSuperset, loadDraft, replaceExercise, restsAfter, sameName, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
 import { FULL_GYM, swapsFor } from '../equipment'
 import { ExercisePicker } from '../ExercisePicker'
+import { syncHealth } from '../health'
 import { LiftIcon } from '../LiftFigure'
 import { equipmentOf } from '../lifts'
 import { ExerciseMenu, SetMenu, type ExerciseAction } from '../LoggerMenus'
@@ -197,7 +199,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   const newerFor = (ex: DraftExercise, s: number) => {
     const { history, newer, sets, index } = lookUp(ex, s)
     const set = newer && previousFor(newer.sets, sets, index)
-    return set?.weight && set.weight !== previousFor(history[0], sets, index)?.weight ? `Newer: ${formatSet(set)} in ${newer!.name}, ${formatDay(newer!.startedAt)}` : undefined
+    return set?.weight && set.weight !== previousFor(history[0], sets, index)?.weight ? `Newer: ${formatSet(set)} in ${newer!.name}, ${formatDay(workoutStart(newer!))}` : undefined
   }
   const restFor = (exerciseId: number) => rests[exerciseId] ?? REST_SECONDS
   const changeRest = (exerciseId: number, seconds: number) => {
@@ -330,6 +332,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     setMessage(undefined)
     try {
       await saveWorkout(pending.id, workout)
+      void syncHealth(true).catch(() => {}) // what the Watch recorded of it, if that's in Health already
       close(`/workouts/history/${pending.id}`, !pending.editing)
     } catch (error) {
       setSaving(false)
@@ -540,7 +543,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
           className="w-full rounded-lg bg-transparent text-[34px] leading-tight font-bold tracking-tight outline-none focus:ring-2 focus:ring-coral"
         />
         <p className="text-muted tabular-nums">
-          {draft.editing ? `Editing · ${formatDay(draft.startedAt)}` : formatClock(now.getTime() - Date.parse(draft.startedAt))}
+          {draft.editing ? `Editing · ${formatDay(workoutStart(draft))}` : formatClock(now.getTime() - Date.parse(draft.startedAt))}
           {totalSets > 0 && ` · ${doneSets} of ${plural(totalSets, 'set')}`}
         </p>
       </div>

@@ -41,6 +41,31 @@ beforeEach(async () => {
 })
 afterEach(() => vi.useRealTimers())
 
+// Regression: past weeks were judged by today's plan, so planning a Tuesday ended a streak of three weeks, and making
+// Monday a rest day took every Monday out of the planned days in a row.
+it('keeps your streaks when you change your plan', async () => {
+  vi.setSystemTime(new Date(at('2026-11-23', 8))) // a Monday
+  const fullBody = { name: 'Full body', exercises: [] }
+  for (const day of [1, 3, 5]) await api.savePlanDay(day, fullBody)
+  for (const day of ['11-23', '11-25', '11-27', '11-30', '12-02', '12-04', '12-07', '12-09', '12-11', '12-14', '12-16']) await finish(draftOn(`2026-${day}`, [lift(BENCH, [[135, 8]])]))
+  vi.setSystemTime(new Date(at(TODAY, 18)))
+  const streaks = async () => {
+    await openStore() // as at the next launch
+    const [workouts, plan] = await Promise.all([api.getWorkouts(), api.getPlan()])
+    return { weeks: weeklyStreak(workouts, plan, TODAY), longest: achievementStats(workouts, plan).longestStreak, days: streak(plan, workouts, TODAY) }
+  }
+  const kept = { weeks: 3, longest: 3, days: 11 }
+  expect(await streaks()).toEqual(kept)
+  await api.savePlanDay(2, fullBody)
+  expect(await streaks()).toEqual(kept)
+  await api.makeRestDay(1)
+  expect(await streaks()).toEqual(kept)
+  // Clearing the whole plan to make another: the weeks so far still count.
+  for (const day of [2, 3, 5]) await api.makeRestDay(day)
+  for (const day of [1, 4]) await api.savePlanDay(day, fullBody)
+  expect(await streaks()).toEqual({ ...kept, weeks: 4, longest: 4 }) // two days are enough this week now, and it has them
+})
+
 describe('a workout from start to finish, then edited and deleted', () => {
   // Mon and Thu, two weeks running. The last one, today, is logged in the test.
   async function history() {

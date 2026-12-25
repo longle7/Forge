@@ -76,7 +76,7 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Apple Health, if you connect it.</strong> In the iPhone app you can let Forge read your workouts (from
-            your Apple Watch and other apps), heart rate, active calories, resting heart rate, heart rate variability,
+            your Apple Watch and other apps), heart rate, active calories, heart rate variability,
             sleep, steps, and weight from Apple Health. Forge uses and keeps them only on your phone, to show them with your
             training, count them in your calorie budget, and show your recovery and progress. Health data never leaves your
             phone, is never used for advertising or marketing, never sold, and never shared with anyone. Forge only reads

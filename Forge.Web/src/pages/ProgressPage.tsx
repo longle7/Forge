@@ -10,6 +10,7 @@ import { BadgeIcon, BarRow, Card, CardTitle, DayDot, Page, plainButton, Segmente
 import { addDays, dayLabel, localDate, monthStart, parseDate, workoutDay } from '../dates'
 import { Icon } from '../icons'
 import { calorieAdherence, formatKcal, goalEta, plannedTrend, weightTrend } from '../nutrition'
+import { planToShow } from '../plan'
 import { adherence, calorieBars, dayLink, DOT_LABELS, muscleSets, plannedDays, shortDate, strengthSeries, streak, topLifts, weekStatuses, type Bucket, type DayStatus } from '../progress'
 import { RecoveryCard } from '../RecoveryCard'
 import { SleepAndStepsCard } from '../SleepAndStepsCard'
@@ -64,8 +65,8 @@ export default function ProgressPage() {
       <SleepAndStepsCard key={healthReads} from={from} today={today} period={period} bucket={range.bucket} />
       {/* The cards that go through every workout are memo, so a render that changes nothing they show (a weigh-in, a
           new range for badges) skips them. */}
-      <PlanCard plan={plan.data ?? []} workouts={workouts.data ?? []} from={from} today={today} period={period} />
-      <TrainingCalendar plan={plan.data ?? []} workouts={workouts.data ?? []} today={today} />
+      <PlanCard plan={planToShow(plan.data)} workouts={workouts.data ?? []} from={from} today={today} period={period} />
+      <TrainingCalendar plan={planToShow(plan.data)} workouts={workouts.data ?? []} today={today} />
       <HabitsCard habits={(habits.data ?? []).filter((h) => !h.archived)} from={from} today={today} period={period} />
       <CaloriesCard days={food.data ?? []} profile={profile.data ?? undefined} plan={plan.data} from={from} today={today} period={period} bucket={range.bucket} />
       <StrengthCard workouts={workouts.data ?? []} from={from} names={names} period={period} />

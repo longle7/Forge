@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Exercise, FoodEntryInput, HabitInput, TimeOutPlan, Workout, WorkoutInput } from './api'
+import { workoutDay } from './dates'
 
 // The browser build of store.ts: localStorage, and change events on window.
 const storage = new Map<string, string>()
@@ -90,6 +91,26 @@ describe('workouts', () => {
     expect(get('workouts').map((w) => [w.id, w.sets.length])).toEqual([['a', 0], ['b', 1]])
   })
 
+  // Regression: its day came from the zone the phone is in now, so once you landed an evening workout was on the next day,
+  // the day you did it showed as missed, and your streaks changed.
+  it('stays on the day it was done when you travel, also when you edit it there', async () => {
+    const zone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone // put back by name, as in health.test.ts
+    const day = () => workoutDay(get('workouts')[0])
+    const late = input({ startedAt: '2026-12-15T02:30:00.000Z', finishedAt: '2026-12-15T03:15:00.000Z' })
+    try {
+      process.env.TZ = 'America/New_York'
+      await api.saveWorkout('a', late) // Monday, 9:30 PM
+      process.env.TZ = 'Europe/London'
+      expect(day()).toBe('2026-12-14')
+      await api.saveWorkout('a', { ...late, name: 'Edited' })
+      expect(day()).toBe('2026-12-14')
+      await api.saveWorkout('a', { ...late, startedAt: '2026-12-15T02:45:00.000Z' }) // another time, by the clock in London
+      expect(day()).toBe('2026-12-15')
+    } finally {
+      process.env.TZ = zone
+    }
+  })
+
   it("keeps a Watch workout's own numbers when it's saved again from Apple Health", async () => {
     const watch = input({ source: 'health', activity: 'running', activeCalories: 300, avgHeartRate: 140, maxHeartRate: 170, heartRate: [{ s: 0, bpm: 100 }] })
     await api.saveWorkout('hk-1', watch)
@@ -142,15 +163,30 @@ describe('profile and weekly plan', () => {
     expect(await api.getProfile()).toEqual(profile)
   })
 
-  it('lists planned days Sunday first, keeps when a day was first planned, and makes rest days', async () => {
+  it('lists planned days Sunday first, and keeps when a day was first planned', async () => {
     await api.savePlanDay(3, { name: ' Legs ', exercises: [] })
     await api.savePlanDay(1, { name: 'Push', exercises: [{ exerciseId: 1, sets: 3, reps: 8 }] })
     vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
     const renamed = await api.savePlanDay(3, { name: 'Leg Day', exercises: [] })
     expect(renamed).toEqual({ dayOfWeek: 3, name: 'Leg Day', exercises: [], createdAt: NOW.toISOString() })
     expect((await api.getPlan()).map((d) => [d.dayOfWeek, d.name])).toEqual([[1, 'Push'], [3, 'Leg Day']])
+  })
+
+  it('keeps a day made a rest day with the day it ended, but not one planned only that day', async () => {
+    const push = { name: 'Push', exercises: [{ exerciseId: 1, sets: 3, reps: 8 }] }
+    await api.savePlanDay(1, push)
+    vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
     await api.makeRestDay(1)
-    expect((await api.getPlan()).map((d) => d.dayOfWeek)).toEqual([3])
+    const ended = { dayOfWeek: 1, name: 'Push', createdAt: NOW.toISOString(), exercises: [], until: '2026-12-20' }
+    expect(await api.getPlan()).toEqual([ended])
+
+    // Planned again, it starts over; the weeks before keep the plan they had.
+    const again = await api.savePlanDay(1, push)
+    expect(await api.getPlan()).toEqual([ended, { dayOfWeek: 1, ...push, createdAt: '2026-12-20T09:00:00.000Z' }])
+    expect(await api.savePlanDay(1, { ...push, name: 'Pull' })).toEqual({ ...again, name: 'Pull' })
+    await api.makeRestDay(1)
+    await reopen()
+    expect(await api.getPlan()).toEqual([ended])
   })
 })
 
@@ -164,6 +200,20 @@ describe('habits', () => {
     vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
     const edited = await api.saveHabit('h', { ...walk, name: 'Long walk', archived: true })
     expect(edited).toMatchObject({ name: 'Long walk', archived: true, createdAt: NOW.toISOString(), checks: [{ date: '2026-12-13', count: 1 }] })
+  })
+
+  it("keeps the target and weekdays from before you change them, once a day", async () => {
+    const latest = () => get('habits')[0]
+    await api.saveHabit('h', walk)
+    vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
+    await api.saveHabit('h', { ...latest(), name: 'Stroll' }) // the whole habit, as its sheet saves it
+    expect(latest().before).toBeUndefined()
+    await api.saveHabit('h', { ...latest(), dailyTarget: 2 })
+    await api.saveHabit('h', { ...latest(), dailyTarget: 3 }) // tried 2 first
+    vi.setSystemTime(new Date('2026-12-22T09:00:00Z'))
+    await api.saveHabit('h', { ...latest(), days: 62 })
+    await reopen()
+    expect(latest()).toMatchObject({ dailyTarget: 3, days: 62, before: [{ until: '2026-12-20', dailyTarget: 1, days: 127 }, { until: '2026-12-22', dailyTarget: 3, days: 127 }] })
   })
 
   it('records one count a day, in date order, and 0 clears the day', async () => {

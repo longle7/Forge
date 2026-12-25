@@ -1,7 +1,9 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { getActivity, getExercises, getWeighIns, getWorkouts, saveActivity, saveWeighIn, saveWorkout, saveWorkoutHealth, type Exercise, type HeartRatePoint, type WeighIn, type Workout, type WorkoutHealth, type WorkoutInput } from './api'
+import { deleteWorkout, getActivity, getExercises, getWeighIns, saveActivity, saveWeighIn, saveWorkout, saveWorkoutHealth, type Exercise, type HeartRatePoint, type WeighIn, type Workout, type WorkoutHealth, type WorkoutInput } from './api'
 import { read, readJson, write } from './cache'
 import { addDays, localDate } from './dates'
+import { get } from './store'
+import { isCardioSet } from './workouts'
 
 /** A workout from Apple Health (plugins/health), recorded by the Apple Watch or another app. Times in ms since 1970. */
 export interface WatchWorkout {
@@ -16,7 +18,7 @@ export interface WatchWorkout {
   maxHeartRate?: number
 }
 
-/** A day's reading from Apple Health: its total (steps), average (resting heart rate), or latest (weight). */
+/** A day's reading from Apple Health: its total (steps), average (heart rate), or latest (weight). */
 export interface HealthDay {
   date: string // YYYY-MM-DD, your time zone
   value: number
@@ -29,9 +31,9 @@ export interface SleepSample {
   value: number
 }
 
-// What `daily` can read, by HealthKit's names: active calories (kcal), steps, resting heart rate (bpm), heart rate
-// variability (ms), and weight (lb).
-type DailyType = 'activeEnergy' | 'stepCount' | 'restingHeartRate' | 'heartRateVariabilitySDNN' | 'bodyMass'
+// What `daily` can read, by HealthKit's names: active calories (kcal), steps, heart rate (bpm), heart rate variability
+// (ms), and weight (lb).
+type DailyType = 'activeEnergy' | 'stepCount' | 'heartRate' | 'heartRateVariabilitySDNN' | 'bodyMass'
 
 // The native side: plugins/health. Read-only; Forge never writes to Apple Health.
 const Health = registerPlugin<{
@@ -40,7 +42,7 @@ const Health = registerPlugin<{
   needsAccess(): Promise<{ needed: boolean }>
   workouts(options: { since: number }): Promise<{ workouts: WatchWorkout[] }>
   heartRate(options: { start: number; end: number }): Promise<{ points: HeartRatePoint[] }>
-  daily(options: { type: DailyType; from: string; to: string }): Promise<{ days: HealthDay[] }>
+  daily(options: { type: DailyType; from: string; to: string; untilHour?: number }): Promise<{ days: HealthDay[] }> // with untilHour, a reading for each hour from midnight to then
   sleep(options: { from: string; to: string }): Promise<{ samples: SleepSample[] }>
 }>('Health')
 
@@ -120,7 +122,7 @@ const NAMES: Record<string, string> = {
  * The workout you logged in Forge that an Apple Health workout is the same session as: they overlap by at least half
  * of the shorter one. Workouts that came from Health themselves don't count.
  */
-export function matchWorkout(watch: WatchWorkout, workouts: Workout[]): Workout | undefined {
+export function matchWorkout(watch: Pick<WatchWorkout, 'start' | 'end'>, workouts: Workout[]): Workout | undefined {
   let best: { workout: Workout; overlap: number } | undefined
   for (const workout of workouts) {
     if (workout.source === 'health') continue
@@ -129,6 +131,25 @@ export function matchWorkout(watch: WatchWorkout, workouts: Workout[]): Workout 
     if (overlap > 0 && overlap >= Math.min(end - start, watch.end - watch.start) / 2 && (!best || overlap > best.overlap)) best = { workout, overlap }
   }
   return best?.workout
+}
+
+const hasWatchNumbers = (w: WorkoutHealth) => (w.activeCalories ?? w.avgHeartRate ?? w.maxHeartRate ?? undefined) !== undefined
+
+/**
+ * Puts a Watch workout where it belongs, so one session is one workout: its calories and heart rate go to the one you
+ * logged in Forge at the same time, or else it's one of its own. One that's in already (not `isNew`) came before you
+ * finished yours: it joins yours now, unless it has a distance or time that yours doesn't. Numbers yours has already are
+ * never written over; both stay then.
+ */
+function placeWatchWorkout(watch: Workout, isNew: boolean): Promise<unknown>[] {
+  const yours = matchWorkout({ start: Date.parse(watch.startedAt), end: Date.parse(watch.finishedAt) }, get('workouts'))
+  const hasItsSets = () => watch.sets.every((s) => isCardioSet(s) && yours?.sets.some((y) => y.exerciseId === s.exerciseId && (y.distance || !s.distance)))
+  if (yours && !hasWatchNumbers(yours) && (isNew || hasItsSets())) {
+    const { activeCalories, avgHeartRate, maxHeartRate, heartRate } = watch
+    const joined = saveWorkoutHealth(yours.id, { activeCalories, avgHeartRate, maxHeartRate, heartRate })
+    return isNew ? [joined] : [joined, deleteWorkout(watch.id)]
+  }
+  return isNew ? [saveWorkout(watch.id, watch)] : []
 }
 
 /**
@@ -205,22 +226,22 @@ export interface RecoveryReading {
 export interface Recovery {
   verdict?: 'Ready' | 'Normal' | 'Take it easy' // none without either reading
   hrv?: RecoveryReading // heart rate variability, ms
-  restingHeartRate?: RecoveryReading // bpm
+  heartRate?: RecoveryReading // bpm
 }
 
 /**
- * How recovered you look today, from heart rate variability (HRV, higher is better) and resting heart rate (lower is
- * better), each against your usual. "Take it easy" when either is outside your usual on the bad side, "Ready" when both
- * are at least as good as average, otherwise "Normal". Either one alone is enough.
+ * How recovered you look today, from last night's heart rate variability (HRV, higher is better) and heart rate (lower
+ * is better), each against your usual (see healthNights). "Take it easy" when either is outside your usual on the bad
+ * side, "Ready" when both are at least as good as average, otherwise "Normal". Either one alone is enough.
  * ponytail: a heuristic, not a medical score; compare a 3-day average instead of today if the label flips too often.
  */
-export function recovery(days: { hrv: HealthDay[]; restingHeartRate: HealthDay[] }, today: string): Recovery {
+export function recovery(days: { hrv: HealthDay[]; heartRate: HealthDay[] }, today: string): Recovery {
   const hrv = recoveryReading(days.hrv, today, { log: true, minDeviation: 0.05 })
-  const restingHeartRate = recoveryReading(days.restingHeartRate, today, { minDeviation: 2 })
-  if (!hrv && !restingHeartRate) return {}
-  const takeItEasy = (hrv && hrv.today < hrv.low) || (restingHeartRate && restingHeartRate.today > restingHeartRate.high)
-  const ready = (!hrv || hrv.today >= hrv.average) && (!restingHeartRate || restingHeartRate.today <= restingHeartRate.average)
-  return { verdict: takeItEasy ? 'Take it easy' : ready ? 'Ready' : 'Normal', hrv, restingHeartRate }
+  const heartRate = recoveryReading(days.heartRate, today, { minDeviation: 2 })
+  if (!hrv && !heartRate) return {}
+  const takeItEasy = (hrv && hrv.today < hrv.low) || (heartRate && heartRate.today > heartRate.high)
+  const ready = (!hrv || hrv.today >= hrv.average) && (!heartRate || heartRate.today <= heartRate.average)
+  return { verdict: takeItEasy ? 'Take it easy' : ready ? 'Ready' : 'Normal', hrv, heartRate }
 }
 
 /**
@@ -256,10 +277,10 @@ let syncing: Promise<number> | undefined
 /**
  * Brings in Apple Health workouts since the last sync (the last 30 days the first time): one that's the same session
  * as a workout you logged in Forge adds its calories and heart rate to it; any other becomes a workout of its own,
- * saved under Apple Health's ID so it's never added twice. Then the last week's active calories, for the calorie
- * budget (see dayBudget), and the last 30 days' weights from a smart scale, as weigh-ins on days without one. Runs when
- * the app opens or comes back (at most every 5 minutes) and from Settings → Sync Now (`force`). Resolves to how many
- * workouts came in or got Watch data.
+ * saved under Apple Health's ID so it's never added twice (see placeWatchWorkout). Then the last week's active calories,
+ * for the calorie budget (see dayBudget), and the last 30 days' weights from a smart scale, as weigh-ins on days without
+ * one. Runs when the app opens or comes back (at most every 5 minutes), and with `force` once you've saved a workout and
+ * from Settings → Sync Now. Resolves to how many workouts came in or got Watch data.
  */
 export function syncHealth(force = false): Promise<number> {
   if (!healthConnected()) return Promise.resolve(0)
@@ -270,9 +291,10 @@ export function syncHealth(force = false): Promise<number> {
 
 async function sync(): Promise<number> {
   const startedAt = Date.now()
-  // A day of overlap: the Watch can hand a workout to the phone hours after it ended.
-  const since = (lastHealthSync() ?? startedAt - FIRST_SYNC_DAYS * 86_400_000) - 86_400_000
-  const [{ workouts: watch }, workouts, exercises] = await Promise.all([Health.workouts({ since }), getWorkouts(), getExercises()])
+  // A week of overlap: a Watch out of the phone's reach, or out of battery, hands its workouts over days after they ended.
+  const last = lastHealthSync()
+  const since = last ? last - 7 * 86_400_000 : startedAt - FIRST_SYNC_DAYS * 86_400_000
+  const [{ workouts: watch }, exercises] = await Promise.all([Health.workouts({ since }), getExercises()])
   const seen = new Set(readJson<string[]>(SEEN_KEY) ?? [])
   const failedBefore = read(HEART_RATE_FAILED_KEY)
   const fresh: { w: WatchWorkout; id: string; points: HeartRatePoint[] }[] = []
@@ -281,27 +303,35 @@ async function sync(): Promise<number> {
     // Already in (Health can list one twice), still going, or ending before it starts (another app's mistake).
     if (seen.has(id) || w.end > startedAt || !(w.end > w.start)) continue
     seen.add(id)
+    // With no sync before this one, after a restore, Health also lists those that joined yours before: they're in already.
+    const joined = last ? undefined : matchWorkout(w, get('workouts'))
+    if (joined && hasWatchNumbers(joined)) continue
     const points = await Health.heartRate({ start: w.start, end: w.end }).then(
       (r) => r.points,
       (error) => {
         // A heart rate that won't read fails the sync, to try again next time (the phone locked partway, say). Failing
         // again, its workout comes in without it, so one workout can't hold up every sync after it.
-        if (failedBefore === id) return []
+        if (failedBefore === id || !healthConnected()) return []
         write(HEART_RATE_FAILED_KEY, id)
         throw error
       },
     )
     fresh.push({ w, id, points })
   }
-  // Saved all together, with nothing awaited in between: store.ts writes changes made together as one write of the
-  // file, not one each (a first sync can bring in dozens). The same for the calories and weights below.
-  await Promise.all(
-    fresh.map(({ w, id, points }) => {
-      const match = matchWorkout(w, workouts)
-      return match ? saveWorkoutHealth(match.id, workoutHealth(w, points)) : saveWorkout(id, toForgeWorkout(w, exercises, points))
-    }),
-  )
-  write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a day of overlap
+  // Disconnected, or everything erased, while this waited for Health or a save: from then on it saves nothing.
+  if (!healthConnected()) return 0
+  const incoming = fresh.map(({ w, id, points }): Workout => ({ id, ...toForgeWorkout(w, exercises, points) }))
+  // Watch workouts already in, from the time of one of yours that has no Watch numbers. Times are compared as they're
+  // saved, as text: reading them all as dates, for each Watch workout, would hold up the app after a few years.
+  const bare = get('workouts').filter((w) => w.source !== 'health' && !hasWatchNumbers(w))
+  const early = get('workouts').filter((w) => w.source === 'health' && bare.some((b) => b.startedAt < w.finishedAt && b.finishedAt > w.startedAt))
+  // The longest first, so a cooldown doesn't take the place of the lifts before it. Saved all together, with nothing
+  // awaited in between: store.ts writes changes made together as one write of the file, not one each (a first sync can
+  // bring in dozens). The same for the calories and weights below.
+  const length = (w: Workout) => Date.parse(w.finishedAt) - Date.parse(w.startedAt)
+  await Promise.all([...incoming, ...early].sort((a, b) => length(b) - length(a)).flatMap((w) => placeWatchWorkout(w, incoming.includes(w))))
+  if (!healthConnected()) return 0
+  write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a week of overlap
   write(SYNCED_KEY, String(startedAt))
   write(HEART_RATE_FAILED_KEY, null)
 
@@ -310,6 +340,7 @@ async function sync(): Promise<number> {
   const to = localDate(new Date(startedAt))
   const from = addDays(to, -6)
   const [days, saved] = await Promise.all([healthActiveEnergy(from, to), getActivity(from, to)])
+  if (!healthConnected()) return 0
   await Promise.all(
     days.flatMap((day) => {
       const kcal = Math.min(10_000, Math.round(day.value))
@@ -320,12 +351,31 @@ async function sync(): Promise<number> {
   // Weights from the last 30 days, so a scale that syncs late, or a weigh-in from before you allowed weight, still
   // comes in.
   const [scale, weighIns] = await Promise.all([healthDaily('bodyMass', addDays(to, -29), to), getWeighIns()])
+  if (!healthConnected()) return 0
   await Promise.all(newWeighIns(scale, weighIns).map((w) => saveWeighIn(w.date, w.weight)))
   return fresh.length
 }
 
 /** Each day's reading of `type` from Apple Health, `from` to `to` (YYYY-MM-DD); days without one are left out. */
 export const healthDaily = (type: DailyType, from: string, to: string) => Health.daily({ type, from, to }).then((r) => r.days)
+
+/** The hour a night's readings end. Until then last night isn't over, and there's nothing to compare it with. */
+export const NIGHT_ENDS = 6
+
+/**
+ * Each night's reading of `type`, midnight to 6 AM: the middle one of its hours, so an hour up (a late night, an early
+ * workout) doesn't decide it. The same hours every day, so a day that's only begun is never compared with whole ones.
+ * ponytail: on night shifts those are working hours; go by Health's sleep times if someone needs that.
+ */
+export async function healthNights(type: DailyType, from: string, to: string): Promise<HealthDay[]> {
+  const { days: hours } = await Health.daily({ type, from, to, untilHour: NIGHT_ENDS })
+  const nights = new Map<string, number[]>()
+  for (const { date, value } of hours) nights.set(date, [...(nights.get(date) ?? []), value])
+  return [...nights].map(([date, values]) => {
+    values.sort((a, b) => a - b)
+    return { date, value: (values[(values.length - 1) >> 1] + values[values.length >> 1]) / 2 }
+  })
+}
 
 /** Active calories (Move ring) per day from Apple Health, for `from` to `to` (YYYY-MM-DD). */
 export const healthActiveEnergy = (from: string, to: string) => healthDaily('activeEnergy', from, to)

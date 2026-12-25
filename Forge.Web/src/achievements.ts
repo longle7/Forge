@@ -2,6 +2,7 @@ import type { PlanDay, Workout } from './api'
 import { addDays, localDate, parseDate, workoutDay } from './dates'
 import type { IconName } from './icons'
 import { BIG_THREE } from './maxes'
+import { planOn } from './plan'
 import { formatWeight, isLift, oldestFirst, personalRecords, volume } from './workouts'
 
 /** What badges are earned from: totals over your workouts. */
@@ -76,8 +77,8 @@ const TRACKS: Badge[][] = [
 /** Every badge, in table order. */
 export const BADGES = TRACKS.flat()
 
-/** Days to train each week: as many as your plan has, or 2 with no plan. */
-const weeklyGoal = (plan: PlanDay[]) => plan.length || 2
+/** Days to train in the week from `monday`: as many as your plan had, or 2 with no plan. The fewer if it changed that week. */
+const weeklyGoal = (plan: PlanDay[], monday: string) => Math.min(...[monday, addDays(monday, 6)].map((day) => planOn(plan, day).length || 2))
 
 /** The Monday of `day`'s week: weeks run Monday to Sunday. */
 function weekOf(day: string): string {
@@ -87,10 +88,8 @@ function weekOf(day: string): string {
 }
 
 /**
- * Weeks in a row, Monday to Sunday, that you trained on enough days: as many as your plan has (any days), or 2 with no
- * plan. This week counts once it's met; until then the streak runs through last week, since this one isn't over.
- * ponytail: past weeks are judged by today's plan, as in plannedDays; keep plan history if changing plans should
- * rewrite less.
+ * Weeks in a row, Monday to Sunday, that you trained on enough days: as many as your plan had that week (any days), or
+ * 2 with no plan. This week counts once it's met; until then the streak runs through last week, since this one isn't over.
  */
 export function weeklyStreak(workouts: Workout[], plan: PlanDay[], today: string): number {
   const daysByWeek = new Map<string, Set<string>>() // Monday → the days you trained that week
@@ -98,7 +97,7 @@ export function weeklyStreak(workouts: Workout[], plan: PlanDay[], today: string
     const monday = weekOf(day)
     daysByWeek.set(monday, (daysByWeek.get(monday) ?? new Set<string>()).add(day))
   }
-  const met = (monday: string) => (daysByWeek.get(monday)?.size ?? 0) >= weeklyGoal(plan)
+  const met = (monday: string) => (daysByWeek.get(monday)?.size ?? 0) >= weeklyGoal(plan, monday)
 
   let monday = weekOf(today)
   if (!met(monday)) monday = addDays(monday, -7)
@@ -124,7 +123,7 @@ function statsAfterEach(workouts: Workout[], plan: PlanDay[]): AchievementStats[
     const days = (daysByWeek.get(monday) ?? new Set<string>()).add(day)
     daysByWeek.set(monday, days)
     // Workouts come oldest first, so last week's streak is final by the time this week is met.
-    if (days.size === weeklyGoal(plan)) streaks.set(monday, (streaks.get(addDays(monday, -7)) ?? 0) + 1)
+    if (days.size === weeklyGoal(plan, monday)) streaks.set(monday, (streaks.get(addDays(monday, -7)) ?? 0) + 1)
 
     const heaviest = new Map(stats.heaviest) // a copy: the stats before this workout must stay as they were
     for (const set of workout.sets) {

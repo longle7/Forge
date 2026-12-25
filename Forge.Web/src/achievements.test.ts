@@ -12,8 +12,9 @@ const trainedOn = (day: string, sets = [set(BENCH, 135, 8)], hour = 18): Workout
   return { id: `${day} ${hour}`, name: 'Workout', startedAt: new Date(y, m - 1, d, hour).toISOString(), finishedAt: new Date(y, m - 1, d, hour + 1).toISOString(), sets }
 }
 const onDays = (...days: string[]) => days.map((day) => trainedOn(day))
-const planned = (dayOfWeek: number): PlanDay => ({ dayOfWeek, name: 'Workout', createdAt: new Date(2026, 8, 1).toISOString(), exercises: [] })
-const mondayWednesdayFriday = [1, 3, 5].map(planned)
+const planned = (dayOfWeek: number, since = new Date(2026, 8, 1), until?: string): PlanDay => ({ dayOfWeek, name: 'Workout', createdAt: since.toISOString(), exercises: [], until })
+const mondayWednesdayFriday = [1, 3, 5].map((day) => planned(day))
+const wednesday21st = new Date(2026, 9, 21, 9)
 
 const titles = (badges: Badge[]) => badges.map((b) => b.title)
 const stats = (totals: Partial<AchievementStats>): AchievementStats => ({ workouts: 0, volume: 0, prs: 0, heaviest: new Map(), longestStreak: 0, ...totals })
@@ -27,6 +28,11 @@ it.each([
   { name: 'weeks run Monday to Sunday', workouts: onDays('2026-10-11', '2026-10-12', '2026-10-17', '2026-10-18'), plan: [], weeks: 1 },
   { name: 'two workouts on one day are one day', workouts: [trainedOn('2026-10-19', undefined, 7), trainedOn('2026-10-19')], plan: [], weeks: 0 },
   { name: 'with a plan, as many days as it has, on any days', workouts: onDays('2026-10-12', '2026-10-13', '2026-10-14', '2026-10-19', '2026-10-20'), plan: mondayWednesdayFriday, weeks: 1 },
+  // Regression: every past week went by today's plan, so planning one more day ended the streak.
+  { name: 'a day added to the plan asks no more of the weeks before', workouts: onDays('2026-10-05', '2026-10-07', '2026-10-09', '2026-10-12', '2026-10-14', '2026-10-16'), plan: [...mondayWednesdayFriday, planned(2, wednesday21st)], weeks: 2 },
+  { name: 'a day taken out leaves a week that was short as it was', workouts: onDays('2026-10-05', '2026-10-07', '2026-10-12', '2026-10-14', '2026-10-16'), plan: [planned(1), planned(3), planned(5, undefined, '2026-10-21')], weeks: 1 },
+  { name: 'the week the plan changes goes by the fewer days', workouts: onDays('2026-10-19', '2026-10-20'), plan: [planned(1), planned(3), planned(5, undefined, '2026-10-21')], weeks: 1 },
+  { name: 'the weeks before the first plan go by 2 days', workouts: onDays('2026-10-05', '2026-10-07', '2026-10-12', '2026-10-14'), plan: [1, 2, 3, 4].map((day) => planned(day, wednesday21st)), weeks: 2 },
 ])('weeklyStreak: $name', ({ workouts, plan, weeks }) => {
   expect(weeklyStreak(workouts, plan, '2026-10-21')).toBe(weeks)
 })

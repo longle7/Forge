@@ -52,6 +52,16 @@ it('shows every set, with PR only on the one that beat every earlier workout', a
   expect(within(superset).getAllByRole('link').map((l) => l.textContent)).toEqual(['Bicep Curl (Dumbbell)', 'Triceps Pushdown (Cable)'])
 })
 
+it('shows the day and time it was done at, in a zone where it was already the next month', async () => {
+  const [startedAt, finishedAt] = [new Date(2026, 11, 1, 2, 30).toISOString(), new Date(2026, 11, 1, 3, 15).toISOString()]
+  await openApp('/workouts/history', { seed: () => saved('workouts', [{ ...LATEST, startedAt, finishedAt, startedLocal: '2026-11-30T21:30' }]) })
+  expect(await screen.findByRole('heading', { name: /November/ })).toBeTruthy()
+  fireEvent.click(screen.getByRole('link', { name: /Mon, Nov 30/ }))
+  expect(await screen.findByText(/^Mon, Nov 30 · 9:30 PM · 45m/)).toBeTruthy()
+  tap('button', 'Edit')
+  expect(await screen.findByText(/^Editing · Mon, Nov 30/)).toBeTruthy()
+})
+
 it('saves an edit to the same workout, and keeps its times, warm-up and superset', async () => {
   await openLatest()
   tap('button', 'Edit')

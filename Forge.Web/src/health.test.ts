@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Exercise, Workout } from './api'
+import { saveWorkout, type Exercise, type Workout, type WorkoutSet } from './api'
 import { addDays, localDate } from './dates'
-import { disconnectHealth, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
-import { eraseAll, get, openStore } from './store'
+import { disconnectHealth, forgetHealth, healthNights, healthRestored, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
+import { CHANGED, eraseAll, get, openStore } from './store'
 import { workoutTotals } from './workouts'
 
 // The iPhone app's Health plugin, and the browser build of store.ts (localStorage, change events on window), for sync.
@@ -142,41 +142,48 @@ describe('recovery', () => {
   const alternating = (a: number, b: number, days = 20) => Array.from({ length: days }, (_, i) => ({ date: addDays(today, -1 - i), value: i % 2 ? a : b }))
   const withToday = (days: { date: string; value: number }[], value: number | undefined) => (value === undefined ? days : [...days, { date: today, value }])
   const hrvMonth = alternating(40, 60) // usual 40–60 ms, average 49 (worked out in log space)
-  const restingMonth = alternating(55, 59) // usual 55–59 bpm, average 57
+  const heartRateMonth = alternating(55, 59) // usual 55–59 bpm, average 57
 
   it.each([
-    { name: 'both on the good side of average', hrv: 52, resting: 56, verdict: 'Ready' },
-    { name: 'HRV under average but in your usual', hrv: 45, resting: 56, verdict: 'Normal' },
-    { name: 'HRV below your usual', hrv: 38, resting: 56, verdict: 'Take it easy' },
-    { name: 'resting heart rate above your usual', hrv: 55, resting: 61, verdict: 'Take it easy' },
-    { name: 'HRV alone', hrv: 52, resting: undefined, verdict: 'Ready' },
-    { name: 'resting heart rate alone', hrv: undefined, resting: 58, verdict: 'Normal' },
-    { name: 'no readings today', hrv: undefined, resting: undefined, verdict: undefined },
-  ])('$name: $verdict', ({ hrv, resting, verdict }) => {
-    expect(recovery({ hrv: withToday(hrvMonth, hrv), restingHeartRate: withToday(restingMonth, resting) }, today).verdict).toBe(verdict)
+    { name: 'both on the good side of average', hrv: 52, bpm: 56, verdict: 'Ready' },
+    { name: 'HRV under average but in your usual', hrv: 45, bpm: 56, verdict: 'Normal' },
+    { name: 'HRV below your usual', hrv: 38, bpm: 56, verdict: 'Take it easy' },
+    { name: 'heart rate above your usual', hrv: 55, bpm: 61, verdict: 'Take it easy' },
+    { name: 'HRV alone', hrv: 52, bpm: undefined, verdict: 'Ready' },
+    { name: 'heart rate alone', hrv: undefined, bpm: 58, verdict: 'Normal' },
+    { name: 'no readings today', hrv: undefined, bpm: undefined, verdict: undefined },
+  ])('$name: $verdict', ({ hrv, bpm, verdict }) => {
+    expect(recovery({ hrv: withToday(hrvMonth, hrv), heartRate: withToday(heartRateMonth, bpm) }, today).verdict).toBe(verdict)
   })
 
   it("gives today's readings with your usual range", () => {
-    const { hrv, restingHeartRate } = recovery({ hrv: withToday(hrvMonth, 38), restingHeartRate: withToday(restingMonth, 56) }, today)
+    const { hrv, heartRate } = recovery({ hrv: withToday(hrvMonth, 38), heartRate: withToday(heartRateMonth, 56) }, today)
     expect(hrv?.today).toBe(38)
     expect(hrv?.low).toBeCloseTo(40)
     expect(hrv?.high).toBeCloseTo(60)
-    expect(restingHeartRate).toEqual({ today: 56, low: 55, average: 57, high: 59 })
+    expect(heartRate).toEqual({ today: 56, low: 55, average: 57, high: 59 })
   })
 
   it('needs readings on 14 of the 30 days before today', () => {
-    expect(recovery({ hrv: withToday(alternating(40, 60, 13), 52), restingHeartRate: [] }, today)).toEqual({})
+    expect(recovery({ hrv: withToday(alternating(40, 60, 13), 52), heartRate: [] }, today)).toEqual({})
     const monthsAgo = hrvMonth.map((d) => ({ ...d, date: addDays(d.date, -30) }))
-    expect(recovery({ hrv: withToday(monthsAgo, 52), restingHeartRate: [] }, today)).toEqual({})
+    expect(recovery({ hrv: withToday(monthsAgo, 52), heartRate: [] }, today)).toEqual({})
   })
 
   it.each([
-    { hrv: 48, resting: 58, verdict: 'Normal' },
-    { hrv: 47, resting: 58, verdict: 'Take it easy' }, // more than 5% under
-    { hrv: 50, resting: 60, verdict: 'Take it easy' }, // more than 2 bpm over
-  ])('a steady month still allows ±5% HRV and ±2 bpm: HRV $hrv, resting $resting is $verdict', ({ hrv, resting, verdict }) => {
-    expect(recovery({ hrv: withToday(alternating(50, 50), hrv), restingHeartRate: withToday(alternating(57, 57), resting) }, today).verdict).toBe(verdict)
+    { hrv: 48, bpm: 58, verdict: 'Normal' },
+    { hrv: 47, bpm: 58, verdict: 'Take it easy' }, // more than 5% under
+    { hrv: 50, bpm: 60, verdict: 'Take it easy' }, // more than 2 bpm over
+  ])('a steady month still allows ±5% HRV and ±2 bpm: HRV $hrv, bpm $bpm is $verdict', ({ hrv, bpm, verdict }) => {
+    expect(recovery({ hrv: withToday(alternating(50, 50), hrv), heartRate: withToday(alternating(57, 57), bpm) }, today).verdict).toBe(verdict)
   })
+})
+
+it("a night's reading is the middle of its hours to 6 AM, so an hour up, or an early workout, doesn't decide it", async () => {
+  const hours = (date: string, ...values: number[]) => values.map((value) => ({ date, value }))
+  health.daily.mockReset().mockResolvedValue({ days: [...hours('2026-10-09', 58, 52, 51, 50, 52, 53), ...hours('2026-10-10', 57, 52, 50, 51, 52, 141), ...hours('2026-10-12', 40, 50)] })
+  expect(await healthNights('heartRate', '2026-10-09', '2026-10-12')).toEqual([{ date: '2026-10-09', value: 52 }, { date: '2026-10-10', value: 52 }, { date: '2026-10-12', value: 45 }])
+  expect(health.daily).toHaveBeenCalledWith({ type: 'heartRate', from: '2026-10-09', to: '2026-10-12', untilHour: 6 })
 })
 
 it.each([
@@ -272,10 +279,107 @@ describe('syncHealth', () => {
     expect(health.heartRate).toHaveBeenCalledTimes(2)
   })
 
+  // Regression: a Watch that couldn't reach the phone for two days (left at home, or out of battery) handed its workouts
+  // over too late: the next sync looked only a day back, and they never came in.
+  it('brings in a workout that reaches the phone days after it ended, once', async () => {
+    const inHealth: WatchWorkout[] = [run('on-time', hoursAgo(6))]
+    health.workouts.mockImplementation(({ since }: { since: number }) => Promise.resolve({ workouts: inHealth.filter((w) => w.start >= since) }))
+    expect(await syncHealth(true)).toBe(1)
+    inHealth.push(run('late', hoursAgo(6 * 24)))
+    expect(await syncHealth(true)).toBe(1)
+    expect(await syncHealth(true)).toBe(0)
+    expect(get('workouts').map((w) => w.id)).toEqual(['on-time', 'late'])
+  })
+
+  // Regression: a sync carried on after Erase All Data, and what it then read or noted down came back.
+  it.each(['heart rate', 'heart rate, which fails', 'activeEnergy', 'bodyMass', 'workouts'])('brings nothing back when everything is erased while it reads or saves %s', async (busyWith) => {
+    const erase = () => (forgetHealth(), eraseAll())
+    const today = { date: localDate(new Date(NOW)), value: 180 }
+    health.workouts.mockResolvedValue({ workouts: [run('run', hoursAgo(5))] })
+    health.heartRate.mockImplementation(async () => {
+      if (busyWith.startsWith('heart rate')) await erase()
+      if (busyWith.endsWith('fails')) throw new Error('The phone locked')
+      return { points: [] }
+    })
+    health.daily.mockImplementation(async ({ type }: { type: string }) => {
+      if (type === busyWith) await erase()
+      return { days: [today] }
+    })
+    if (busyWith === 'workouts') window.addEventListener(CHANGED, () => queueMicrotask(erase), { once: true })
+
+    expect(await syncHealth(true)).toBe(0)
+    expect([get('workouts'), get('activity'), get('weighIns')]).toEqual([[], [], []])
+    expect([...storage.keys()].filter((key) => key.startsWith('forge.health'))).toEqual([])
+  })
+
   it('skips a workout that ends before it starts, or is still going', async () => {
     health.workouts.mockResolvedValue({ workouts: [run('back', hoursAgo(2), -30), run('zero', hoursAgo(2), 0), run('going', NOW - 60_000, 30), run('ok', hoursAgo(4))] })
     expect(await syncHealth(true)).toBe(1)
     expect(get('workouts').map((w) => w.id)).toEqual(['ok'])
+  })
+
+  describe('one session is one workout', () => {
+    const lifts = (uuid: string, start: number, minutes = 60, activeCalories = 400): WatchWorkout => ({ ...run(uuid, start, minutes), activity: 'strength', activeCalories, avgHeartRate: 120, maxHeartRate: 155 })
+    const BENCH: WorkoutSet = { exerciseId: 1, weight: 185, reps: 5 }
+    const finish = (start: number, minutes = 60, sets = [BENCH]) =>
+      saveWorkout('push', { name: 'Push Day', startedAt: new Date(start).toISOString(), finishedAt: new Date(start + minutes * 60_000).toISOString(), sets })
+    const calories = () => Object.fromEntries(get('workouts').map((w) => [w.id, w.activeCalories]))
+
+    // Regression: the Watch's workout came in while you were still logging yours, and then there were two for good.
+    it("a Watch workout that came in before you finished yours joins it, in one write, and doesn't come back", async () => {
+      health.workouts.mockResolvedValue({ workouts: [lifts('W', hoursAgo(2))] })
+      health.heartRate.mockResolvedValue({ points: [{ s: 0, bpm: 110 }] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ w: 400 })
+      await finish(hoursAgo(2.1), 70)
+      saves.length = 0
+      await syncHealth(true)
+      expect(get('workouts')).toEqual([expect.objectContaining({ id: 'push', source: 'forge', name: 'Push Day', sets: [BENCH], activeCalories: 400, avgHeartRate: 120, maxHeartRate: 155, heartRate: [{ s: 0, bpm: 110 }] })])
+      expect(saves).toEqual(['workouts'])
+      expect(await syncHealth(true)).toBe(0)
+      expect(get('workouts')).toHaveLength(1)
+    })
+
+    it('joins a workout you finish while the sync is still reading Health', async () => {
+      health.workouts.mockResolvedValue({ workouts: [lifts('W', hoursAgo(2))] })
+      health.heartRate.mockImplementation(() => finish(hoursAgo(2)).then(() => ({ points: [] })))
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400 })
+    })
+
+    it('never writes over the numbers yours has: the longest Watch workout gives them, and any other stays its own', async () => {
+      health.workouts.mockResolvedValue({ workouts: [lifts('cooldown', hoursAgo(1.1), 5, 15)] })
+      await syncHealth(true)
+      await finish(hoursAgo(2.1), 70)
+      health.workouts.mockResolvedValue({ workouts: [run('warmup', hoursAgo(2.1), 6, { activeCalories: 50 }), lifts('W', hoursAgo(2), 50), lifts('cooldown', hoursAgo(1.1), 5, 15)] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400, warmup: 50, cooldown: 15 })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400, warmup: 50, cooldown: 15 })
+    })
+
+    it('a Watch workout that joined yours before a backup was made is not brought in again by restoring it', async () => {
+      await finish(hoursAgo(2))
+      health.workouts.mockResolvedValue({ workouts: [lifts('W', hoursAgo(2))] })
+      await syncHealth(true)
+      healthRestored(get('workouts'))
+      health.workouts.mockResolvedValue({ workouts: [lifts('W', hoursAgo(2), 60, 412)] }) // Health has added to it since
+      expect(await syncHealth(true)).toBe(0)
+      expect(calories()).toEqual({ push: 400 })
+    })
+
+    // A run comes in with its distance, which must not go with it.
+    it.each([
+      { yours: 'has the run, too', sets: [BENCH, { exerciseId: 36, weight: 0, reps: 0, distance: 3, durationSeconds: 1800 }], left: { push: 300 } },
+      { yours: 'has its time but no distance', sets: [{ exerciseId: 36, weight: 0, reps: 0, durationSeconds: 1800 }], left: { push: undefined, r: 300 } },
+      { yours: 'has no run', sets: [BENCH], left: { push: undefined, r: 300 } },
+    ])('a run that came in before you finished joins yours only if nothing is lost: yours $yours', async ({ sets, left }) => {
+      health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })] })
+      await syncHealth(true)
+      await finish(hoursAgo(2), 60, sets)
+      await syncHealth(true)
+      expect(calories()).toEqual(left)
+    })
   })
 
   it('leaves out days with no or negative active calories, and caps a glitch', async () => {
