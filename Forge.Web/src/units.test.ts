@@ -41,6 +41,8 @@ it.each([
   ['0,125', '0.125'],
   ['1,125', '1.125'], // miles: the comma is a point before the digits after it are there to count
   ['12:30', '12:30'],
+  ['22..5', '22.5'], // a slip: with two points it isn't a number, and saves as 0
+  ['22,,5', '22.5'],
 ])('a field that shows decimalText turns %j, keyed in one character at a time, into %j', (keys, shown) => {
   expect([...keys].reduce((text, key) => decimalText(text + key), '')).toBe(shown)
 })

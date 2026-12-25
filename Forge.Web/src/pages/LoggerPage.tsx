@@ -316,6 +316,12 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     if (saving) return
     const finishedAt = draft.finishedAt ?? new Date().toISOString()
     const workout = toWorkout(draft, finishedAt)
+    // A set you emptied after checking it off would be left out.
+    const emptied = draft.exercises.find((ex) => ex.sets.some((s) => s.done && !toSet(ex.exerciseId, s)))?.exerciseId
+    if (emptied) {
+      const missing = cardio.has(emptied) ? 'a distance or time. Enter one' : 'reps. Enter them'
+      return setMessage(`${names.get(emptied) ?? 'An exercise'} has a checked-off set without ${missing}, or uncheck it.`)
+    }
     if (workout.sets.length === 0) return setMessage('Check off at least one set (✓) to save this workout.')
     // Keep the end time with the draft, so a retry after a failed save keeps the real one.
     const pending = { ...draft, finishedAt }

@@ -5,7 +5,7 @@ import { loadDraft } from '../draft'
 import { get } from '../store'
 import { openApp } from '../testUi'
 import { formatDay } from '../workouts'
-import { at, saved, set, workout } from './workouts.testutil'
+import { at, onPhone, saved, set, tap, workout } from './workouts.testutil'
 
 const BENCH = 1
 const ROW = 13
@@ -158,6 +158,25 @@ it('goes by your last workout with the same name, and mentions a newer weight fr
   type('Workout name', 'Push')
   fireEvent.click(screen.getByRole('checkbox', { name: 'Set 1 done' }))
   expect(nextLines()).toEqual(['Next: 190 lb × 5 · every rep last time'])
+})
+
+it.each([
+  { name: 'reps', did: set(BENCH, 135, 8), field: 'Set 1 reps', message: 'Bench Press (Barbell) has a checked-off set without reps. Enter them, or uncheck it.' },
+  { name: 'distance or time', did: { exerciseId: 36, weight: 0, reps: 0, distance: 3 }, field: 'Set 1 distance in miles', message: /^Running.* has a checked-off set without a distance or time\. Enter one, or uncheck it\.$/ },
+])("won't finish while a checked-off set has no $name, and says which exercise's", async ({ did, field, message }) => {
+  await openApp('/workouts/history/w1', { seed: () => saved('workouts', [workout('w1', '2026-12-15', 'Push Day', [did, did])]) })
+  fireEvent.click(await screen.findByRole('button', { name: 'Repeat' }))
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Set 1 done' }))
+  tap('checkbox', 'Set 2 done')
+  type(field, '')
+  tap('button', 'Finish Workout')
+  expect(await screen.findByText(message)).toBeTruthy()
+  expect(onPhone('workouts')).toHaveLength(1) // only the one it repeats
+
+  type(field, '2')
+  tap('button', 'Finish Workout')
+  expect(await screen.findByText('Workout saved')).toBeTruthy()
+  expect(onPhone('workouts').find((w) => w.id !== 'w1')!.sets).toHaveLength(2)
 })
 
 it('shows what you did before the workout you edit, not after it', async () => {
