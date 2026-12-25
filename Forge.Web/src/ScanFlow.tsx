@@ -16,10 +16,12 @@ type Kind = 'label' | 'meal' | 'voice'
 const TITLES: Record<Kind, string> = { label: 'Scan a Label', meal: 'Snap a Meal', voice: 'Say a Meal' }
 const ICONS: Record<Kind, IconName> = { label: 'camera', meal: 'sparkles', voice: 'mic' }
 const READING: Record<Kind, string> = { label: 'Reading the label…', meal: 'Looking at your plate…', voice: 'Working out what you ate…' }
-// A scanned food while you check it: every number is text, so a field can be cleared and retyped.
-type Item = { name: string; serving: string; servings: string; calories: string; protein: string; carbs: string; fat: string; fiber: string; sugar: string; sodium: string }
+// A scanned food while you check it: every number is text, so a field can be cleared and retyped. `id` is its entry's, so
+// a save that fails and is tried again is the same entry, not a second.
+type Item = { id: string; name: string; serving: string; servings: string; calories: string; protein: string; carbs: string; fat: string; fiber: string; sugar: string; sodium: string }
 
 const toItem = (food: ScannedFood): Item => ({
+  id: randomId(),
   name: food.name,
   serving: food.serving,
   servings: String(food.servings ?? 1),
@@ -43,8 +45,10 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
   const [step, setStep] = useState<{ kind: Kind; at: 'speaking' | 'consent' | 'reading' | 'review'; input?: File | string; items?: Item[] }>()
   const [error, setError] = useState<string>()
   const hasKey = useHasClaudeKey()
+  const scans = useRef(0) // goes up with each scan and with Cancel, so an answer that comes after either is dropped
 
   const read = async (kind: Kind, input: File | string) => {
+    const scan = ++scans.current
     setError(undefined)
     setStep({ kind, at: 'reading' })
     try {
@@ -52,8 +56,10 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
         typeof input === 'string' ? await readMeal(input)
         : kind === 'label' ? [await readLabel(input)]
         : await scanMeal(await shrinkPhoto(input))
+      if (scan !== scans.current) return
       setStep({ kind, at: 'review', items: foods.map(toItem) })
     } catch (e) {
+      if (scan !== scans.current) return
       // Say a Meal goes back to what you said, so it can be fixed and tried again.
       setStep(typeof input === 'string' ? { kind, at: 'speaking', input } : undefined)
       setError((e as Error).message)
@@ -67,6 +73,7 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
     if (photo) readOrAsk(kind, photo)
   }
   const close = () => {
+    scans.current++
     setStep(undefined)
     setError(undefined)
   }
@@ -270,7 +277,7 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
     if (items.some((item) => !(number(item.servings) > 0))) return setError('Each food needs a number of servings.')
     await run(async () => {
       for (const item of items) {
-        await saveFoodEntry(randomId(), {
+        await saveFoodEntry(item.id, {
           date,
           meal,
           name: item.name.trim() || (kind === 'label' ? 'Scanned food' : 'Food'),

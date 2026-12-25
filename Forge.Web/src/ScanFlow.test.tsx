@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { describeMeal, scanLabel, type ScannedFood } from './claude'
 import type { TextBox } from './labelParse'
 import { BarcodeScanner, shrinkPhoto } from './photo'
+import { fullPhone } from './seed.testutil'
 import { get } from './store'
 import { openApp } from './testUi'
 
@@ -176,5 +177,38 @@ describe('Say a Meal', () => {
     // The reading sheet is titled Say a Meal too: wait for the words to come back.
     expect(((await screen.findByRole('textbox', { name: 'What you ate' })) as HTMLTextAreaElement).value).toBe('a big mac and fries')
     expect(screen.getByText('Anthropic is busy. Try again in a minute.')).toBeTruthy()
+  })
+
+  it.each(['its answer', 'its error'])('stays canceled when %s comes after Cancel, and leaves the next meal alone', async (late) => {
+    const food = (name: string): ScannedFood[] => [{ name, serving: '1 sandwich', servings: 1, calories: 590, protein: 25, carbs: 46, fat: 34 }]
+    const asked: { answer: (foods: ScannedFood[]) => void; fail: (error: Error) => void }[] = []
+    const later = () => new Promise<ScannedFood[]>((answer, fail) => asked.push({ answer, fail }))
+    vi.mocked(describeMeal).mockImplementationOnce(later).mockImplementationOnce(later)
+    const comes = () => act(async () => (late === 'its error' ? asked[0].fail(new Error('Anthropic is busy.')) : asked[0].answer(food('Big Mac'))))
+    await say('a big mac and fries')
+    await waitFor(() => expect(asked).toHaveLength(1))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Say a Meal' })).getByRole('button', { name: 'Cancel' }))
+
+    // Another meal, before the first one's answer.
+    fireEvent.click(screen.getByRole('button', { name: /Say a Meal/ }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'What you ate' }), { target: { value: 'a whopper with cheese' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Work Out Calories' }))
+    await waitFor(() => expect(asked).toHaveLength(2))
+    await comes()
+    expect(screen.getByText('Working out what you ate…')).toBeTruthy()
+    await act(async () => asked[1].answer(food('Whopper')))
+    expect(names(await screen.findByRole('dialog', { name: 'Check and Log' }))).toEqual(['Whopper'])
+  })
+
+  it('logs each food once when a save that failed is tried again', async () => {
+    await say('2 eggs and a slice of toast')
+    const sheet = await screen.findByRole('dialog', { name: 'Check and Log' })
+    const free = fullPhone('foodLog')
+    fireEvent.click(within(sheet).getByRole('button', { name: /Add to Snacks/ }))
+    expect((await within(sheet).findByRole('alert')).textContent).toMatch(/^Couldn't save/)
+    free()
+    fireEvent.click(within(sheet).getByRole('button', { name: /Add to Snacks/ }))
+    expect(await screen.findByRole('heading', { name: /^Snacks · / })).toBeTruthy()
+    expect(get('foodLog').map((f) => f.name)).toEqual(['Egg', 'White bread'])
   })
 })
