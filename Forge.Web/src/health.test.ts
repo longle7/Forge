@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveWorkout, type Exercise, type Workout, type WorkoutSet } from './api'
 import { addDays, localDate } from './dates'
-import { disconnectHealth, healthRestored, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
+import { disconnectHealth, healthNights, healthRestored, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
 import { eraseAll, get, openStore } from './store'
 import { workoutTotals } from './workouts'
 
@@ -142,41 +142,48 @@ describe('recovery', () => {
   const alternating = (a: number, b: number, days = 20) => Array.from({ length: days }, (_, i) => ({ date: addDays(today, -1 - i), value: i % 2 ? a : b }))
   const withToday = (days: { date: string; value: number }[], value: number | undefined) => (value === undefined ? days : [...days, { date: today, value }])
   const hrvMonth = alternating(40, 60) // usual 40–60 ms, average 49 (worked out in log space)
-  const restingMonth = alternating(55, 59) // usual 55–59 bpm, average 57
+  const heartRateMonth = alternating(55, 59) // usual 55–59 bpm, average 57
 
   it.each([
-    { name: 'both on the good side of average', hrv: 52, resting: 56, verdict: 'Ready' },
-    { name: 'HRV under average but in your usual', hrv: 45, resting: 56, verdict: 'Normal' },
-    { name: 'HRV below your usual', hrv: 38, resting: 56, verdict: 'Take it easy' },
-    { name: 'resting heart rate above your usual', hrv: 55, resting: 61, verdict: 'Take it easy' },
-    { name: 'HRV alone', hrv: 52, resting: undefined, verdict: 'Ready' },
-    { name: 'resting heart rate alone', hrv: undefined, resting: 58, verdict: 'Normal' },
-    { name: 'no readings today', hrv: undefined, resting: undefined, verdict: undefined },
-  ])('$name: $verdict', ({ hrv, resting, verdict }) => {
-    expect(recovery({ hrv: withToday(hrvMonth, hrv), restingHeartRate: withToday(restingMonth, resting) }, today).verdict).toBe(verdict)
+    { name: 'both on the good side of average', hrv: 52, bpm: 56, verdict: 'Ready' },
+    { name: 'HRV under average but in your usual', hrv: 45, bpm: 56, verdict: 'Normal' },
+    { name: 'HRV below your usual', hrv: 38, bpm: 56, verdict: 'Take it easy' },
+    { name: 'heart rate above your usual', hrv: 55, bpm: 61, verdict: 'Take it easy' },
+    { name: 'HRV alone', hrv: 52, bpm: undefined, verdict: 'Ready' },
+    { name: 'heart rate alone', hrv: undefined, bpm: 58, verdict: 'Normal' },
+    { name: 'no readings today', hrv: undefined, bpm: undefined, verdict: undefined },
+  ])('$name: $verdict', ({ hrv, bpm, verdict }) => {
+    expect(recovery({ hrv: withToday(hrvMonth, hrv), heartRate: withToday(heartRateMonth, bpm) }, today).verdict).toBe(verdict)
   })
 
   it("gives today's readings with your usual range", () => {
-    const { hrv, restingHeartRate } = recovery({ hrv: withToday(hrvMonth, 38), restingHeartRate: withToday(restingMonth, 56) }, today)
+    const { hrv, heartRate } = recovery({ hrv: withToday(hrvMonth, 38), heartRate: withToday(heartRateMonth, 56) }, today)
     expect(hrv?.today).toBe(38)
     expect(hrv?.low).toBeCloseTo(40)
     expect(hrv?.high).toBeCloseTo(60)
-    expect(restingHeartRate).toEqual({ today: 56, low: 55, average: 57, high: 59 })
+    expect(heartRate).toEqual({ today: 56, low: 55, average: 57, high: 59 })
   })
 
   it('needs readings on 14 of the 30 days before today', () => {
-    expect(recovery({ hrv: withToday(alternating(40, 60, 13), 52), restingHeartRate: [] }, today)).toEqual({})
+    expect(recovery({ hrv: withToday(alternating(40, 60, 13), 52), heartRate: [] }, today)).toEqual({})
     const monthsAgo = hrvMonth.map((d) => ({ ...d, date: addDays(d.date, -30) }))
-    expect(recovery({ hrv: withToday(monthsAgo, 52), restingHeartRate: [] }, today)).toEqual({})
+    expect(recovery({ hrv: withToday(monthsAgo, 52), heartRate: [] }, today)).toEqual({})
   })
 
   it.each([
-    { hrv: 48, resting: 58, verdict: 'Normal' },
-    { hrv: 47, resting: 58, verdict: 'Take it easy' }, // more than 5% under
-    { hrv: 50, resting: 60, verdict: 'Take it easy' }, // more than 2 bpm over
-  ])('a steady month still allows ±5% HRV and ±2 bpm: HRV $hrv, resting $resting is $verdict', ({ hrv, resting, verdict }) => {
-    expect(recovery({ hrv: withToday(alternating(50, 50), hrv), restingHeartRate: withToday(alternating(57, 57), resting) }, today).verdict).toBe(verdict)
+    { hrv: 48, bpm: 58, verdict: 'Normal' },
+    { hrv: 47, bpm: 58, verdict: 'Take it easy' }, // more than 5% under
+    { hrv: 50, bpm: 60, verdict: 'Take it easy' }, // more than 2 bpm over
+  ])('a steady month still allows ±5% HRV and ±2 bpm: HRV $hrv, bpm $bpm is $verdict', ({ hrv, bpm, verdict }) => {
+    expect(recovery({ hrv: withToday(alternating(50, 50), hrv), heartRate: withToday(alternating(57, 57), bpm) }, today).verdict).toBe(verdict)
   })
+})
+
+it("a night's reading is the middle of its hours to 6 AM, so an hour up, or an early workout, doesn't decide it", async () => {
+  const hours = (date: string, ...values: number[]) => values.map((value) => ({ date, value }))
+  health.daily.mockReset().mockResolvedValue({ days: [...hours('2026-10-09', 58, 52, 51, 50, 52, 53), ...hours('2026-10-10', 57, 52, 50, 51, 52, 141), ...hours('2026-10-12', 40, 50)] })
+  expect(await healthNights('heartRate', '2026-10-09', '2026-10-12')).toEqual([{ date: '2026-10-09', value: 52 }, { date: '2026-10-10', value: 52 }, { date: '2026-10-12', value: 45 }])
+  expect(health.daily).toHaveBeenCalledWith({ type: 'heartRate', from: '2026-10-09', to: '2026-10-12', untilHour: 6 })
 })
 
 it.each([

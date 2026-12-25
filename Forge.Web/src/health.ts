@@ -18,7 +18,7 @@ export interface WatchWorkout {
   maxHeartRate?: number
 }
 
-/** A day's reading from Apple Health: its total (steps), average (resting heart rate), or latest (weight). */
+/** A day's reading from Apple Health: its total (steps), average (heart rate), or latest (weight). */
 export interface HealthDay {
   date: string // YYYY-MM-DD, your time zone
   value: number
@@ -31,9 +31,9 @@ export interface SleepSample {
   value: number
 }
 
-// What `daily` can read, by HealthKit's names: active calories (kcal), steps, resting heart rate (bpm), heart rate
-// variability (ms), and weight (lb).
-type DailyType = 'activeEnergy' | 'stepCount' | 'restingHeartRate' | 'heartRateVariabilitySDNN' | 'bodyMass'
+// What `daily` can read, by HealthKit's names: active calories (kcal), steps, heart rate (bpm), heart rate variability
+// (ms), and weight (lb).
+type DailyType = 'activeEnergy' | 'stepCount' | 'heartRate' | 'heartRateVariabilitySDNN' | 'bodyMass'
 
 // The native side: plugins/health. Read-only; Forge never writes to Apple Health.
 const Health = registerPlugin<{
@@ -42,7 +42,7 @@ const Health = registerPlugin<{
   needsAccess(): Promise<{ needed: boolean }>
   workouts(options: { since: number }): Promise<{ workouts: WatchWorkout[] }>
   heartRate(options: { start: number; end: number }): Promise<{ points: HeartRatePoint[] }>
-  daily(options: { type: DailyType; from: string; to: string }): Promise<{ days: HealthDay[] }>
+  daily(options: { type: DailyType; from: string; to: string; untilHour?: number }): Promise<{ days: HealthDay[] }> // with untilHour, a reading for each hour from midnight to then
   sleep(options: { from: string; to: string }): Promise<{ samples: SleepSample[] }>
 }>('Health')
 
@@ -226,22 +226,22 @@ export interface RecoveryReading {
 export interface Recovery {
   verdict?: 'Ready' | 'Normal' | 'Take it easy' // none without either reading
   hrv?: RecoveryReading // heart rate variability, ms
-  restingHeartRate?: RecoveryReading // bpm
+  heartRate?: RecoveryReading // bpm
 }
 
 /**
- * How recovered you look today, from heart rate variability (HRV, higher is better) and resting heart rate (lower is
- * better), each against your usual. "Take it easy" when either is outside your usual on the bad side, "Ready" when both
- * are at least as good as average, otherwise "Normal". Either one alone is enough.
+ * How recovered you look today, from last night's heart rate variability (HRV, higher is better) and heart rate (lower
+ * is better), each against your usual (see healthNights). "Take it easy" when either is outside your usual on the bad
+ * side, "Ready" when both are at least as good as average, otherwise "Normal". Either one alone is enough.
  * ponytail: a heuristic, not a medical score; compare a 3-day average instead of today if the label flips too often.
  */
-export function recovery(days: { hrv: HealthDay[]; restingHeartRate: HealthDay[] }, today: string): Recovery {
+export function recovery(days: { hrv: HealthDay[]; heartRate: HealthDay[] }, today: string): Recovery {
   const hrv = recoveryReading(days.hrv, today, { log: true, minDeviation: 0.05 })
-  const restingHeartRate = recoveryReading(days.restingHeartRate, today, { minDeviation: 2 })
-  if (!hrv && !restingHeartRate) return {}
-  const takeItEasy = (hrv && hrv.today < hrv.low) || (restingHeartRate && restingHeartRate.today > restingHeartRate.high)
-  const ready = (!hrv || hrv.today >= hrv.average) && (!restingHeartRate || restingHeartRate.today <= restingHeartRate.average)
-  return { verdict: takeItEasy ? 'Take it easy' : ready ? 'Ready' : 'Normal', hrv, restingHeartRate }
+  const heartRate = recoveryReading(days.heartRate, today, { minDeviation: 2 })
+  if (!hrv && !heartRate) return {}
+  const takeItEasy = (hrv && hrv.today < hrv.low) || (heartRate && heartRate.today > heartRate.high)
+  const ready = (!hrv || hrv.today >= hrv.average) && (!heartRate || heartRate.today <= heartRate.average)
+  return { verdict: takeItEasy ? 'Take it easy' : ready ? 'Ready' : 'Normal', hrv, heartRate }
 }
 
 /**
@@ -353,6 +353,24 @@ async function sync(): Promise<number> {
 
 /** Each day's reading of `type` from Apple Health, `from` to `to` (YYYY-MM-DD); days without one are left out. */
 export const healthDaily = (type: DailyType, from: string, to: string) => Health.daily({ type, from, to }).then((r) => r.days)
+
+/** The hour a night's readings end. Until then last night isn't over, and there's nothing to compare it with. */
+export const NIGHT_ENDS = 6
+
+/**
+ * Each night's reading of `type`, midnight to 6 AM: the middle one of its hours, so an hour up (a late night, an early
+ * workout) doesn't decide it. The same hours every day, so a day that's only begun is never compared with whole ones.
+ * ponytail: on night shifts those are working hours; go by Health's sleep times if someone needs that.
+ */
+export async function healthNights(type: DailyType, from: string, to: string): Promise<HealthDay[]> {
+  const { days: hours } = await Health.daily({ type, from, to, untilHour: NIGHT_ENDS })
+  const nights = new Map<string, number[]>()
+  for (const { date, value } of hours) nights.set(date, [...(nights.get(date) ?? []), value])
+  return [...nights].map(([date, values]) => {
+    values.sort((a, b) => a - b)
+    return { date, value: (values[(values.length - 1) >> 1] + values[values.length >> 1]) / 2 }
+  })
+}
 
 /** Active calories (Move ring) per day from Apple Health, for `from` to `to` (YYYY-MM-DD). */
 export const healthActiveEnergy = (from: string, to: string) => healthDaily('activeEnergy', from, to)

@@ -1,9 +1,9 @@
 import Capacitor
 import HealthKit
 
-/// Apple Health, read-only: workouts (Apple Watch's and other apps'), heart rate, active calories, steps, resting heart
-/// rate and heart rate variability (for recovery), sleep, and weight. Forge never writes to Health. Times go in and out
-/// as milliseconds since 1970; days as "YYYY-MM-DD" in the phone's time zone.
+/// Apple Health, read-only: workouts (Apple Watch's and other apps'), heart rate, active calories, steps, heart rate
+/// variability (for recovery), sleep, and weight. Forge never writes to Health. Times go in and out as milliseconds since
+/// 1970; days as "YYYY-MM-DD" in the phone's time zone.
 /// Health never says whether reading was allowed: when it wasn't, queries just come back empty.
 @objc(HealthPlugin)
 public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -26,14 +26,13 @@ public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
     private let walkingRunning = HKObjectType.quantityType(forIdentifier: .distanceWalkingRunning)!
     private let cycling = HKObjectType.quantityType(forIdentifier: .distanceCycling)!
     private let stepType = HKObjectType.quantityType(forIdentifier: .stepCount)!
-    private let restingHeartRateType = HKObjectType.quantityType(forIdentifier: .restingHeartRate)!
     private let heartRateVariabilityType = HKObjectType.quantityType(forIdentifier: .heartRateVariabilitySDNN)!
     private let bodyMassType = HKObjectType.quantityType(forIdentifier: .bodyMass)!
     private let sleepType = HKObjectType.categoryType(forIdentifier: .sleepAnalysis)!
 
     // Everything Forge reads. Health's sheet asks only about the ones it hasn't asked about before.
     private var readTypes: Set<HKObjectType> {
-        [HKObjectType.workoutType(), heartRateType, energyType, walkingRunning, cycling, stepType, restingHeartRateType, heartRateVariabilityType, bodyMassType, sleepType]
+        [HKObjectType.workoutType(), heartRateType, energyType, walkingRunning, cycling, stepType, heartRateVariabilityType, bodyMassType, sleepType]
     }
 
     // What `daily` reads, by the name JavaScript passes: how a day's readings add up, and in what unit.
@@ -41,7 +40,7 @@ public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
         [
             "activeEnergy": (energyType, .cumulativeSum, .kilocalorie()),
             "stepCount": (stepType, .cumulativeSum, .count()),
-            "restingHeartRate": (restingHeartRateType, .discreteAverage, bpm),
+            "heartRate": (heartRateType, .discreteAverage, bpm),
             "heartRateVariabilitySDNN": (heartRateVariabilityType, .discreteAverage, .secondUnit(with: .milli)),
             "bodyMass": (bodyMassType, .mostRecent, .pound()),
         ]
@@ -120,21 +119,24 @@ public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     /// Each day's reading of `type` (one of `dailyTypes`) from `from` to `to` (YYYY-MM-DD, inclusive): [{ date, value }],
-    /// leaving out days without one. A statistics query merges what the iPhone and the Watch both recorded, so a step
-    /// isn't counted twice; raw samples are never added up.
+    /// leaving out days without one. With `untilHour`, a reading for each hour from midnight to that hour instead, each
+    /// with its day's date. A statistics query merges what the iPhone and the Watch both recorded, so a step isn't
+    /// counted twice; raw samples are never added up.
     @objc func daily(_ call: CAPPluginCall) {
         guard let kind = call.getString("type").flatMap({ dailyTypes[$0] }) else { return call.reject("Pass a type Forge reads daily.") }
         guard let days = Self.dayRange(call) else { return call.reject("Pass from and to as YYYY-MM-DD.") }
+        let untilHour = call.getInt("untilHour")
         let query = HKStatisticsCollectionQuery(
             quantityType: kind.type,
             quantitySamplePredicate: HKQuery.predicateForSamples(withStart: days.start, end: days.end, options: []),
             options: kind.options,
             anchorDate: days.start,
-            intervalComponents: DateComponents(day: 1))
+            intervalComponents: untilHour == nil ? DateComponents(day: 1) : DateComponents(hour: 1))
         query.initialResultsHandler = { _, collection, error in
             if let error { return call.reject("Couldn't read from Apple Health.", nil, error) }
             var readings: [[String: Any]] = []
             collection?.enumerateStatistics(from: days.start, to: days.end) { stats, _ in
+                if let untilHour, Calendar.current.component(.hour, from: stats.startDate) >= untilHour { return }
                 if let value = Self.quantity(of: stats, kind.options)?.doubleValue(for: kind.unit) {
                     readings.append(["date": Self.day.string(from: stats.startDate), "value": value])
                 }
