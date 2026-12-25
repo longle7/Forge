@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveWorkout, type Exercise, type Workout, type WorkoutSet } from './api'
 import { addDays, localDate } from './dates'
-import { disconnectHealth, healthNights, healthRestored, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
-import { eraseAll, get, openStore } from './store'
+import { disconnectHealth, forgetHealth, healthNights, healthRestored, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
+import { CHANGED, eraseAll, get, openStore } from './store'
 import { workoutTotals } from './workouts'
 
 // The iPhone app's Health plugin, and the browser build of store.ts (localStorage, change events on window), for sync.
@@ -289,6 +289,27 @@ describe('syncHealth', () => {
     expect(await syncHealth(true)).toBe(1)
     expect(await syncHealth(true)).toBe(0)
     expect(get('workouts').map((w) => w.id)).toEqual(['on-time', 'late'])
+  })
+
+  // Regression: a sync carried on after Erase All Data, and what it then read or noted down came back.
+  it.each(['heart rate', 'heart rate, which fails', 'activeEnergy', 'bodyMass', 'workouts'])('brings nothing back when everything is erased while it reads or saves %s', async (busyWith) => {
+    const erase = () => (forgetHealth(), eraseAll())
+    const today = { date: localDate(new Date(NOW)), value: 180 }
+    health.workouts.mockResolvedValue({ workouts: [run('run', hoursAgo(5))] })
+    health.heartRate.mockImplementation(async () => {
+      if (busyWith.startsWith('heart rate')) await erase()
+      if (busyWith.endsWith('fails')) throw new Error('The phone locked')
+      return { points: [] }
+    })
+    health.daily.mockImplementation(async ({ type }: { type: string }) => {
+      if (type === busyWith) await erase()
+      return { days: [today] }
+    })
+    if (busyWith === 'workouts') window.addEventListener(CHANGED, () => queueMicrotask(erase), { once: true })
+
+    expect(await syncHealth(true)).toBe(0)
+    expect([get('workouts'), get('activity'), get('weighIns')]).toEqual([[], [], []])
+    expect([...storage.keys()].filter((key) => key.startsWith('forge.health'))).toEqual([])
   })
 
   it('skips a workout that ends before it starts, or is still going', async () => {

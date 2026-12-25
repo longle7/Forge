@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import { newPhone, phone, putData } from './testPhone'
+import { get } from './store'
+import { Health, newPhone, phone, putData } from './testPhone'
 import { openApp } from './testUi'
 
 // Settings → Erase All Data in the iPhone app. (SettingsPage.test.tsx checks every collection and setting, on the website.)
@@ -48,4 +49,23 @@ it('Erase All Data leaves Settings as on a new phone, with no reminders waiting 
   expect([chosen(/Pounds/), chosen(/Full gym/)]).toEqual([true, true])
   await waitFor(() => expect(phone.reminders.size).toBe(0))
   expect(localStorage.getItem('forge.habitReminders')).toBeNull()
+})
+
+// Regression: a sync with Apple Health that was under way carried on, and a workout came back after the erase.
+it('Erase All Data stops a sync with Apple Health that is under way', async () => {
+  let answer: (heartRate: { points: never[] }) => void = () => {}
+  await openApp('/settings', {
+    seed: () => {
+      seed()
+      const end = Date.now() - 3_600_000
+      Health.workouts.mockResolvedValue({ workouts: [{ uuid: 'run', activity: 'running', start: end - 1_800_000, end, source: 'Workout' }] })
+      Health.heartRate.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    },
+  })
+  await waitFor(() => expect(Health.heartRate).toHaveBeenCalled())
+  await erase()
+  answer({ points: [] }) // Health answers while it's still erasing
+  expect(await screen.findByText('Your data was erased. Forge starts fresh on this phone.')).toBeTruthy()
+  expect(get('workouts')).toEqual([])
+  expect(Object.keys(localStorage).filter((key) => key.startsWith('forge.health'))).toEqual([])
 })

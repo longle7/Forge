@@ -311,13 +311,15 @@ async function sync(): Promise<number> {
       (error) => {
         // A heart rate that won't read fails the sync, to try again next time (the phone locked partway, say). Failing
         // again, its workout comes in without it, so one workout can't hold up every sync after it.
-        if (failedBefore === id) return []
+        if (failedBefore === id || !healthConnected()) return []
         write(HEART_RATE_FAILED_KEY, id)
         throw error
       },
     )
     fresh.push({ w, id, points })
   }
+  // Disconnected, or everything erased, while this waited for Health or a save: from then on it saves nothing.
+  if (!healthConnected()) return 0
   const incoming = fresh.map(({ w, id, points }): Workout => ({ id, ...toForgeWorkout(w, exercises, points) }))
   // Watch workouts already in, from the time of one of yours that has no Watch numbers. Times are compared as they're
   // saved, as text: reading them all as dates, for each Watch workout, would hold up the app after a few years.
@@ -328,6 +330,7 @@ async function sync(): Promise<number> {
   // bring in dozens). The same for the calories and weights below.
   const length = (w: Workout) => Date.parse(w.finishedAt) - Date.parse(w.startedAt)
   await Promise.all([...incoming, ...early].sort((a, b) => length(b) - length(a)).flatMap((w) => placeWatchWorkout(w, incoming.includes(w))))
+  if (!healthConnected()) return 0
   write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a week of overlap
   write(SYNCED_KEY, String(startedAt))
   write(HEART_RATE_FAILED_KEY, null)
@@ -337,6 +340,7 @@ async function sync(): Promise<number> {
   const to = localDate(new Date(startedAt))
   const from = addDays(to, -6)
   const [days, saved] = await Promise.all([healthActiveEnergy(from, to), getActivity(from, to)])
+  if (!healthConnected()) return 0
   await Promise.all(
     days.flatMap((day) => {
       const kcal = Math.min(10_000, Math.round(day.value))
@@ -347,6 +351,7 @@ async function sync(): Promise<number> {
   // Weights from the last 30 days, so a scale that syncs late, or a weigh-in from before you allowed weight, still
   // comes in.
   const [scale, weighIns] = await Promise.all([healthDaily('bodyMass', addDays(to, -29), to), getWeighIns()])
+  if (!healthConnected()) return 0
   await Promise.all(newWeighIns(scale, weighIns).map((w) => saveWeighIn(w.date, w.weight)))
   return fresh.length
 }
