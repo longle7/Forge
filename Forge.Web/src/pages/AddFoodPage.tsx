@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
+  deleteFoodEntry,
   deleteSavedMeal,
   getRecentFoods,
   getSavedMeals,
@@ -22,11 +23,12 @@ import { isBarcode, searchFoods } from '../foodSearch'
 import { FoodSheet, type FoodChoice } from '../FoodSheet'
 import { Icon } from '../icons'
 import { searchedFor } from '../mealParse'
+import { haptic } from '../notify'
 import { BarcodeScanner } from '../photo'
 import { ScanFlow } from '../ScanFlow'
 import { decimalText } from '../units'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
-import { foodDetail, MICROS, mostLogged, nameMatches, optionalNumber, servingLabel, timesLogged, totals } from '../nutrition'
+import { foodDetail, formatKcal, MICROS, mostLogged, nameMatches, optionalNumber, servingLabel, timesLogged, totals } from '../nutrition'
 
 type Tab = 'search' | 'recent' | 'meals' | 'quick'
 const TABS: { value: Tab; label: string }[] = [
@@ -39,6 +41,11 @@ const TAB_KEY = 'forge.foodTab'
 const lastTab = () => TABS.find((t) => t.value === read(TAB_KEY))?.value
 const VERIFIED_KEY = 'forge.foodVerifiedOnly'
 type Choice = FoodChoice & { servings: number; source: FoodEntry['source'] }
+/** What a food's row does: opens it, to change how much, or with its + logs it as the row says. */
+interface Choosing {
+  onChoose: (food: Choice) => void
+  onAdd: (food: Choice) => void
+}
 
 /** Add food to a day's meal (/calories/add?date=…&meal=…): search, a recent food, a saved meal, or your own numbers. */
 export default function AddFoodPage() {
@@ -58,14 +65,33 @@ export default function AddFoodPage() {
   const [query, setQuery] = useState('')
   // The scan tiles make way for what you search for. Not for a barcode: if nobody has it, Scan a Label is next.
   const typing = tab === 'search' && query.trim() !== '' && !isBarcode(query.trim())
-  // One ID for what's logged here: a save that fails (a full phone) and is tried again is the same entry, not a second.
-  const [entryId] = useState(randomId)
+  // One ID until it's logged: a save that fails (a full phone) and is tried again is the same entry, not a second.
+  const [entryId, setEntryId] = useState(randomId)
+  const [added, setAdded] = useState<FoodEntry>() // the last food logged with its +, for Undo
+  const { busy: adding, error: addError, run } = useAction()
   const back = date === today ? '/calories' : `/calories?date=${date}`
 
-  const log = async (food: FoodChoice, servings: number, mealId: Meal, source: FoodEntry['source']) => {
-    await saveFoodEntry(entryId, { date, meal: mealId, name: food.name, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
+  const save = (food: FoodChoice, servings: number, mealId: Meal, source: FoodEntry['source']) =>
+    saveFoodEntry(entryId, { date, meal: mealId, name: food.name, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
+  const log = async (...what: Parameters<typeof save>) => {
+    await save(...what)
     navigate(back, { replace: true })
   }
+  // The + on a food: logs it and stays here, for the next one.
+  const add = (food: Choice) => {
+    if (adding) return
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur() // the keyboard would cover what it says
+    void run(async () => {
+      setAdded(await save(food, food.servings, meal, food.source))
+      setEntryId(randomId())
+      void haptic('success')
+    })
+  }
+  const undo = (entry: FoodEntry) =>
+    run(async () => {
+      await deleteFoodEntry(entry.id)
+      setAdded(undefined)
+    })
   // A saved meal logs each of its foods, in order.
   const logMeal = async (saved: SavedMeal) => {
     for (const [i, item] of saved.items.entries()) await saveFoodEntry(`${entryId}-${i}`, { ...item, date, meal, source: 'manual' })
@@ -79,18 +105,31 @@ export default function AddFoodPage() {
       <Segmented label="How to add" options={TABS} value={tab} onChange={chooseTab} />
 
       {tab === 'search' && (
-        <FoodSearch
-          meal={meal}
-          query={query}
-          onQuery={setQuery}
-          onChoose={(food, servings) => setChosen({ ...food, servings, source: 'search' })}
-          onChooseRecent={(entry) => setChosen({ ...entry, source: entry.source })}
-          onQuickAdd={() => chooseTab('quick')}
-        />
+        <FoodSearch meal={meal} query={query} onQuery={setQuery} onChoose={setChosen} onAdd={add} onQuickAdd={() => chooseTab('quick')} />
       )}
-      {tab === 'recent' && <RecentFoods onChoose={(entry) => setChosen({ ...entry, source: entry.source })} />}
+      {tab === 'recent' && <RecentFoods onChoose={setChosen} onAdd={add} />}
       {tab === 'meals' && <SavedMeals onLog={logMeal} />}
       {tab === 'quick' && <QuickAdd onAdd={(food) => log(food, 1, meal, 'manual')} />}
+
+      {(addError || added) && (
+        // Just above the tab bar, so it's in sight wherever you are in the list.
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-10 rounded-2xl bg-canvas">
+          {addError ? (
+            <Notice tone="error">{addError}</Notice>
+          ) : (
+            added && (
+              <Notice key={added.id}>
+                <span className="flex items-center justify-between gap-3">
+                  <span>{`Added ${added.name} to ${MEALS.find((m) => m.id === added.meal)?.label} · ${formatKcal(added.calories * added.servings)} kcal.`}</span>
+                  <button onClick={() => undo(added)} disabled={adding} className={`-my-3 font-semibold ${plainButton}`}>
+                    Undo
+                  </button>
+                </span>
+              </Notice>
+            )
+          )}
+        </div>
+      )}
 
       {chosen && (
         <FoodSheet
@@ -114,20 +153,34 @@ function mealAt(now: Date): Meal {
 }
 
 /**
+ * Your recent foods, as they were when you got here: one you add would move up its list, and your next tap would hit
+ * another food.
+ */
+function useRecentFoods() {
+  const recent = usePolling(getRecentFoods, '/food-log/recent')
+  const [data, setData] = useState(recent.data)
+  if (!data && recent.data) setData(recent.data)
+  return { ...recent, data }
+}
+
+/** A food you've logged before, as you last had it. */
+const RecentRow = ({ entry, onChoose, onAdd }: Choosing & { entry: FoodEntry }) => (
+  <FoodRow name={entry.name} detail={servingLabel(entry)} calories={entry.calories * entry.servings} onClick={() => onChoose(entry)} onAdd={() => onAdd(entry)} />
+)
+
+/**
  * Search by name, or by a barcode: typed, or scanned on the iPhone, which opens its food at once. Your recent foods
  * that match show first, at once, the ones you log most on top: they're what you actually eat. Before you type, the
  * foods you log most at this meal. An amount typed first ("2 eggs") is how many to log (see searchedFor). When search
  * doesn't have a food, Search with AI asks Claude to look it up on the web.
  */
-function FoodSearch({ meal, query, onQuery: setQuery, onChoose, onChooseRecent, onQuickAdd }: {
+function FoodSearch({ meal, query, onQuery: setQuery, onChoose, onAdd, onQuickAdd }: Choosing & {
   meal: Meal
   query: string
   onQuery: (query: string) => void
-  onChoose: (food: FoodResult, servings: number) => void
-  onChooseRecent: (entry: FoodEntry) => void
   onQuickAdd: () => void
 }) {
-  const recent = usePolling(getRecentFoods, '/food-log/recent')
+  const recent = useRecentFoods()
   // `searching`: the foods so far; more may come from USDA or Open Food Facts.
   const [found, setFound] = useState<{ query: string; foods?: FoodResult[]; error?: string; searching?: boolean }>()
   // AI search's answer, for the query it was asked for (no foods or error yet: still looking).
@@ -202,15 +255,15 @@ function FoodSearch({ meal, query, onQuery: setQuery, onChoose, onChooseRecent, 
   useEffect(() => {
     if (!scanned.current || current?.query !== scanned.current || current.searching || current.foods?.length !== 1) return
     scanned.current = undefined
-    onChoose(current.foods[0], 1)
+    onChoose({ ...current.foods[0], servings: 1, source: 'search' })
   }, [current, onChoose])
   // A barcode finds a packaged food, never a verified one, so Verified only doesn't apply to it.
   const canFilter = !isBarcode(q) && !!current?.foods?.length
   const shown = canFilter && verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
   const row = (food: FoodResult, i: number) => {
-    const count = servings(food.serving)
-    const detail = foodDetail({ ...food, serving: servingLabel({ serving: food.serving, servings: count }) })
-    return <FoodRow key={i} name={food.name} verified={food.verified} ai={food.ai} detail={detail} calories={food.calories * count} onClick={() => onChoose(food, count)} />
+    const choice: Choice = { ...food, servings: servings(food.serving), source: 'search' }
+    const detail = foodDetail({ ...food, serving: servingLabel(choice) })
+    return <FoodRow key={i} name={food.name} verified={food.verified} ai={food.ai} detail={detail} calories={food.calories * choice.servings} onClick={() => onChoose(choice)} onAdd={() => onAdd(choice)} />
   }
   return (
     <>
@@ -228,14 +281,14 @@ function FoodSearch({ meal, query, onQuery: setQuery, onChoose, onChooseRecent, 
       {often.length > 0 && (
         <Group title={`Often at ${MEALS.find((m) => m.id === meal)?.label}`}>
           {often.map((entry) => (
-            <FoodRow key={entry.id} name={entry.name} detail={servingLabel(entry)} calories={entry.calories * entry.servings} onClick={() => onChooseRecent(entry)} />
+            <RecentRow key={entry.id} entry={entry} onChoose={onChoose} onAdd={onAdd} />
           ))}
         </Group>
       )}
       {yours.length > 0 && (
         <Group title="Your foods">
           {yours.map((entry) => (
-            <FoodRow key={entry.id} name={entry.name} detail={servingLabel(entry)} calories={entry.calories * entry.servings} onClick={() => onChooseRecent(entry)} />
+            <RecentRow key={entry.id} entry={entry} onChoose={onChoose} onAdd={onAdd} />
           ))}
         </Group>
       )}
@@ -296,8 +349,8 @@ function FoodSearch({ meal, query, onQuery: setQuery, onChoose, onChooseRecent, 
   )
 }
 
-function RecentFoods({ onChoose }: { onChoose: (entry: FoodEntry) => void }) {
-  const recent = usePolling(getRecentFoods, '/food-log/recent')
+function RecentFoods({ onChoose, onAdd }: Choosing) {
+  const recent = useRecentFoods()
   return (
     <>
       <Status loading={recent.data === undefined && !recent.error} error={failure(recent)} rows={3} onRetry={recent.reload} />
@@ -305,7 +358,7 @@ function RecentFoods({ onChoose }: { onChoose: (entry: FoodEntry) => void }) {
       {recent.data && recent.data.length > 0 && (
         <Group>
           {recent.data.map((entry) => (
-            <FoodRow key={entry.id} name={entry.name} detail={servingLabel(entry)} calories={entry.calories * entry.servings} onClick={() => onChoose(entry)} />
+            <RecentRow key={entry.id} entry={entry} onChoose={onChoose} onAdd={onAdd} />
           ))}
         </Group>
       )}

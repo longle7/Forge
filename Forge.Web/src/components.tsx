@@ -533,8 +533,24 @@ export function NotFound({
   )
 }
 
-/** A food in a list: its name (checked when USDA measured it), a detail line (brand, serving), and its calories. */
-export function FoodRow({ name, verified, ai, detail, calories, onClick }: { name: string; verified?: boolean; ai?: boolean; detail: ReactNode; calories: number; onClick: () => void }) {
+/**
+ * A food in a list: its name (checked when USDA measured it), a detail line (brand, serving), and its calories. With
+ * `onAdd`, a + beside it, to log it without opening it.
+ */
+export function FoodRow({ onAdd, ...food }: { name: string; verified?: boolean; ai?: boolean; detail: ReactNode; calories: number; onClick: () => void; onAdd?: () => void }) {
+  const { name, verified, ai, detail, calories, onClick } = food
+  if (onAdd) {
+    return (
+      <div className="flex items-center">
+        <div className="min-w-0 flex-1">
+          <FoodRow {...food} />
+        </div>
+        <button onClick={onAdd} aria-label={`Add ${name}`} className="grid size-11 shrink-0 place-items-center text-coral-ink active:bg-fill">
+          <Icon name="plus" className="size-5" />
+        </button>
+      </div>
+    )
+  }
   return (
     <button onClick={onClick} className="flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left active:bg-fill">
       <span aria-hidden className="grid size-8 shrink-0 place-items-center text-2xl">

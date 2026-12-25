@@ -35,7 +35,7 @@ afterEach(() => vi.useRealTimers())
 it('searches, measures a food in another portion, logs it, and the Calories page shows it', async () => {
   await openApp('/calories/add?meal=lunch')
   fireEvent.change(await screen.findByRole('searchbox', { name: /Search foods/ }), { target: { value: 'greek yogurt' } })
-  fireEvent.click(await screen.findByRole('button', { name: /Greek yogurt, plain, nonfat/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Greek yogurt, plain, nonfat/ }))
   expect(vi.mocked(searchFoods).mock.calls.at(-1)?.[0]).toBe('greek yogurt')
 
   const sheet = screen.getByRole('dialog', { name: 'Add Food' })
@@ -73,6 +73,18 @@ describe('an amount typed first', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(await screen.findByRole('heading', { name: 'Lunch · 144 kcal' })).toBeTruthy()
     expect(get('foodLog')).toEqual([expect.objectContaining({ name: 'Egg', serving: '1 large (50 g)', servings: 2 })])
+  })
+
+  it('is what the + logs, and the keyboard makes way for what it says', async () => {
+    vi.mocked(searchFoods).mockResolvedValue([{ ...YOGURT, name: 'Egg', serving: '1 large (50 g)', grams: 50, portions: null, calories: 72 }])
+    await openApp('/calories/add?meal=lunch')
+    await search('2 eggs')
+    screen.getByRole('searchbox').focus()
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Egg' }))
+    expect(await screen.findByText('Added Egg to Lunch · 144 kcal.')).toBeTruthy()
+    expect(document.activeElement).toBe(document.body)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(get('foodLog')).toEqual([expect.objectContaining({ date: '2026-12-18', meal: 'lunch', name: 'Egg', servings: 2, source: 'search' })])
   })
 
   it("isn't 10 cups for “10 grapes”", async () => {
@@ -113,7 +125,7 @@ it('hides the scan tiles while you type a search, but not for a barcode', async 
 it.each(['0', 'abc', ''])("doesn't log an amount of %j", async (amount) => {
   await openApp('/calories/add?meal=lunch')
   fireEvent.change(await screen.findByRole('searchbox', { name: /Search foods/ }), { target: { value: 'greek yogurt' } })
-  fireEvent.click(await screen.findByRole('button', { name: /Greek yogurt, plain, nonfat/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Greek yogurt, plain, nonfat/ }))
   const sheet = screen.getByRole('dialog', { name: 'Add Food' })
   fireEvent.change(within(sheet).getByRole('textbox', { name: 'Amount' }), { target: { value: amount } })
   expect((within(sheet).getByRole('button', { name: 'Add' }) as HTMLButtonElement).disabled).toBe(true)
@@ -125,7 +137,7 @@ it.each(['0', 'abc', ''])("doesn't log an amount of %j", async (amount) => {
 it('logs 1.5 servings typed with a decimal comma, as the keypad does in comma regions', async () => {
   await openApp('/calories/add?meal=lunch')
   fireEvent.change(await screen.findByRole('searchbox', { name: /Search foods/ }), { target: { value: 'greek yogurt' } })
-  fireEvent.click(await screen.findByRole('button', { name: /Greek yogurt, plain, nonfat/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^Greek yogurt, plain, nonfat/ }))
   const sheet = screen.getByRole('dialog', { name: 'Add Food' })
   fireEvent.change(within(sheet).getByRole('textbox', { name: 'Amount' }), { target: { value: '1,5' } })
   fireEvent.click(within(sheet).getByRole('button', { name: 'Add' }))
