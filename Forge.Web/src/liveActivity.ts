@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { Draft, DraftExercise } from './draft'
+import { groupSupersets, isWarmup } from './workouts'
 
 // The iPhone app's Live Activity: the workout in progress on the Lock Screen, in the Dynamic Island, and in the Apple
 // Watch Smart Stack. There's no server behind it: the logger sends what changed when you tap, and its timers count by
@@ -42,10 +43,21 @@ export const endWorkout = () => quietly(() => LiveActivity.endAll())
 /** A workout that's going on now: not a saved one opened for editing, nor one finished and being saved. */
 export const isLive = (draft: Draft | undefined) => !!draft && !draft.editing && !draft.finishedAt
 
-/** The next set to do: the first exercise with a set that isn't checked off, and that set's index. */
+/**
+ * The next set to do: the first exercise with a set that isn't checked off, and that set's index. A superset goes round
+ * by round: after its warm-ups, the exercise with the fewest sets behind it is next.
+ */
 export function nextSet(draft: Draft): { exercise: DraftExercise; set: number } | undefined {
-  const exercise = draft.exercises.find((e) => e.sets.some((s) => !s.done))
-  return exercise && { exercise, set: exercise.sets.findIndex((s) => !s.done) }
+  const [current = []] = groupSupersets(draft.exercises, (e) => e.superset)
+    .map((group) => group.filter((e) => e.sets.some((s) => !s.done)))
+    .filter((group) => group.length)
+  const [next] = current
+    .map((exercise) => {
+      const set = exercise.sets.findIndex((s) => !s.done)
+      return { exercise, set, round: isWarmup(exercise.sets[set]) ? -1 : exercise.sets.slice(0, set).filter((s) => !isWarmup(s)).length }
+    })
+    .sort((a, b) => a.round - b.round)
+  return next
 }
 
 /**

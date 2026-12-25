@@ -14,6 +14,11 @@ const exercise = (exerciseId: number, ...done: boolean[]): DraftExercise => ({
   sets: done.map((d) => ({ weight: '135', reps: '8', done: d })),
 })
 
+/** `exercises` as one superset. */
+const superset = (...exercises: DraftExercise[]) => exercises.map((e) => ({ ...e, superset: 1 }))
+/** `e` with its first set a warm-up. */
+const warmedUp = (e: DraftExercise): DraftExercise => ({ ...e, sets: e.sets.map((s, i) => (i ? s : { ...s, kind: 'warmup' })) })
+
 it.each([
   { name: 'a workout in progress', draft: workout, live: true },
   { name: 'no workout', draft: undefined, live: false },
@@ -28,6 +33,10 @@ it.each([
   { name: 'after the checked-off sets', exercises: [exercise(BENCH, true, false, false)], next: { exerciseId: BENCH, set: 1 } },
   { name: 'a set skipped earlier comes first', exercises: [exercise(BENCH, true, false, true)], next: { exerciseId: BENCH, set: 1 } },
   { name: 'the next exercise once one is done', exercises: [exercise(BENCH, true, true), exercise(ROW, false)], next: { exerciseId: ROW, set: 0 } },
+  { name: 'the other exercise of a superset, after one set', exercises: superset(exercise(BENCH, true, false), exercise(ROW, false, false)), next: { exerciseId: ROW, set: 0 } },
+  { name: 'the first one of a superset again, after a round', exercises: superset(exercise(BENCH, true, false), exercise(ROW, true, false)), next: { exerciseId: BENCH, set: 1 } },
+  { name: "the first round of a superset after a warm-up, which isn't one", exercises: superset(warmedUp(exercise(BENCH, true, false)), exercise(ROW, false)), next: { exerciseId: BENCH, set: 1 } },
+  { name: 'every warm-up of a superset before its first round', exercises: superset(warmedUp(exercise(BENCH, true, false)), warmedUp(exercise(ROW, false, false))), next: { exerciseId: ROW, set: 0 } },
   { name: 'none when every set is done', exercises: [exercise(BENCH, true), exercise(ROW, true)], next: undefined },
   { name: 'none before the first exercise', exercises: [], next: undefined },
 ])('nextSet: $name', ({ exercises, next }) => {
