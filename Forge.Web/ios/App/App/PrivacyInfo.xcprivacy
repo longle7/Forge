@@ -4,11 +4,11 @@
   Forge's privacy manifest, which App Store uploads require. Keep it in step with the Privacy Policy
   (src/pages/LegalPages.tsx) and the App Privacy answers in App Store Connect.
   - No tracking, and no tracking domains.
-  - Collected, linked to the user (the random device ID), for app functionality only: the ID itself, health data
-    (weight, food, and goals), fitness data (workouts), and other content (habits, plans, saved meals).
-  - Photos you scan go to Anthropic to be read, without the ID, and aren't stored by us: not linked.
-  - Required-reason API: UserDefaults (CA92.1: the app's own settings, read and written only by the app; 1C8F.1: Time
-    Out's plans, in the App Group shared with the TimeOutMonitor extension).
+  - What you log and what's read from Apple Health stay on this iPhone, so they aren't collected: Forge has no server.
+  - Photos of food, and other content (meals you describe, foods you search for with AI), go to Anthropic to be read, with
+    your own API key, for app functionality only. We never see them: not linked.
+  - Required-reason API: file timestamps (C617.1: @capacitor/filesystem reads the dates and sizes of files in the app's
+    own container). Nothing in the app uses UserDefaults; if Time Out comes back, so do its reasons: CA92.1 and 1C8F.1.
 -->
 <plist version="1.0">
 <dict>
@@ -20,45 +20,9 @@
 	<array>
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypeUserID</string>
-			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
-			<key>NSPrivacyCollectedDataTypeTracking</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypePurposes</key>
-			<array>
-				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
-			</array>
-		</dict>
-		<dict>
-			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypeHealth</string>
-			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
-			<key>NSPrivacyCollectedDataTypeTracking</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypePurposes</key>
-			<array>
-				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
-			</array>
-		</dict>
-		<dict>
-			<key>NSPrivacyCollectedDataType</key>
-			<string>NSPrivacyCollectedDataTypeFitness</string>
-			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
-			<key>NSPrivacyCollectedDataTypeTracking</key>
-			<false/>
-			<key>NSPrivacyCollectedDataTypePurposes</key>
-			<array>
-				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
-			</array>
-		</dict>
-		<dict>
-			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeOtherUserContent</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<true/>
+			<false/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>
@@ -83,11 +47,10 @@
 	<array>
 		<dict>
 			<key>NSPrivacyAccessedAPIType</key>
-			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
-				<string>CA92.1</string>
-				<string>1C8F.1</string>
+				<string>C617.1</string>
 			</array>
 		</dict>
 	</array>
