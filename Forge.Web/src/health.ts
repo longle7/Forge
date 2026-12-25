@@ -291,9 +291,9 @@ export function syncHealth(force = false): Promise<number> {
 
 async function sync(): Promise<number> {
   const startedAt = Date.now()
-  // A day of overlap: the Watch can hand a workout to the phone hours after it ended.
+  // A week of overlap: a Watch out of the phone's reach, or out of battery, hands its workouts over days after they ended.
   const last = lastHealthSync()
-  const since = (last ?? startedAt - FIRST_SYNC_DAYS * 86_400_000) - 86_400_000
+  const since = last ? last - 7 * 86_400_000 : startedAt - FIRST_SYNC_DAYS * 86_400_000
   const [{ workouts: watch }, exercises] = await Promise.all([Health.workouts({ since }), getExercises()])
   const seen = new Set(readJson<string[]>(SEEN_KEY) ?? [])
   const failedBefore = read(HEART_RATE_FAILED_KEY)
@@ -328,7 +328,7 @@ async function sync(): Promise<number> {
   // bring in dozens). The same for the calories and weights below.
   const length = (w: Workout) => Date.parse(w.finishedAt) - Date.parse(w.startedAt)
   await Promise.all([...incoming, ...early].sort((a, b) => length(b) - length(a)).flatMap((w) => placeWatchWorkout(w, incoming.includes(w))))
-  write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a day of overlap
+  write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a week of overlap
   write(SYNCED_KEY, String(startedAt))
   write(HEART_RATE_FAILED_KEY, null)
 

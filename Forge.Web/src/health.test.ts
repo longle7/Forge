@@ -272,6 +272,18 @@ describe('syncHealth', () => {
     expect(health.heartRate).toHaveBeenCalledTimes(2)
   })
 
+  // Regression: a Watch that couldn't reach the phone for two days (left at home, or out of battery) handed its workouts
+  // over too late: the next sync looked only a day back, and they never came in.
+  it('brings in a workout that reaches the phone days after it ended, once', async () => {
+    const inHealth: WatchWorkout[] = [run('on-time', hoursAgo(6))]
+    health.workouts.mockImplementation(({ since }: { since: number }) => Promise.resolve({ workouts: inHealth.filter((w) => w.start >= since) }))
+    expect(await syncHealth(true)).toBe(1)
+    inHealth.push(run('late', hoursAgo(6 * 24)))
+    expect(await syncHealth(true)).toBe(1)
+    expect(await syncHealth(true)).toBe(0)
+    expect(get('workouts').map((w) => w.id)).toEqual(['on-time', 'late'])
+  })
+
   it('skips a workout that ends before it starts, or is still going', async () => {
     health.workouts.mockResolvedValue({ workouts: [run('back', hoursAgo(2), -30), run('zero', hoursAgo(2), 0), run('going', NOW - 60_000, 30), run('ok', hoursAgo(4))] })
     expect(await syncHealth(true)).toBe(1)
