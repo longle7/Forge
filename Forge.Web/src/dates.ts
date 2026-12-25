@@ -36,8 +36,11 @@ export function monthStart(day: string, months = 0): string {
 /** 0 = Sunday … 6 = Saturday. */
 export const weekday = (day: string) => parseDate(day).getDay()
 
+/** When a workout started, by the clock where it was done, so its day and time stay the same when you travel. */
+export const workoutStart = (workout: { startedAt: string; startedLocal?: string }) => workout.startedLocal ?? workout.startedAt
+
 /** The local day a workout counts toward: the day it started. */
-export const workoutDay = (workout: { startedAt: string }) => localDate(new Date(workout.startedAt))
+export const workoutDay = (workout: { startedAt: string; startedLocal?: string }) => localDate(new Date(workoutStart(workout)))
 
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 

@@ -4,7 +4,7 @@ import { achievementStats, newlyEarned } from '../achievements'
 import { deleteWorkout, getExercises, getPlan, getProfile, getRoutines, getWorkouts, randomId, saveRoutine, type Exercise, type Routine, type Workout, type WorkoutSet } from '../api'
 import { ChartTable, HeartRateChart } from '../charts'
 import { BadgeIcon, BarRow, Card, dangerButton, field, Notice, NotFound, Page, plainButton, PrBadge, Sheet, Status, SupersetGroup, tintedButton } from '../components'
-import { workoutDay } from '../dates'
+import { workoutDay, workoutStart } from '../dates'
 import { editDraft, loadDraft, repeatDraft, saveDraft, useStartWorkout, type Draft } from '../draft'
 import { maxHeartRate, timeInZones, ZONES } from '../heartRate'
 import { Icon } from '../icons'
@@ -70,7 +70,7 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
     })
 
   const remove = async () => {
-    if (!confirm(`Delete ${workout.name} from ${formatDay(workout.startedAt)}? This can't be undone.`)) return
+    if (!confirm(`Delete ${workout.name} from ${formatDay(workoutStart(workout))}? This can't be undone.`)) return
     setDeleting(true)
     try {
       await deleteWorkout(workout.id)
@@ -108,7 +108,7 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
   return (
     <Page title={workout.name} back={BACK}>
       <p className="-mt-3 text-muted">
-        {[formatDay(workout.startedAt), formatTime(workout.startedAt), formatDuration(workoutLength(workout)), workoutTotals(workout)].filter(Boolean).join(' · ')}
+        {[formatDay(workoutStart(workout)), formatTime(workoutStart(workout)), formatDuration(workoutLength(workout)), workoutTotals(workout)].filter(Boolean).join(' · ')}
       </p>
       {workout.source === 'health' && <p className="-mt-3 text-[15px] text-muted">From Apple Health{workout.sets.length === 0 && ' · the Watch doesn’t record sets for strength training'}</p>}
 

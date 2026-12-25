@@ -1,6 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { builtInExercises } from './builtInExercises'
-import { localDate } from './dates'
+import { localDate, localTime } from './dates'
 import { get, set, update } from './store'
 
 // What Forge keeps: the shapes saved on the phone (store.ts), the same as the old server's JSON.
@@ -29,6 +29,7 @@ export interface Workout {
   id: string // made up by the app when the workout starts (see draft.ts); Apple Health's own ID for a Watch workout
   name: string
   startedAt: string // ISO, UTC
+  startedLocal?: string // the same by the clock where it was done, "2026-10-10T18:05" (see workoutStart); older ones have none
   finishedAt: string
   sets: WorkoutSet[] // in the order they were done; none for a Watch strength session (the Watch doesn't record sets)
   source?: 'forge' | 'health' // 'health': brought in from Apple Health (see health.ts)
@@ -280,7 +281,11 @@ export const getWorkouts = async () => [...get('workouts')].sort((a, b) => b.sta
 export async function saveWorkout(id: string, input: WorkoutInput): Promise<Workout> {
   const existing = get('workouts').find((w) => w.id === id)
   const { source, activity, activeCalories, avgHeartRate, maxHeartRate, heartRate } = input.source === 'health' || !existing ? input : existing
-  const workout: Workout = { ...input, id, name: input.name.trim() || 'Workout', source: source ?? 'forge', activity, activeCalories, avgHeartRate, maxHeartRate, heartRate }
+  const start = new Date(input.startedAt)
+  // An edit keeps the one it had, wherever you are by then.
+  // ponytail: a Watch workout that only comes in after a flight goes by the clock there; Health's HKTimeZone has its own.
+  const startedLocal = existing?.startedAt === input.startedAt ? existing.startedLocal : `${localDate(start)}T${localTime(start)}`
+  const workout: Workout = { ...input, startedLocal, id, name: input.name.trim() || 'Workout', source: source ?? 'forge', activity, activeCalories, avgHeartRate, maxHeartRate, heartRate }
   await update('workouts', (list) => upsert(list, (w) => w.id === id, workout))
   return workout
 }

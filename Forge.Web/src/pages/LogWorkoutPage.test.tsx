@@ -45,6 +45,7 @@ it('logs a past workout on its day, with each set and a run, all done', async ()
       id: expect.any(String),
       name: 'Push and run',
       startedAt: at('2026-12-14', 6, 30),
+      startedLocal: '2026-12-14T06:30',
       finishedAt: at('2026-12-14', 7, 45),
       source: 'forge',
       sets: [set(BENCH, 135, 10), set(BENCH, 145, 6), set(BENCH, 0, 10), { exerciseId: RUNNING, weight: 0, reps: 0, distance: 3.1, durationSeconds: 1650 }],

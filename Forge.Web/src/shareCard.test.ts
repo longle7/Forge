@@ -149,6 +149,7 @@ describe('workoutText', () => {
   it('leaves out an exercise of only warm-ups', () => {
     const sets: WorkoutSet[] = [{ exerciseId: 1, weight: 95, reps: 10, kind: 'warmup' }]
     expect(workoutText(workout({ sets }), names, new Set())).toBe('Push Day · Sat, Oct 17 · 1h 5m\n— Forge')
+    expect(workoutText(workout({ sets, startedLocal: '2026-10-16T21:30' }), names, new Set())).toContain('Fri, Oct 16') // done in another zone
   })
 })
 

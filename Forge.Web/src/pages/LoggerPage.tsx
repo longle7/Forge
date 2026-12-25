@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router'
 import { getExercises, getMaxes, getWorkouts, isCardio, saveWorkout, type Exercise, type TestedMax, type Workout, type WorkoutSet } from '../api'
 import { readJson, write } from '../cache'
 import { Card, dangerButton, field, Notice, plainButton, primaryButton, Sheet, SupersetGroup, tintedButton } from '../components'
+import { workoutStart } from '../dates'
 import { leaveSuperset, loadDraft, replaceExercise, restsAfter, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
 import { FULL_GYM, swapsFor } from '../equipment'
 import { ExercisePicker } from '../ExercisePicker'
@@ -506,7 +507,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
           className="w-full rounded-lg bg-transparent text-[34px] leading-tight font-bold tracking-tight outline-none focus:ring-2 focus:ring-coral"
         />
         <p className="text-muted tabular-nums">
-          {draft.editing ? `Editing · ${formatDay(draft.startedAt)}` : formatClock(now.getTime() - Date.parse(draft.startedAt))}
+          {draft.editing ? `Editing · ${formatDay(workoutStart(draft))}` : formatClock(now.getTime() - Date.parse(draft.startedAt))}
           {totalSets > 0 && ` · ${doneSets} of ${plural(totalSets, 'set')}`}
         </p>
       </div>

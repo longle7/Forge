@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { Directory, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 import type { HeartRatePoint, TestedMax, Workout, WorkoutSet } from './api'
-import { workoutDay } from './dates'
+import { workoutDay, workoutStart } from './dates'
 import { estimatedMax } from './maxes'
 import { shortDate } from './progress'
 import { bestSet, formatDay, formatDuration, formatMiles, formatSet, formatTime, groupSets, isCardioSet, isWarmup, plural, showWeight, volume, workoutLength, workoutTotals } from './workouts'
@@ -137,7 +137,7 @@ export async function drawShareCard(workout: Workout, { prCount, names }: { prCo
   const tilesEnd = 364 + Math.ceil(stats.length / 2) * (tileH + gap) - gap
   const top = points.length > 1 ? 0 : (footer - 48 - tilesEnd) / 2
 
-  text(`${formatDay(workout.startedAt)} · ${formatTime(workout.startedAt)}`.toUpperCase(), PAD, top + 132, 32, 700, COLOR.muted)
+  text(`${formatDay(workoutStart(workout))} · ${formatTime(workoutStart(workout))}`.toUpperCase(), PAD, top + 132, 32, 700, COLOR.muted)
   const name = fitText(workout.name, INNER, 104, 64, measure(700))
   text(name.text, PAD, top + 248, name.size, 700, COLOR.ink)
   const exercises = [...new Set(workout.sets.flatMap((s) => names.get(s.exerciseId) ?? []))] // each once, in the order first done
@@ -271,7 +271,7 @@ export function workoutText(workout: Workout, names: Map<number, string>, prs: S
     return sets ? `${names.get(group.exerciseId) ?? 'Exercise'}: ${sets}` : []
   })
   const totals = [workoutTotals(workout), prs.size > 0 && plural(prs.size, 'PR')].filter(Boolean).join(' · ')
-  return [`${workout.name} · ${formatDay(workout.startedAt)} · ${formatDuration(workoutLength(workout))}`, ...exercises, totals, '— Forge'].filter(Boolean).join('\n')
+  return [`${workout.name} · ${formatDay(workoutStart(workout))} · ${formatDuration(workoutLength(workout))}`, ...exercises, totals, '— Forge'].filter(Boolean).join('\n')
 }
 
 /** One lift: its last 5 sessions, oldest first ("Dec 11: 3×5 @ 185 lb"), then your best set and estimated 1-rep max. */

@@ -4,7 +4,7 @@ import { getExercises, getMaxes, getWorkouts, isCardio, type TestedMax } from '.
 import { ChartTable, LineChart } from '../charts'
 import { RING } from '../colors'
 import { Card, Group, Notice, NotFound, Page, plainButton, Row, Status, tintedButton } from '../components'
-import { localDate } from '../dates'
+import { localDate, workoutStart } from '../dates'
 import { loadEquipment, swapsFor } from '../equipment'
 import { Icon } from '../icons'
 import { LiftIcon } from '../LiftFigure'
@@ -106,7 +106,7 @@ export default function ExercisePage() {
       {workouts.data && !best && !max && <p className="text-muted">You haven't logged this exercise yet.</p>}
       {(best || max) && (
         <div className="grid grid-cols-2 gap-3">
-          {best && <StatCard label={cardio ? 'Longest' : 'Best set'} value={cardio ? formatCardio(best.set) : formatSet(best.set)} detail={formatDay(best.workout.startedAt)} />}
+          {best && <StatCard label={cardio ? 'Longest' : 'Best set'} value={cardio ? formatCardio(best.set) : formatSet(best.set)} detail={formatDay(workoutStart(best.workout))} />}
           {cardio && paces.length > 0 && <StatCard label="Best pace" value={`${formatClock(Math.min(...paces) * 1000)} /mi`} detail="minutes per mile" />}
           {max && <StatCard label="Est. 1-rep max" value={showWeight(max.value, true)} detail={max.tested ? `tested ${shortDate(max.date)}` : 'from your best set'} />}
         </div>
@@ -160,7 +160,7 @@ export default function ExercisePage() {
         <Group title="Recent">
           {history.map((workout) => (
             <Row key={workout.id} to={`/workouts/history/${workout.id}`}>
-              <span className="block font-medium">{formatDay(workout.startedAt)}</span>
+              <span className="block font-medium">{formatDay(workoutStart(workout))}</span>
               <span className="block text-[15px] text-muted">
                 {workout.sets
                   .filter((s) => s.exerciseId === id)

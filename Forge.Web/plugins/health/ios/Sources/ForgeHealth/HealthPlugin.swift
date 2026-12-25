@@ -126,6 +126,7 @@ public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let kind = call.getString("type").flatMap({ dailyTypes[$0] }) else { return call.reject("Pass a type Forge reads daily.") }
         guard let days = Self.dayRange(call) else { return call.reject("Pass from and to as YYYY-MM-DD.") }
         let untilHour = call.getInt("untilHour")
+        let day = Self.day
         let query = HKStatisticsCollectionQuery(
             quantityType: kind.type,
             quantitySamplePredicate: HKQuery.predicateForSamples(withStart: days.start, end: days.end, options: []),
@@ -136,9 +137,9 @@ public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
             if let error { return call.reject("Couldn't read from Apple Health.", nil, error) }
             var readings: [[String: Any]] = []
             collection?.enumerateStatistics(from: days.start, to: days.end) { stats, _ in
-                if let untilHour, Calendar.current.component(.hour, from: stats.startDate) >= untilHour { return }
+                if let untilHour, Calendar.autoupdatingCurrent.component(.hour, from: stats.startDate) >= untilHour { return }
                 if let value = Self.quantity(of: stats, kind.options)?.doubleValue(for: kind.unit) {
-                    readings.append(["date": Self.day.string(from: stats.startDate), "value": value])
+                    readings.append(["date": day.string(from: stats.startDate), "value": value])
                 }
             }
             call.resolve(["days": readings])
@@ -233,15 +234,16 @@ public class HealthPlugin: CAPPlugin, CAPBridgedPlugin {
     // `from` and `to` (YYYY-MM-DD) as the start of `from` and the end of `to`, in the phone's time zone.
     private static func dayRange(_ call: CAPPluginCall) -> (start: Date, end: Date)? {
         guard let from = call.getString("from").flatMap(day.date(from:)), let to = call.getString("to").flatMap(day.date(from:)) else { return nil }
-        return (from, Calendar.current.date(byAdding: .day, value: 1, to: to)!)
+        return (from, Calendar.autoupdatingCurrent.date(byAdding: .day, value: 1, to: to)!)
     }
 
-    private static let day: DateFormatter = {
+    // Made for each read: a formatter may keep the time zone it was made in, so a shared one could miss that you've traveled.
+    private static var day: DateFormatter {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
+        formatter.timeZone = .autoupdatingCurrent
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
-    }()
+    }
 }

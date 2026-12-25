@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Exercise, FoodEntryInput, HabitInput, TimeOutPlan, Workout, WorkoutInput } from './api'
+import { workoutDay } from './dates'
 
 // The browser build of store.ts: localStorage, and change events on window.
 const storage = new Map<string, string>()
@@ -88,6 +89,26 @@ describe('workouts', () => {
     await api.saveWorkout('b', input())
     await api.saveWorkout('a', input({ sets: [] }))
     expect(get('workouts').map((w) => [w.id, w.sets.length])).toEqual([['a', 0], ['b', 1]])
+  })
+
+  // Regression: its day came from the zone the phone is in now, so once you landed an evening workout was on the next day,
+  // the day you did it showed as missed, and your streaks changed.
+  it('stays on the day it was done when you travel, also when you edit it there', async () => {
+    const zone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone // put back by name, as in health.test.ts
+    const day = () => workoutDay(get('workouts')[0])
+    const late = input({ startedAt: '2026-12-15T02:30:00.000Z', finishedAt: '2026-12-15T03:15:00.000Z' })
+    try {
+      process.env.TZ = 'America/New_York'
+      await api.saveWorkout('a', late) // Monday, 9:30 PM
+      process.env.TZ = 'Europe/London'
+      expect(day()).toBe('2026-12-14')
+      await api.saveWorkout('a', { ...late, name: 'Edited' })
+      expect(day()).toBe('2026-12-14')
+      await api.saveWorkout('a', { ...late, startedAt: '2026-12-15T02:45:00.000Z' }) // another time, by the clock in London
+      expect(day()).toBe('2026-12-15')
+    } finally {
+      process.env.TZ = zone
+    }
   })
 
   it("keeps a Watch workout's own numbers when it's saved again from Apple Health", async () => {
