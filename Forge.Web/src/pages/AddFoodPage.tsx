@@ -28,7 +28,7 @@ import { BarcodeScanner } from '../photo'
 import { ScanFlow } from '../ScanFlow'
 import { decimalText } from '../units'
 import { failure, useNow, usePolling, useAction } from '../usePolling'
-import { foodDetail, formatKcal, MICROS, mostLogged, nameMatches, optionalNumber, servingLabel, timesLogged, totals } from '../nutrition'
+import { foodDetail, formatKcal, MICROS, mostLogged, nameMatches, optionalNumber, timesLogged, totals } from '../nutrition'
 
 type Tab = 'search' | 'recent' | 'meals' | 'quick'
 const TABS: { value: Tab; label: string }[] = [
@@ -74,7 +74,7 @@ export default function AddFoodPage() {
   const title = date === today ? 'Add Food' : `Add Food · ${dayLabel(date, today)}`
 
   const save = (food: FoodChoice, servings: number, mealId: Meal, source: FoodEntry['source']) =>
-    saveFoodEntry(entryId, { date, meal: mealId, name: food.name, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
+    saveFoodEntry(entryId, { date, meal: mealId, name: food.name, brand: food.brand ?? undefined, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
   const log = async (...what: Parameters<typeof save>) => {
     await save(...what)
     navigate(back, { replace: true })
@@ -167,7 +167,7 @@ function useRecentFoods() {
 
 /** A food you've logged before, as you last had it. */
 const RecentRow = ({ entry, onChoose, onAdd }: Choosing & { entry: FoodEntry }) => (
-  <FoodRow name={entry.name} detail={servingLabel(entry)} calories={entry.calories * entry.servings} onClick={() => onChoose(entry)} onAdd={() => onAdd(entry)} />
+  <FoodRow name={entry.name} detail={foodDetail(entry)} calories={entry.calories * entry.servings} onClick={() => onChoose(entry)} onAdd={() => onAdd(entry)} />
 )
 
 /**
@@ -250,7 +250,7 @@ function FoodSearch({ meal, query, onQuery: setQuery, onChoose, onAdd, onQuickAd
   const canAskAi = !!hasKey && !!current && !current.searching && !isBarcode(q) && (!ai || !!ai.error)
   const aiButtonLabel = `Search with AI for “${q}”`
   // 8 at most, so the search results stay in sight.
-  const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(entry.name, wanted))).slice(0, 8) : []
+  const yours = q.length >= 2 ? mostLogged((recent.data ?? []).filter((entry) => nameMatches(`${entry.brand ?? ''} ${entry.name}`, wanted))).slice(0, 8) : []
   const often = q.length < 2 ? mostLogged(recent.data ?? [], meal).filter((entry) => timesLogged(entry, meal) > 0).slice(0, 8) : []
   // A scanned barcode's food opens by itself, once, when the search is done: Open Food Facts can answer first with its
   // copy, which USDA's then replaces.
@@ -264,7 +264,7 @@ function FoodSearch({ meal, query, onQuery: setQuery, onChoose, onAdd, onQuickAd
   const shown = canFilter && verifiedOnly ? current?.foods?.filter((food) => food.verified) : current?.foods
   const row = (food: FoodResult, i: number) => {
     const choice: Choice = { ...food, servings: servings(food.serving), source: 'search' }
-    const detail = foodDetail({ ...food, serving: servingLabel(choice) })
+    const detail = foodDetail({ ...food, servings: choice.servings })
     return <FoodRow key={i} name={food.name} verified={food.verified} ai={food.ai} detail={detail} calories={food.calories * choice.servings} onClick={() => onChoose(choice)} onAdd={() => onAdd(choice)} />
   }
   return (

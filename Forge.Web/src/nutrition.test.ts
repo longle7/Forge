@@ -36,6 +36,7 @@ describe('foodDetail', () => {
     expect(foodDetail({ ...food, brand: null })).toBe('1 bowl (510 g)')
     expect(foodDetail({ ...food, ai: true, source: 'chipotle.com' })).toBe('Chipotle · 1 bowl (510 g) · chipotle.com')
     expect(foodDetail({ ...food, source: 'fatsecret' })).toBe('Chipotle · 1 bowl (510 g)') // only AI foods say it
+    expect(foodDetail({ ...food, servings: 2 })).toBe('Chipotle · 2 × 1 bowl (510 g)')
   })
 })
 

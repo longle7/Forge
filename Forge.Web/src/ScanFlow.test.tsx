@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FoodEntry } from './api'
 import { describeMeal, scanLabel, type ScannedFood } from './claude'
 import type { TextBox } from './labelParse'
 import { BarcodeScanner, shrinkPhoto } from './photo'
-import { fullPhone } from './seed.testutil'
+import { food, fullPhone, saved } from './seed.testutil'
 import { get } from './store'
 import { openApp } from './testUi'
 
@@ -41,9 +42,10 @@ const FROM_CLAUDE: ScannedFood = { name: 'Granola bar', serving: '1 bar (40g)', 
 
 const field = (sheet: HTMLElement, name: string) => (within(sheet).getByRole('textbox', { name }) as HTMLInputElement).value
 
-async function open({ key = false, consent = true } = {}) {
+async function open({ key = false, consent = true, foodLog = [] as FoodEntry[] } = {}) {
   await openApp('/calories/add?meal=snack', {
     seed: () => {
+      saved({ foodLog })()
       if (key) localStorage.setItem('forge.claudeKey', 'sk-ant-test')
       if (consent) localStorage.setItem('forge.scanConsent', '1')
     },
@@ -198,6 +200,21 @@ describe('Say a Meal', () => {
     expect(screen.getByText('Working out what you ate…')).toBeTruthy()
     await act(async () => asked[1].answer(food('Whopper')))
     expect(names(await screen.findByRole('dialog', { name: 'Check and Log' }))).toEqual(['Whopper'])
+  })
+
+  it("keeps the brand of a food you've had before, unless you rename it", async () => {
+    const yogurt = food('yogurt', { date: '2026-12-17', name: 'Greek yogurt', brand: 'Chobani', serving: '1 container' })
+    await open({ key: true, foodLog: [yogurt, { ...yogurt, id: 'bar', name: 'Protein bar', brand: 'Quest', serving: '1 bar' }] })
+    fireEvent.click(await screen.findByRole('button', { name: /Say a Meal/ }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'What you ate' }), { target: { value: 'a greek yogurt and a protein bar' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Work Out Calories' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Check and Log' })
+    expect(within(sheet).getByText('Chobani')).toBeTruthy()
+    fireEvent.change(within(sheet).getAllByRole('textbox', { name: 'Food name' })[1], { target: { value: 'Granola bar' } })
+    expect(within(sheet).queryByText('Quest')).toBeNull()
+    fireEvent.click(within(sheet).getByRole('button', { name: /Add to Snacks/ }))
+    expect(await screen.findByRole('heading', { name: /^Snacks · / })).toBeTruthy()
+    expect(get('foodLog').slice(2).map((f) => [f.name, f.brand])).toEqual([['Greek yogurt', 'Chobani'], ['Granola bar', undefined]])
   })
 
   it('logs each food once when a save that failed is tried again', async () => {

@@ -144,3 +144,24 @@ it('logs 1.5 servings typed with a decimal comma, as the keypad does in comma re
   expect(await screen.findByRole('heading', { name: 'Lunch · 150 kcal' })).toBeTruthy()
   expect(get('foodLog')).toEqual([expect.objectContaining({ serving: '1 container (170 g)', servings: 1.5 })])
 })
+
+it('keeps the brand: two brands of a food are two foods, and typing one finds it', async () => {
+  const search = async (text: string) => fireEvent.change(await screen.findByRole('searchbox'), { target: { value: text } })
+  const yogurt = (brand: string, calories: number) => ({ ...YOGURT, name: 'Greek Yogurt', brand, verified: false, serving: '1 cup', grams: null, portions: null, calories })
+  vi.mocked(searchFoods).mockResolvedValue([yogurt('Chobani', 90), yogurt('FAGE', 70)])
+  await openApp('/calories/add?meal=snack')
+  await search('greek yogurt')
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Add Greek Yogurt' }))[0])
+  expect(await screen.findByText('Added Greek Yogurt to Snacks · 90 kcal.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: /^Greek YogurtFAGE/ }))
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Add Food' })).getByRole('button', { name: 'Add' }))
+
+  expect(await screen.findByRole('heading', { name: 'Snacks · 160 kcal' })).toBeTruthy()
+  expect(get('foodLog').map((f) => [f.name, f.brand, f.calories])).toEqual([['Greek Yogurt', 'Chobani', 90], ['Greek Yogurt', 'FAGE', 70]])
+  expect(screen.getByRole('button', { name: /^Greek Yogurt1 cup · \d+ g protein · Chobani90 kcal$/ })).toBeTruthy() // the brand last: a long line is cut there
+
+  fireEvent.click(screen.getAllByRole('link', { name: 'Add Food' })[3])
+  await search('fage')
+  const yours = (await screen.findByRole('heading', { name: 'Your foods' })).parentElement!
+  expect(within(yours).getAllByRole('button', { name: /kcal$/ }).map((row) => row.textContent)).toEqual([expect.stringContaining('FAGE · 1 cup')])
+})

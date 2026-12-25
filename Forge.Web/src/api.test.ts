@@ -276,6 +276,14 @@ describe('food log', () => {
     expect((await api.getRecentFoods()).map((f) => [f.serving, f.timesLogged])).toEqual([['1 CUP', { snack: 1, breakfast: 1 }], ['1/2 cup', { snack: 1 }]])
   })
 
+  it('keeps two brands of a food apart', async () => {
+    await api.saveFoodEntry('a', food({ name: 'Greek Yogurt', brand: 'Chobani', calories: 90 }))
+    await api.saveFoodEntry('b', food({ name: 'Greek Yogurt', brand: 'FAGE', calories: 70 }))
+    await api.saveFoodEntry('c', food({ name: 'Greek yogurt', brand: 'CHOBANI', calories: 90 }))
+    await api.saveFoodEntry('d', food({ name: 'Greek Yogurt', calories: 100 })) // logged before Forge kept brands
+    expect((await api.getRecentFoods()).map((f) => [f.brand, f.calories, f.timesLogged])).toEqual([[undefined, 100, { breakfast: 1 }], ['CHOBANI', 90, { breakfast: 2 }], ['FAGE', 70, { breakfast: 1 }]])
+  })
+
   it('remembers up to 100 recent foods from the last 300 entries', async () => {
     const log = Array.from({ length: 400 }, (_, i) => ({ ...food({ name: `Food ${i % 150}` }), id: String(i) }))
     await set('foodLog', log)

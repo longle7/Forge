@@ -213,11 +213,12 @@ export function measuredFood<T extends Nutrition & Micros & { serving: string; g
   }
 }
 
-/** What a search result's row says under its name: its brand and serving, and for an AI food, where its numbers came from. */
-export const foodDetail = (food: FoodResult) => [food.brand, food.serving, food.ai && food.source].filter(Boolean).join(' · ')
+/** What a food's row says under its name: its brand, how much, and for an AI food, where its numbers came from. */
+export const foodDetail = (food: Pick<FoodResult, 'serving' | 'ai' | 'source'> & { brand?: string | null; servings?: number }) =>
+  [food.brand, servingLabel(food), food.ai && food.source].filter(Boolean).join(' · ')
 
 /** "1 cup", or "2 × 1 cup" */
-export const servingLabel = (food: { serving: string; servings: number }) => (food.servings === 1 ? food.serving : `${food.servings} × ${food.serving}`)
+export const servingLabel = ({ serving, servings = 1 }: { serving: string; servings?: number }) => (servings === 1 ? serving : `${servings} × ${serving}`)
 
 const DAY_MS = 86_400_000
 const dayNumber = (day: string) => Math.round(parseDate(day).getTime() / DAY_MS)

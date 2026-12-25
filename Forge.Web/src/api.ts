@@ -178,6 +178,7 @@ export interface FoodEntry extends Nutrition, Micros {
   date: string // YYYY-MM-DD it counts toward
   meal: Meal
   name: string
+  brand?: string // a product's: two brands of a food are two foods
   serving: string // "1 cup (227 g)"
   servings: number
   source: 'manual' | 'search' | 'label' | 'photo' | 'voice'
@@ -392,7 +393,7 @@ export async function getFoodDays(from: string, to: string): Promise<DayTotals[]
 export async function getRecentFoods(): Promise<FoodEntry[]> {
   const foods = new Map<string, FoodEntry>()
   for (const entry of get('foodLog').slice(-RECENT_ENTRIES).reverse()) {
-    const key = `${entry.name.toLowerCase()}\n${entry.serving.toLowerCase()}`
+    const key = `${entry.name}\n${entry.brand ?? ''}\n${entry.serving}`.toLowerCase()
     const food = foods.get(key) ?? (foods.size < RECENT_FOODS ? { ...entry, timesLogged: {} } : undefined)
     if (food) foods.set(key, { ...food, timesLogged: { ...food.timesLogged, [entry.meal]: (food.timesLogged?.[entry.meal] ?? 0) + 1 } })
   }
@@ -416,7 +417,7 @@ export interface SavedMeal {
 }
 
 /** A food in a saved meal: a food log entry without its day and meal. */
-export type MealItem = Pick<FoodEntry, 'name' | 'serving' | 'servings' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'sodium'>
+export type MealItem = Pick<FoodEntry, 'name' | 'brand' | 'serving' | 'servings' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'sodium'>
 
 /** By name. */
 export const getSavedMeals = async () => byName(get('savedMeals'))

@@ -18,11 +18,12 @@ const ICONS: Record<Kind, IconName> = { label: 'camera', meal: 'sparkles', voice
 const READING: Record<Kind, string> = { label: 'Reading the label…', meal: 'Looking at your plate…', voice: 'Working out what you ate…' }
 // A scanned food while you check it: every number is text, so a field can be cleared and retyped. `id` is its entry's, so
 // a save that fails and is tried again is the same entry, not a second.
-type Item = { id: string; name: string; serving: string; servings: string; calories: string; protein: string; carbs: string; fat: string; fiber: string; sugar: string; sodium: string }
+type Item = { id: string; name: string; brand?: string | null; serving: string; servings: string; calories: string; protein: string; carbs: string; fat: string; fiber: string; sugar: string; sodium: string }
 
 const toItem = (food: ScannedFood): Item => ({
   id: randomId(),
   name: food.name,
+  brand: food.brand,
   serving: food.serving,
   servings: String(food.servings ?? 1),
   calories: String(food.calories),
@@ -281,6 +282,7 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
           date,
           meal,
           name: item.name.trim() || (kind === 'label' ? 'Scanned food' : 'Food'),
+          brand: item.brand ?? undefined,
           serving: item.serving.trim() || '1 serving',
           servings: number(item.servings),
           calories: number(item.calories),
@@ -308,13 +310,15 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
         {items.map((item, i) => (
           <div key={i} className="space-y-2 rounded-2xl bg-surface p-3">
             <div className="flex items-center gap-2">
-              <input value={item.name} onChange={(e) => change(i, { name: e.target.value })} placeholder="Name this food" aria-label="Food name" className={`${field} font-semibold`} />
+              {/* Renamed, it's another food, so not that brand's. */}
+              <input value={item.name} onChange={(e) => change(i, { name: e.target.value, brand: undefined })} placeholder="Name this food" aria-label="Food name" className={`${field} font-semibold`} />
               {items.length > 1 && (
                 <button onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label={`Remove ${item.name || 'this food'}`} className="grid size-11 shrink-0 place-items-center rounded-xl text-muted active:bg-fill">
                   <Icon name="trash" className="size-5" />
                 </button>
               )}
             </div>
+            {item.brand && <p className="text-[13px] text-muted">{item.brand}</p>}
             <div className="grid grid-cols-[1fr_6rem] items-end gap-2">
               <label className="block">
                 <span className="text-[13px] text-muted">Serving</span>

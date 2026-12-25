@@ -155,7 +155,7 @@ describe('foods you log again', () => {
 
 describe('saved meals', () => {
   it('saves a meal from Calories, then logs all of it again another day', async () => {
-    const foodLog = [food('oats', { date: YESTERDAY, fiber: 8 }), food('milk', { date: YESTERDAY, name: 'Milk', servings: 0.5, calories: 120 }), food('soup', { date: YESTERDAY, meal: 'lunch', name: 'Soup' })]
+    const foodLog = [food('oats', { date: YESTERDAY, brand: 'Quaker', fiber: 8 }), food('milk', { date: YESTERDAY, name: 'Milk', servings: 0.5, calories: 120 }), food('soup', { date: YESTERDAY, meal: 'lunch', name: 'Soup' })]
     await openApp(`/calories?date=${YESTERDAY}`, { seed: saved({ foodLog }) })
     fireEvent.click((await screen.findAllByRole('button', { name: 'Save as Meal' }))[0])
     const sheet = screen.getByRole('dialog', { name: 'Save as Meal' })

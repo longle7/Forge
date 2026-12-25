@@ -9,6 +9,7 @@ import { tidy } from './foodSearch'
 /** A food read from a photo or a description, per one serving, for you to check before logging. */
 export interface ScannedFood extends Nutrition, Micros {
   name: string // "" when the label doesn't show the product's name
+  brand?: string | null // only of one of your recent foods, said again
   serving: string // "1/2 cup (40 g)", or "150 g" for a food on a plate
   servings?: number // how many of that serving, when it isn't 1 ("2 eggs", worked out on the phone)
 }

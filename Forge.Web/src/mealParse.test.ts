@@ -56,6 +56,11 @@ describe('parseMeal', () => {
     expect(own('a stew', 'Stew', 'bowl')).toEqual({ confident: true, foods: ['1 × Stew [bowl]'] })
   })
 
+  it('of two brands, takes the one you had last', () => {
+    const yogurt = (brand: string) => recent({ name: 'Greek yogurt', brand, serving: '1 container' })
+    expect(parseMeal('a greek yogurt', [yogurt('FAGE'), yogurt('Chobani')])).toMatchObject({ confident: true, foods: [{ name: 'Greek yogurt', brand: 'FAGE' }] })
+  })
+
   it('leaves a typo to Claude', () => {
     expect(read('2 egs and a bannana')).toEqual({ confident: false, foods: [] })
   })

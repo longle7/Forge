@@ -38,8 +38,8 @@ export function workoutsCsv(workouts: Workout[], names: Map<number, string>): st
 
 /** One row per food logged, its nutrition per serving as stored (multiply by servings for what you ate). */
 export function foodLogCsv(entries: FoodEntry[]): string {
-  const header = ['date', 'meal', 'food', 'serving', 'servings', 'calories_per_serving', 'protein_g_per_serving', 'carbs_g_per_serving', 'fat_g_per_serving', 'fiber_g_per_serving', 'sugar_g_per_serving', 'sodium_mg_per_serving']
-  return toCsv([header, ...entries.map((f) => [f.date, f.meal, f.name, f.serving, f.servings, f.calories, f.protein, f.carbs, f.fat, f.fiber, f.sugar, f.sodium])])
+  const header = ['date', 'meal', 'food', 'serving', 'servings', 'calories_per_serving', 'protein_g_per_serving', 'carbs_g_per_serving', 'fat_g_per_serving', 'fiber_g_per_serving', 'sugar_g_per_serving', 'sodium_mg_per_serving', 'brand']
+  return toCsv([header, ...entries.map((f) => [f.date, f.meal, f.name, f.serving, f.servings, f.calories, f.protein, f.carbs, f.fat, f.fiber, f.sugar, f.sodium, f.brand])])
 }
 
 export const weighInsCsv = (weighIns: WeighIn[]) => toCsv([['date', 'weight_lb'], ...weighIns.map((w) => [w.date, w.weight])])

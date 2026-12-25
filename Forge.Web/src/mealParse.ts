@@ -109,6 +109,7 @@ export function searchedFor(q: string): { food: string; servings: (serving: stri
 
 const scanned = (f: ScannedFood & { servings: number }): ScannedFood => ({
   name: f.name,
+  brand: f.brand ?? undefined,
   serving: f.serving,
   servings: f.servings,
   calories: Math.round(f.calories),
@@ -127,8 +128,9 @@ function fromRecent(part: Said, recent: FoodEntry[]): { food: ScannedFood; sure:
   )
   if (!first) return undefined
   const { servings, sure } = ownServings(part, first.serving)
-  // The same food logged in two servings, with no unit to choose between them, is a close second.
-  return { food: scanned({ ...first, servings }), sure: sure && others.length === 0 }
+  // The same food logged in two servings, with no unit to choose between them, is a close second. In one serving, others
+  // are other brands: it's the one you had last.
+  return { food: scanned({ ...first, servings }), sure: sure && others.every((entry) => entry.serving.toLowerCase() === first.serving.toLowerCase()) }
 }
 
 // The everyday food named, in the portion said: its own serving, else the one portion in that unit, else a plain one
