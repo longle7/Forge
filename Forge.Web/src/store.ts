@@ -158,13 +158,16 @@ function save(name: Collection): Promise<void> {
   return saving.get(name)!
 }
 
+// Each write's collection as it was before it, to go back to when the phone refuses it.
+const before = new WeakMap<Promise<void>, unknown>()
+
 /**
  * Replaces a collection: in memory at once (pages show it right away), then on disk. Resolves once it's saved; a
  * phone too full to save rejects, so the button that saved shows why, and the change is taken back: the next save would
  * write it after all.
  */
 export function set<K extends Collection>(name: K, value: Data[K]): Promise<void> {
-  const before = data[name]
+  const last = data[name]
   const show = (list: Data[K]) => {
     data = { ...data, [name]: list }
     window.dispatchEvent(new Event(CHANGED))
@@ -172,10 +175,13 @@ export function set<K extends Collection>(name: K, value: Data[K]): Promise<void
   show(value)
   // An unfinished restore would come back over this at the next launch, so it isn't saved until that's finished.
   if (unfinished) return save(name).then(finishRestore)
-  return save(name).catch((error) => {
-    // Not when it has changed since: that change has a save of its own.
-    // ponytail: of two changes refused in one write, only the second is taken back. Keep what's on disk if that matters.
-    if (data[name] === value) show(before)
+  const write = save(name) // the same one for every change that joins it
+  if (!before.has(write)) before.set(write, last)
+  return write.catch((error) => {
+    const later = saving.get(name)!
+    // A change made since has a write of its own, with this one in it. If that's refused too, both are taken back.
+    if (later !== write) before.set(later, before.get(write))
+    else if (data[name] === value) show(before.get(write) as Data[K])
     throw error
   })
 }

@@ -28,7 +28,8 @@ it('writes quick changes to a collection once, newest last, with no timer to wai
 // The iPhone build: a JSON file per collection in the app's Data folder, through Capacitor's Filesystem, here a Map.
 describe('on the iPhone', () => {
   const disk = new Map<string, string>()
-  const refuse = { write: undefined as string | undefined, once: false, rename: false, read: false, draft: '' } // draft: why a draft can't be read
+  // draft: why a draft can't be read. during: what else happens while a write is being refused.
+  const refuse = { write: undefined as string | undefined, once: false, rename: false, read: false, draft: '', during: () => {} }
   const missing = () => new Error('File does not exist.')
   const tick = () => Promise.resolve()
 
@@ -49,6 +50,7 @@ describe('on the iPhone', () => {
         writeFile: async ({ path, data }: { path: string; data: string }) => {
           await tick()
           if (refuse.write && path.includes(refuse.write)) {
+            refuse.during()
             disk.set(path, data.slice(0, 5)) // the phone filled up partway through
             if (refuse.once) refuse.write = undefined
             throw new Error('No space left on device')
@@ -73,7 +75,7 @@ describe('on the iPhone', () => {
 
   beforeEach(() => {
     disk.clear()
-    Object.assign(refuse, { write: undefined, once: false, rename: false, read: false, draft: '' })
+    Object.assign(refuse, { write: undefined, once: false, rename: false, read: false, draft: '', during: () => {} })
   })
   afterEach(() => {
     vi.doUnmock('@capacitor/core')
@@ -191,17 +193,40 @@ describe('on the iPhone', () => {
     expect(disk.has('forge/weighIns.json.saving')).toBe(false)
   })
 
-  it("doesn't take back a change made while an older one was being refused", async () => {
-    disk.set('forge/weighIns.json', '[{"date":"2026-12-12","weight":181}]')
-    const store = await iPhoneStore()
-    await store.openStore()
-    Object.assign(refuse, { write: 'weighIns', once: true })
-    const refused = expect(store.set('weighIns', [])).rejects.toThrow('No space left')
-    await tick().then(tick).then(tick) // its write has started, so the next change gets one of its own
-    await store.set('weighIns', [{ date: '2026-12-13', weight: 180 }])
-    await refused
-    expect(store.get('weighIns')).toEqual([{ date: '2026-12-13', weight: 180 }])
-    expect(JSON.parse(disk.get('forge/weighIns.json')!)).toEqual([{ date: '2026-12-13', weight: 180 }])
+  describe('several changes while the phone is full', () => {
+    /** The store with a weigh-in on December 12, a way to add more, and the days it shows and has on disk. */
+    async function weighIns() {
+      disk.set('forge/weighIns.json', '[{"date":"2026-12-12","weight":181}]')
+      const store = await iPhoneStore()
+      await store.openStore()
+      const days = (list: WeighIn[]) => list.map((w) => Number(w.date.slice(-2)))
+      return {
+        add: (...added: number[]) => Promise.allSettled(added.map((day) => store.update('weighIns', (list) => [...list, { date: `2026-12-${day}`, weight: 180 }]))).then((saves) => saves.map((s) => s.status)),
+        days: () => ({ shown: days(store.get('weighIns')), saved: days(JSON.parse(disk.get('forge/weighIns.json')!)) }),
+      }
+    }
+
+    // Regression: only the last change in the write went back. A sync brings in many at once, and its next try then took
+    // the rest for saved.
+    it('takes back every change in a write the phone refused, so trying again adds each once', async () => {
+      const { add, days } = await weighIns()
+      Object.assign(refuse, { write: 'weighIns', once: true })
+      expect(await add(13, 14, 15)).toEqual(['rejected', 'rejected', 'rejected'])
+      expect(days()).toEqual({ shown: [12], saved: [12] })
+      expect(await add(13, 14, 15)).toEqual(['fulfilled', 'fulfilled', 'fulfilled'])
+      expect(days()).toEqual({ shown: [12, 13, 14, 15], saved: [12, 13, 14, 15] })
+    })
+
+    it.each([
+      { then: 'is saved, with the older one in it', once: true, status: 'fulfilled', left: [12, 13, 14] },
+      { then: 'is refused too, and both are taken back', once: false, status: 'rejected', left: [12] },
+    ])('a change made while an older one is being refused $then', async ({ once, status, left }) => {
+      const { add, days } = await weighIns()
+      let newer: Promise<string[]> | undefined
+      Object.assign(refuse, { write: 'weighIns', once, during: () => (newer ??= add(14)) }) // its write has started, so this gets one of its own
+      expect([await add(13), await newer]).toEqual([['rejected'], [status]])
+      expect(days()).toEqual({ shown: left, saved: left })
+    })
   })
 
   describe('Erase All Data', () => {
