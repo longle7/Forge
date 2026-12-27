@@ -131,8 +131,8 @@ describe('searchedFor', () => {
     // A number or an "a" that's part of the name, or of something it doesn't know, stays.
     for (const q of ['7 up', '3 musketeers', '100 grand', '2% milk', 'half and half', 'half baked', 'one bar', '12 grain bread', '0689544083016', 'eggs']) expect(searched(q)).toBe(q)
     // So does one in front of an everyday food that says which kind it is.
-    for (const q of ['4 cheese pizza', 'Four-cheese pizza', '80/20 ground beef', '93 ground beef', '1 milk', 'cup noodles']) expect(searched(q)).toBe(q)
-    expect(['2 cheese pizza', '1/2 avocado', 'a cup of noodles'].map(searched)).toEqual(['cheese pizza', 'avocado', 'noodles'])
+    for (const q of ['4 cheese pizza', 'Four-cheese pizza', '80/20 ground beef', '93 ground beef', '1 milk', 'cup noodles', '90 lean ground beef', '100 whole wheat bread']) expect(searched(q)).toBe(q)
+    expect(['2 cheese pizza', '1/2 avocado', 'a cup of noodles', '40 chips'].map(searched)).toEqual(['cheese pizza', 'avocado', 'noodles', 'chips'])
   })
 
   it.each([

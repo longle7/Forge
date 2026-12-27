@@ -113,8 +113,9 @@ function ownServings(part: Said, serving: string): { servings: number; sure: boo
 export function searchedFor(q: string): { food: string; servings: (serving: string) => number } {
   const amount = said(q)
   const [best] = amount.counted && matchEveryday(q).length === 0 ? matchEveryday(amount.food) : []
-  // With a unit it's surely an amount ("2 slices of cheese"); a bare number needs the food's whole name.
-  return best && (amount.unit || best.best[2] === 2) ? { food: amount.food, servings: (serving) => servingsSaid(amount, serving) ?? 1 } : { food: q, servings: () => 1 }
+  // With a unit it's surely an amount ("2 slices of cheese"); a bare number needs the food's whole name, and from 70 up it's
+  // a percentage typed without its sign: "90 lean ground beef", "100 whole wheat bread".
+  return best && (amount.unit || (best.best[2] === 2 && amount.amount < 70)) ? { food: amount.food, servings: (serving) => servingsSaid(amount, serving) ?? 1 } : { food: q, servings: () => 1 }
 }
 
 const scanned = (f: ScannedFood & { servings: number }): ScannedFood => ({
