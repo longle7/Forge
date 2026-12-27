@@ -196,6 +196,22 @@ describe('with months of data', () => {
     expect(readout()).toContain('Dec 18') // stays after the finger lifts
   })
 
+  // Regression: after a slide along a year's line, 4 Weeks crashed the page. The chart was still reading a point past the
+  // end of the new ones. The other way, it went on to read another day.
+  it.each([['Year', '4 Weeks'], ['4 Weeks', 'Year']])('stops reading a point when the range goes from %s to %s', async (from, to) => {
+    await open(months)
+    await range(from)
+    const chart = card('Weight').querySelector('svg[viewBox="0 0 320 170"]')!
+    chart.getBoundingClientRect = () => ({ left: 0, width: 320 }) as DOMRect // jsdom has no layout
+    fireEvent.pointerDown(chart.querySelector('rect')!, { clientX: 300, pointerType: 'touch' })
+    const readout = () => within(card('Weight')).queryByRole('status')
+    expect(readout()).toBeTruthy()
+    await range(to)
+    expect(readout()).toBeNull()
+    await range(from)
+    expect(readout()).toBeNull()
+  })
+
   it('shows months in kilograms too', async () => {
     localStorage.clear()
     await openApp('/progress', {
