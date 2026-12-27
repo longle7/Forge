@@ -66,6 +66,12 @@ describe('parseMeal', () => {
     expect(coke('2 coke', '1 can (355 ml)')).toEqual({ confident: true, foods: ['2 × Coke [1 can (355 ml)]'] })
   })
 
+  it("doesn't take a name for an amount", () => {
+    for (const text of ['four cheese pizza', 'cup noodles', '80/20 ground beef']) expect(read(text).confident, text).toBe(false)
+    const own = recent({ name: 'Cup Noodles', serving: '1 container (64 g)' })
+    expect(read('cup noodles', [own])).toEqual({ confident: true, foods: ['1 × Cup Noodles [1 container (64 g)]'] })
+  })
+
   it('of two brands, takes the one you had last', () => {
     const yogurt = (brand: string) => recent({ name: 'Greek yogurt', brand, serving: '1 container' })
     expect(parseMeal('a greek yogurt', [yogurt('FAGE'), yogurt('Chobani')])).toMatchObject({ confident: true, foods: [{ name: 'Greek yogurt', brand: 'FAGE' }] })
@@ -124,6 +130,9 @@ describe('searchedFor', () => {
     expect(['2 eggs', '10 grapes', 'half an avocado', '2 slices of cheese', '100g chicken'].map(searched)).toEqual(['eggs', 'grapes', 'avocado', 'cheese', 'chicken'])
     // A number or an "a" that's part of the name, or of something it doesn't know, stays.
     for (const q of ['7 up', '3 musketeers', '100 grand', '2% milk', 'half and half', 'half baked', 'one bar', '12 grain bread', '0689544083016', 'eggs']) expect(searched(q)).toBe(q)
+    // So does one in front of an everyday food that says which kind it is.
+    for (const q of ['4 cheese pizza', 'Four-cheese pizza', '80/20 ground beef', '93 ground beef', '1 milk', 'cup noodles']) expect(searched(q)).toBe(q)
+    expect(['2 cheese pizza', '1/2 avocado', 'a cup of noodles'].map(searched)).toEqual(['cheese pizza', 'avocado', 'noodles'])
   })
 
   it.each([
