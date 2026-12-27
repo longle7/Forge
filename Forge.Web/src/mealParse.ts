@@ -16,8 +16,10 @@ const NUMBERS: Record<string, number> = {
 const AMOUNT = /^(a couple(?: of)?|a half|half(?: an?)?|\d+\/\d+|\d+(?:\.\d+)?|[a-z]+)\s+/
 
 const UNITS = new Set(['slice', 'cup', 'tbsp', 'tsp', 'g', 'oz', 'piece', 'bowl', 'can', 'bottle', 'scoop', 'glass', 'small', 'medium', 'large'])
-const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', ounce: 'oz' }
-const MEASURES = new Set<string | undefined>(['cup', 'tbsp', 'tsp', 'g', 'oz']) // the rest count things
+const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', grm: 'g', ounce: 'oz' } // USDA writes "30 grm"
+const MEASURES = new Set<string | undefined>(['cup', 'tbsp', 'tsp', 'g', 'oz', 'ml']) // the rest count things
+// How a drink's serving starts after its number: "355 ml", "12 fl oz", or "12 oza", USDA's fluid ounces.
+const VOLUME = /^(?:mlt?|cl|dl|l|liters?|litres?|fl|fluid|oza)$/
 const SIZES = new Set(['small', 'medium', 'large'])
 const GRAMS_PER_OZ = 28.35
 // More than anyone eats at once, in any unit (1,000 g is a kilo): left to Claude, or to you.
@@ -38,10 +40,12 @@ function unitOf(word: string): string | undefined {
   }
 }
 
-// A portion's or serving's count and unit: "2 tbsp (36 g)" is 2 tbsp, "1 cup, diced" 1 cup.
+// A portion's or serving's count and unit: "2 tbsp (36 g)" is 2 tbsp, "1 cup, diced" 1 cup. "355 ml" and "12 fl oz"
+// are one drink, not 355 or 12 of anything.
 function portionUnit(label: string): { count: number; unit?: string; bare: boolean } | undefined {
   const [, count, word, rest] = label.toLowerCase().match(/^(\d+(?:\.\d+)?)\s+([a-z]+)(.*)$/) ?? []
-  return Number(count) > 0 ? { count: Number(count), unit: unitOf(word), bare: rest === '' } : undefined // "0 slices" counts nothing
+  if (!(Number(count) > 0)) return undefined // "0 slices" counts nothing
+  return VOLUME.test(word) ? { count: 1, unit: 'ml', bare: false } : { count: Number(count), unit: unitOf(word), bare: rest === '' }
 }
 
 interface Said {

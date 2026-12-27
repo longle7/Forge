@@ -56,6 +56,15 @@ describe('parseMeal', () => {
     expect(own('a stew', 'Stew', 'bowl')).toEqual({ confident: true, foods: ['1 × Stew [bowl]'] })
   })
 
+  it('takes a serving in ml or fl oz for one drink, not for 355 or 12 of them', () => {
+    const coke = (text: string, serving: string) => read(text, [recent({ name: 'Coke', serving })])
+    for (const serving of ['355 ml', '12 fl oz (355 ml)', '12 oza (355 ml)']) {
+      expect(coke('a coke', serving)).toEqual({ confident: true, foods: [`1 × Coke [${serving}]`] })
+      expect(coke('2 coke', serving)).toEqual({ confident: false, foods: [`1 × Coke [${serving}]`] }) // as "2 coffee" is for "1 cup"
+    }
+    expect(coke('2 coke', '1 can (355 ml)')).toEqual({ confident: true, foods: ['2 × Coke [1 can (355 ml)]'] })
+  })
+
   it('of two brands, takes the one you had last', () => {
     const yogurt = (brand: string) => recent({ name: 'Greek yogurt', brand, serving: '1 container' })
     expect(parseMeal('a greek yogurt', [yogurt('FAGE'), yogurt('Chobani')])).toMatchObject({ confident: true, foods: [{ name: 'Greek yogurt', brand: 'FAGE' }] })
@@ -129,6 +138,11 @@ describe('searchedFor', () => {
     ['10 raisins', '1 small box (43 g)', 1],
     ['10 fries', '1 medium serving (117 g)', 1],
     ['a chicken breast', '0.5 breast (86 g)', 1],
+    ['1 coke', '355 ml', 1], // how much one is, not how many
+    ['2 coke', '12 fl oz (355 ml)', 1],
+    ['2 coke', '12 oza (355 ml)', 1], // USDA's fluid ounces
+    ['2 coke', '1 can (355 ml)', 2],
+    ['10 crackers', '30 grm (30 g)', 1], // USDA's grams
     ['2 slices of tomato', '1 medium (123 g)', 1],
     ['100g eggs', '1 large (50 g)', 1],
     ['chicken breast', '0.5 breast (86 g)', 1], // no amount typed
