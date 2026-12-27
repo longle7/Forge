@@ -71,6 +71,14 @@ describe('sticking to the plan', () => {
       expect(plannedDays(changed, workouts, '2026-09-01', today).map((d) => `${d.day}${d.done ? '✓' : '✗'}`)).toEqual(['2026-09-28✓', '2026-10-01✓', '2026-10-05✗', '2026-10-08✓'])
     })
 
+    it('keeps today in the streak when you make it a rest day after training', () => {
+      const changed = [monday, { ...thursday, exercises: [], until: '2026-10-08' }]
+      expect(streak(changed, workouts, '2026-10-08')).toBe(streak(plan, workouts, '2026-10-08'))
+      expect(streak(changed, workouts, '2026-10-10')).toBe(1) // two days later, still
+      expect(streak(changed, [], '2026-10-08')).toBe(0)
+      expect(plannedDays(changed, [], '2026-10-06', '2026-10-10')).toEqual([]) // not trained: a rest day, so not missed
+    })
+
     it('has no rest days, and none missed, while no weekday was planned', () => {
       const ended = plan.map((day) => ({ ...day, exercises: [], until: '2026-10-02' }))
       expect(weekStatuses([...ended, { ...monday, createdAt: at(10, 12) }], workouts, today, 3).map((week) => week.map((d) => d.status).join(' '))).toEqual([

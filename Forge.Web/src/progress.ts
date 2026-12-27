@@ -8,7 +8,7 @@ export const planStart = (plan: PlanDay[]) => (plan.length ? localDate(new Date(
 
 /**
  * Every planned day from `from` (or the plan's start, if later) through today, and whether you trained that day.
- * Today counts only once it's done: it isn't missed yet.
+ * Today counts only once it's done: it isn't missed yet. A day made a rest day after you trained still counts.
  */
 export function plannedDays(plan: PlanDay[], workouts: Workout[], from: string, today: string): { day: string; done: boolean }[] {
   const start = planStart(plan)
@@ -19,8 +19,8 @@ export function plannedDays(plan: PlanDay[], workouts: Workout[], from: string, 
   // every day since the plan started.
   const date = parseDate(from > start ? from : start)
   for (let day = localDate(date); day <= today; date.setDate(date.getDate() + 1), day = localDate(date)) {
-    if (!plan.some((p) => p.dayOfWeek === date.getDay() && counted(p, day))) continue
     const done = trained.has(day)
+    if (!plan.some((p) => p.dayOfWeek === date.getDay() && (counted(p, day) || (done && p.until === day)))) continue
     if (day === today && !done) continue
     days.push({ day, done })
   }
