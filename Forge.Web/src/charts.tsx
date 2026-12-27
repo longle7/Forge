@@ -19,10 +19,16 @@ const BASE = H - PAD.bottom
 
 /**
  * Arrow keys walk the points; Home/End jump to the ends; Escape (or leaving) hides the readout. A tap shows it and it
- * stays after the finger lifts; a scroll that starts on the chart hides it.
+ * stays after the finger lifts; a scroll that starts on the chart hides it. So does a change in how many points there
+ * are (another range, a tested max deleted): that place in the line is another day's by then, or past its end.
  */
 function useReadout(count: number) {
   const [active, setActive] = useState<number>()
+  const [counted, setCounted] = useState(count)
+  if (counted !== count) {
+    setCounted(count)
+    setActive(undefined)
+  }
   const onKeyDown = (e: KeyboardEvent) => {
     const at = active ?? count - 1
     const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: count - 1 }[e.key]
@@ -34,7 +40,8 @@ function useReadout(count: number) {
   const clear = () => setActive(undefined)
   // A finger "leaves" as it lifts, which would hide what the tap just showed; a mouse leaving does hide it.
   const onPointerLeave = (e: PointerEvent) => e.pointerType !== 'touch' && clear()
-  return { active, setActive, onKeyDown, clear, onPointerLeave }
+  // This render still has the old reading: the new points mustn't be asked for it.
+  return { active: counted === count ? active : undefined, setActive, onKeyDown, clear, onPointerLeave }
 }
 
 /** Where the pointer is, in chart units (0..W). */
