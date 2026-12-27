@@ -16,12 +16,17 @@ const NUMBERS: Record<string, number> = {
 const AMOUNT = /^(a couple(?: of)?|a half|half(?: an?)?|\d+\/\d+|\d+(?:\.\d+)?|[a-z]+)\s+/
 
 const UNITS = new Set(['slice', 'cup', 'tbsp', 'tsp', 'g', 'oz', 'piece', 'bowl', 'can', 'bottle', 'scoop', 'glass', 'small', 'medium', 'large'])
-const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', ounce: 'oz' }
-const MEASURES = new Set<string | undefined>(['cup', 'tbsp', 'tsp', 'g', 'oz']) // the rest count things
+const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', grm: 'g', ounce: 'oz' } // USDA writes "30 grm"
+const MEASURES = new Set<string | undefined>(['cup', 'tbsp', 'tsp', 'g', 'oz', 'ml']) // the rest count things
+// How a drink's serving starts after its number: "355 ml", "12 fl oz", or "12 oza", USDA's fluid ounces.
+const VOLUME = /^(?:mlt?|cl|dl|l|liters?|litres?|fl|fluid|oza)$/
 const SIZES = new Set(['small', 'medium', 'large'])
 const GRAMS_PER_OZ = 28.35
 // More than anyone eats at once, in any unit (1,000 g is a kilo): left to Claude, or to you.
 const MAX_AMOUNT = 1000
+
+// Foods with a name that starts like an amount: "4 cheese pizza" isn't four pizzas, nor "cup noodles" a cup of noodles.
+const NAMED = /^(?:(?:[3-6]|three|four|five|six) cheese .+|(?:cup|bowl|glass) noodles?)$/
 
 const JOINER = /\s(?:and|with|plus|&)\s/
 const EVERYDAY_JOINED = everydayFoods.flatMap((f) => [f.food.name, ...f.aliases]).map((n) => n.toLowerCase()).filter((n) => JOINER.test(n))
@@ -38,10 +43,12 @@ function unitOf(word: string): string | undefined {
   }
 }
 
-// A portion's or serving's count and unit: "2 tbsp (36 g)" is 2 tbsp, "1 cup, diced" 1 cup.
+// A portion's or serving's count and unit: "2 tbsp (36 g)" is 2 tbsp, "1 cup, diced" 1 cup. "355 ml" and "12 fl oz"
+// are one drink, not 355 or 12 of anything.
 function portionUnit(label: string): { count: number; unit?: string; bare: boolean } | undefined {
   const [, count, word, rest] = label.toLowerCase().match(/^(\d+(?:\.\d+)?)\s+([a-z]+)(.*)$/) ?? []
-  return Number(count) > 0 ? { count: Number(count), unit: unitOf(word), bare: rest === '' } : undefined // "0 slices" counts nothing
+  if (!(Number(count) > 0)) return undefined // "0 slices" counts nothing
+  return VOLUME.test(word) ? { count: 1, unit: 'ml', bare: false } : { count: Number(count), unit: unitOf(word), bare: rest === '' }
 }
 
 interface Said {
@@ -55,6 +62,7 @@ interface Said {
 function said(part: string): Said {
   let text = part.toLowerCase().replace(/[^\p{L}\p{N}%/.'_& ]+/gu, ' ').replace(/(\d)(g|oz)\b/g, '$1 $2').replace(/\s+/g, ' ').trim()
   text = text.replace(BEFORE, '').replace(AFTER, '')
+  if (NAMED.test(text)) return { amount: 1, food: text, counted: false }
   let amount = 1
   const number = text.match(AMOUNT)
   const value = number && amountOf(number[1])
@@ -71,7 +79,8 @@ function said(part: string): Said {
 function amountOf(word: string): number | undefined {
   const [top, bottom] = word.split('/')
   const value = bottom ? Number(top) / Number(bottom) : /^\d/.test(word) ? Number(word) : NUMBERS[word.replace(/ of$/, '').replace(/^half an?$/, 'half')]
-  return value && value > 0 && value <= MAX_AMOUNT ? value : undefined // "1/0" isn't an amount, nor is a million eggs
+  // "1/0" isn't an amount, nor are the "80/20" of ground beef and a million eggs.
+  return value && value > 0 && value <= (bottom ? 1 : MAX_AMOUNT) ? value : undefined
 }
 
 /**
@@ -81,9 +90,9 @@ function amountOf(word: string): number | undefined {
 function servingsSaid({ amount, unit }: Said, serving: string): number | undefined {
   const portion = portionUnit(serving)
   if (!portion) return undefined
-  // Not how many there are: "1 small box" of raisins, "1 medium serving" of fries, "2 slices" of a pizza, or "0.5 breast"
-  // of chicken, which most people call one.
-  const items = !MEASURES.has(portion.unit) && !/\b(?:box|serving|slices)\b/i.test(serving) && portion.count >= 1
+  // Not how many there are: "1 small box" of raisins, "1 bag" of chips, "1 medium serving" of fries, "2 slices" of a
+  // pizza, or "0.5 breast" of chicken, which most people call one.
+  const items = !MEASURES.has(portion.unit) && !/^[^(]*\b(?:box|bags?|pack(?:age|et)?s?|pouch|portions?|serving|slices)\b/i.test(serving) && portion.count >= 1
   const tells = (unit && portion.unit === unit) || ((!unit || SIZES.has(unit)) && items)
   if (!tells) return undefined
   const servings = amount / portion.count
@@ -98,13 +107,15 @@ function ownServings(part: Said, serving: string): { servings: number; sure: boo
 
 /**
  * A search with an amount in front ("2 eggs"): the food to look for, and how many of its serving that comes to (1 when
- * the serving can't tell). Only for an everyday food, as a number can be part of a name: "7 up" is searched as typed.
+ * the serving can't tell). Only for an everyday food, as a number can be part of a name: "7 up" is searched as typed, and
+ * so is "93 ground beef", which is an everyday food with its number.
  */
 export function searchedFor(q: string): { food: string; servings: (serving: string) => number } {
   const amount = said(q)
-  const [best] = amount.counted ? matchEveryday(amount.food) : []
-  // With a unit it's surely an amount ("2 slices of cheese"); a bare number needs the food's whole name.
-  return best && (amount.unit || best.best[2] === 2) ? { food: amount.food, servings: (serving) => servingsSaid(amount, serving) ?? 1 } : { food: q, servings: () => 1 }
+  const [best] = amount.counted && matchEveryday(q).length === 0 ? matchEveryday(amount.food) : []
+  // With a unit it's surely an amount ("2 slices of cheese"); a bare number needs the food's whole name, and from 70 up it's
+  // a percentage typed without its sign: "90 lean ground beef", "100 whole wheat bread".
+  return best && (amount.unit || (best.best[2] === 2 && amount.amount < 70)) ? { food: amount.food, servings: (serving) => servingsSaid(amount, serving) ?? 1 } : { food: q, servings: () => 1 }
 }
 
 const scanned = (f: ScannedFood & { servings: number }): ScannedFood => ({

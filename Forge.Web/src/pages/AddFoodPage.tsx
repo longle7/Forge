@@ -66,26 +66,31 @@ export default function AddFoodPage() {
   // The scan tiles make way for what you search for. Not for a barcode: if nobody has it, Scan a Label is next.
   const typing = tab === 'search' && query.trim() !== '' && !isBarcode(query.trim())
   // One ID until it's logged: a save that fails (a full phone) and is tried again is the same entry, not a second.
-  const [entryId, setEntryId] = useState(randomId)
+  const [entryId] = useState(randomId)
+  // The same for a food's +, with an ID for each food: two tapped quickly are two entries, and one tapped again before it's
+  // saved is still one.
+  const plusIds = useRef(new Map<string, string>())
   const [added, setAdded] = useState<FoodEntry>() // the last food logged with its +, for Undo
   const { busy: adding, error: addError, run } = useAction()
   const back = date === today ? '/calories' : `/calories?date=${date}`
   // Not today: a day you went back to, or this page was left open past midnight.
   const title = date === today ? 'Add Food' : `Add Food · ${dayLabel(date, today)}`
 
-  const save = (food: FoodChoice, servings: number, mealId: Meal, source: FoodEntry['source']) =>
-    saveFoodEntry(entryId, { date, meal: mealId, name: food.name, brand: food.brand ?? undefined, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
+  const save = (food: FoodChoice, servings: number, mealId: Meal, source: FoodEntry['source'], id: string = entryId) =>
+    saveFoodEntry(id, { date, meal: mealId, name: food.name, brand: food.brand ?? undefined, serving: food.serving, servings, calories: food.calories, protein: food.protein, carbs: food.carbs, fat: food.fat, fiber: food.fiber, sugar: food.sugar, sodium: food.sodium, source })
   const log = async (...what: Parameters<typeof save>) => {
     await save(...what)
     navigate(back, { replace: true })
   }
   // The + on a food: logs it and stays here, for the next one.
   const add = (food: Choice) => {
-    if (adding) return
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur() // the keyboard would cover what it says
+    const key = `${food.name}\n${food.brand ?? ''}\n${food.serving}`
+    const id = plusIds.current.get(key) ?? randomId()
+    plusIds.current.set(key, id)
     void run(async () => {
-      setAdded(await save(food, food.servings, meal, food.source))
-      setEntryId(randomId())
+      setAdded(await save(food, food.servings, meal, food.source, id))
+      plusIds.current.delete(key)
       void haptic('success')
     })
   }

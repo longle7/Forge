@@ -136,6 +136,28 @@ describe('foods you log again', () => {
     expect(JSON.parse(localStorage.getItem('forge.data.foodLog')!)).toEqual(get('foodLog'))
   })
 
+  it('logs each food you tap quickly, while the one before is still being saved', async () => {
+    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog }) })
+    await heading('Often at Breakfast')
+    click('Add Oats')
+    click('Add Eggs')
+    click('Add Eggs') // again, before it's saved: still one
+    await settled()
+    expect(get('foodLog').slice(foodLog.length).map((f) => f.name)).toEqual(['Oats', 'Eggs'])
+    expect(screen.getByRole('status').textContent).toMatch(/^Added Eggs/)
+  })
+
+  it('keeps a food logged with its + when you open the next one before it is saved', async () => {
+    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog }) })
+    await tab('Recent')
+    await screen.findByRole('button', { name: 'Add Oats' })
+    click('Add Oats')
+    click(/^Tomato soup/)
+    click('Add') // in its sheet
+    await settled()
+    expect(get('foodLog').slice(foodLog.length).map((f) => f.name)).toEqual(['Oats', 'Tomato soup'])
+  })
+
   it("says which day it's for when that isn't today, on the food you open too", async () => {
     await openApp(`/calories/add?date=${YESTERDAY}&meal=breakfast`, { seed: saved({ foodLog }) })
     await heading('Add Food · Yesterday')
@@ -236,6 +258,29 @@ describe('when the phone is too full to save', () => {
     click('Add Oats')
     expect((await screen.findByRole('status')).textContent).toMatch(/^Added Oats/)
     expect(get('foodLog').map((f) => f.date)).toEqual([YESTERDAY, TODAY])
+  })
+
+  it('logs a saved meal once when you add another food before you try it again', async () => {
+    const item = { serving: '1 cup', servings: 1, calories: 100, protein: 5, carbs: 10, fat: 2 }
+    const savedMeals = [{ id: 'm', name: 'Usual', items: [{ ...item, name: 'Oats' }, { ...item, name: 'Milk' }] }]
+    await openApp('/calories/add?meal=snack', { seed: saved({ savedMeals, foodLog: [food('rice', { date: YESTERDAY, name: 'Rice' })] }) })
+    await tab('Meals')
+    // Room for its first food only.
+    const setItem = Storage.prototype.setItem
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key === 'forge.data.foodLog' && value.includes('Milk')) throw new DOMException('Full', 'QuotaExceededError')
+      setItem.call(this, key, value)
+    })
+    fireEvent.click(await screen.findByRole('button', { name: /^UsualOats/ }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(FULL)
+    await tab('Recent')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Rice' }))
+    await screen.findByText(/^Added Rice/)
+    full.mockRestore()
+    await tab('Meals')
+    fireEvent.click(await screen.findByRole('button', { name: /^UsualOats/ }))
+    expect(await heading('Snacks · 500 kcal')).toBeTruthy()
+    expect(get('foodLog').map((f) => f.name)).toEqual(['Rice', 'Oats', 'Rice', 'Milk'])
   })
 
   it('logs a saved meal once, too', async () => {
