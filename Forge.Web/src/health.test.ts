@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveWorkout, type Exercise, type Workout, type WorkoutSet } from './api'
 import { addDays, localDate } from './dates'
 import { disconnectHealth, forgetHealth, healthNights, healthRestored, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
-import { CHANGED, eraseAll, get, openStore } from './store'
+import { CHANGED, eraseAll, get, openStore, set } from './store'
 import { workoutTotals } from './workouts'
 
 // The iPhone app's Health plugin, and the browser build of store.ts (localStorage, change events on window), for sync.
@@ -10,9 +10,15 @@ const health = vi.hoisted(() => ({ workouts: vi.fn(), heartRate: vi.fn(), daily:
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => false, getPlatform: () => 'ios' }, registerPlugin: () => health }))
 const storage = new Map<string, string>()
 const saves: string[] = []
+let full = false // the phone has no room for your data
 vi.stubGlobal('localStorage', {
   getItem: (k: string) => storage.get(k) ?? null,
-  setItem: (k: string, v: string) => void (storage.set(k, v), k.startsWith('forge.data.') && saves.push(k.slice(11))),
+  setItem: (k: string, v: string) => {
+    const data = k.startsWith('forge.data.')
+    if (data && full) throw new Error('QuotaExceededError')
+    storage.set(k, v)
+    if (data) saves.push(k.slice(11))
+  },
   removeItem: (k: string) => void storage.delete(k),
 })
 vi.stubGlobal('window', new EventTarget())
@@ -368,17 +374,90 @@ describe('syncHealth', () => {
       expect(calories()).toEqual({ push: 400 })
     })
 
-    // A run comes in with its distance, which must not go with it.
+    // A run brings its distance and time, which must not go with it, before or after you finish.
+    const RUN = { exerciseId: 36, weight: 0, reps: 0 }
     it.each([
-      { yours: 'has the run, too', sets: [BENCH, { exerciseId: 36, weight: 0, reps: 0, distance: 3, durationSeconds: 1800 }], left: { push: 300 } },
-      { yours: 'has its time but no distance', sets: [{ exerciseId: 36, weight: 0, reps: 0, durationSeconds: 1800 }], left: { push: undefined, r: 300 } },
+      { yours: 'has the run, too', sets: [BENCH, { ...RUN, distance: 3, durationSeconds: 1800 }], left: { push: 300 } },
+      { yours: 'has it in intervals', sets: [1, 1, 1].map((distance) => ({ ...RUN, distance, durationSeconds: 540 })), left: { push: 300 } },
+      { yours: 'has its time but no distance', sets: [{ ...RUN, durationSeconds: 1800 }], left: { push: undefined, r: 300 } },
+      { yours: 'has its distance but no time', sets: [{ ...RUN, distance: 3 }], left: { push: undefined, r: 300 } },
+      { yours: 'has only a warm-up mile', sets: [{ ...RUN, distance: 1, durationSeconds: 600 }, BENCH], left: { push: undefined, r: 300 } },
       { yours: 'has no run', sets: [BENCH], left: { push: undefined, r: 300 } },
-    ])('a run that came in before you finished joins yours only if nothing is lost: yours $yours', async ({ sets, left }) => {
-      health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })] })
+    ])('a run joins yours only if nothing is lost: yours $yours', async ({ sets, left }) => {
+      for (const first of ['the run', 'yours']) {
+        await set('workouts', [])
+        storage.delete('forge.healthSeen')
+        health.workouts.mockResolvedValue({ workouts: first === 'yours' ? [] : [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })] })
+        await syncHealth(true)
+        await finish(hoursAgo(2), 60, sets)
+        health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })] })
+        await syncHealth(true)
+        expect({ first, ...calories() }).toEqual({ first, ...left })
+      }
+    })
+
+    // Regression: a swim done while a Forge workout was still running was deleted, and its calories went to the lifts.
+    it.each(['swimming', 'yoga', 'stairs'])('%s during your workout stays its own, before or after you finish', async (activity) => {
+      const during = { ...lifts('S', hoursAgo(1.5), 25, 200), activity }
+      health.workouts.mockResolvedValue({ workouts: [during] })
       await syncHealth(true)
-      await finish(hoursAgo(2), 60, sets)
+      await finish(hoursAgo(2))
+      health.workouts.mockResolvedValue({ workouts: [during, { ...during, uuid: 'S2', start: hoursAgo(1.9), end: hoursAgo(1.6) }] })
       await syncHealth(true)
-      expect(calories()).toEqual(left)
+      expect(calories()).toEqual({ push: undefined, s: 200, s2: 200 })
+    })
+
+    it('workouts from years ago that only overlap stay as they were at the first sync after an update', async () => {
+      const [start, finishedAt] = ['2025-12-14T17:00:00.000Z', '2025-12-14T18:30:00.000Z']
+      await set('workouts', [
+        { id: 'push', name: 'Push Day', startedAt: start, finishedAt, sets: [BENCH], source: 'forge' },
+        { id: 'swim', name: 'Swim', startedAt: '2025-12-14T17:45:00.000Z', finishedAt: '2025-12-14T18:25:00.000Z', sets: [], source: 'health', activity: 'swimming', activeCalories: 300 },
+      ])
+      const before = get('workouts')
+      health.workouts.mockResolvedValue({ workouts: [] })
+      await syncHealth(true)
+      expect(get('workouts')).toEqual(before)
+    })
+
+    // Some record their lifting as "Other", so it joins when it's new; one that's in already may be anything.
+    it('an "Other" workout joins yours when it comes in after it, and stays when it was there first', async () => {
+      const other = { ...lifts('O', hoursAgo(2)), activity: 'other' }
+      await finish(hoursAgo(2))
+      health.workouts.mockResolvedValue({ workouts: [other] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400 })
+      await set('workouts', [])
+      storage.delete('forge.healthSeen')
+      await syncHealth(true)
+      await finish(hoursAgo(2))
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: undefined, o: 400 })
+    })
+
+    it("a walk to the gym doesn't take the place of the lifts that come in later", async () => {
+      await finish(hoursAgo(2))
+      const walk: WatchWorkout = { ...run('K', hoursAgo(2.13), 17, { activeCalories: 60, distanceMiles: 0.7 }), activity: 'walking' }
+      health.workouts.mockResolvedValue({ workouts: [walk] })
+      await syncHealth(true)
+      health.workouts.mockResolvedValue({ workouts: [walk, lifts('W', hoursAgo(2))] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400, k: 60 })
+    })
+
+    // Regression: only the last change of the refused save was taken back, so the next sync took the rest for saved.
+    it.each(['new', 'in already'])('a phone too full for one save makes no doubles: the Watch workout is %s', async (when) => {
+      const [w, r] = [lifts('W', hoursAgo(2)), run('R', hoursAgo(9), 30, { activeCalories: 300 })]
+      health.workouts.mockResolvedValue({ workouts: when === 'new' ? [] : [w] })
+      await syncHealth(true)
+      await finish(hoursAgo(2))
+      const before = get('workouts')
+      health.workouts.mockResolvedValue({ workouts: [w, r] })
+      full = true
+      await expect(syncHealth(true)).rejects.toThrow("Couldn't save")
+      expect(get('workouts')).toEqual(before)
+      full = false
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400, r: 300 })
     })
   })
 

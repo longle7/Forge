@@ -3,7 +3,6 @@ import { deleteWorkout, getActivity, getExercises, getWeighIns, saveActivity, sa
 import { read, readJson, write } from './cache'
 import { addDays, localDate } from './dates'
 import { get } from './store'
-import { isCardioSet } from './workouts'
 
 /** A workout from Apple Health (plugins/health), recorded by the Apple Watch or another app. Times in ms since 1970. */
 export interface WatchWorkout {
@@ -136,15 +135,30 @@ export function matchWorkout(watch: Pick<WatchWorkout, 'start' | 'end'>, workout
 const hasWatchNumbers = (w: WorkoutHealth) => (w.activeCalories ?? w.avgHeartRate ?? w.maxHeartRate ?? undefined) !== undefined
 
 /**
+ * Whether a Watch workout is the session you logged as `yours`, not something else you did in the middle of it. A run
+ * is, when yours has at least 80% of its distance and time, in one set or several: only its calories and heart rate join
+ * yours, so anything more would be lost. One without a distance or time is, when the Watch recorded lifting: a swim or
+ * yoga isn't in your sets. Some record their lifting as "Other", so that joins as it comes in (`isNew`), but once it's
+ * one of its own it's never taken away.
+ */
+function sameSession(watch: Workout, yours: Workout, isNew: boolean): boolean {
+  if (!watch.sets.length) return watch.activity === 'strength' || watch.activity === 'hiit' || (isNew && watch.activity === 'other')
+  return watch.sets.every((set) =>
+    (['distance', 'durationSeconds'] as const).every((amount) => {
+      const logged = yours.sets.reduce((total, y) => total + (y.exerciseId === set.exerciseId ? (y[amount] ?? 0) : 0), 0)
+      return logged >= (set[amount] ?? 0) * 0.8
+    }),
+  )
+}
+
+/**
  * Puts a Watch workout where it belongs, so one session is one workout: its calories and heart rate go to the one you
  * logged in Forge at the same time, or else it's one of its own. One that's in already (not `isNew`) came before you
- * finished yours: it joins yours now, unless it has a distance or time that yours doesn't. Numbers yours has already are
- * never written over; both stay then.
+ * finished yours, and goes once it has joined it. Numbers yours has already are never written over; both stay then.
  */
 function placeWatchWorkout(watch: Workout, isNew: boolean): Promise<unknown>[] {
   const yours = matchWorkout({ start: Date.parse(watch.startedAt), end: Date.parse(watch.finishedAt) }, get('workouts'))
-  const hasItsSets = () => watch.sets.every((s) => isCardioSet(s) && yours?.sets.some((y) => y.exerciseId === s.exerciseId && (y.distance || !s.distance)))
-  if (yours && !hasWatchNumbers(yours) && (isNew || hasItsSets())) {
+  if (yours && !hasWatchNumbers(yours) && sameSession(watch, yours, isNew)) {
     const { activeCalories, avgHeartRate, maxHeartRate, heartRate } = watch
     const joined = saveWorkoutHealth(yours.id, { activeCalories, avgHeartRate, maxHeartRate, heartRate })
     return isNew ? [joined] : [joined, deleteWorkout(watch.id)]
