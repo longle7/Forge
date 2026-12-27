@@ -70,7 +70,8 @@ export default function AddFoodPage() {
   // The same for a food's +, with an ID for each food: two tapped quickly are two entries, and one tapped again before it's
   // saved is still one.
   const plusIds = useRef(new Map<string, string>())
-  const [added, setAdded] = useState<FoodEntry>() // the last food logged with its +, for Undo
+  // The last food logged with its +, for Undo. `again`: the one before was the same food, as after a double tap.
+  const [added, setAdded] = useState<FoodEntry & { again?: boolean }>()
   const { busy: adding, error: addError, run } = useAction()
   const back = date === today ? '/calories' : `/calories?date=${date}`
   // Not today: a day you went back to, or this page was left open past midnight.
@@ -89,7 +90,8 @@ export default function AddFoodPage() {
     const id = plusIds.current.get(key) ?? randomId()
     plusIds.current.set(key, id)
     void run(async () => {
-      setAdded(await save(food, food.servings, meal, food.source, id))
+      const entry = await save(food, food.servings, meal, food.source, id)
+      setAdded((last) => ({ ...entry, again: !!last && last.id !== id && last.name === entry.name && last.brand === entry.brand }))
       plusIds.current.delete(key)
       void haptic('success')
     })
@@ -127,7 +129,7 @@ export default function AddFoodPage() {
             added && (
               <Notice key={added.id}>
                 <span className="flex items-center justify-between gap-3">
-                  <span>{`Added ${added.name} to ${MEALS.find((m) => m.id === added.meal)?.label} · ${formatKcal(added.calories * added.servings)} kcal.`}</span>
+                  <span>{`Added ${added.name}${added.again ? ' again' : ''} to ${MEALS.find((m) => m.id === added.meal)?.label} · ${formatKcal(added.calories * added.servings)} kcal.`}</span>
                   <button onClick={() => undo(added)} disabled={adding} className={`-my-3 font-semibold ${plainButton}`}>
                     Undo
                   </button>

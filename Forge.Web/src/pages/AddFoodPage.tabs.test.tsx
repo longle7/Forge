@@ -144,7 +144,11 @@ describe('foods you log again', () => {
     click('Add Eggs') // again, before it's saved: still one
     await settled()
     expect(get('foodLog').slice(foodLog.length).map((f) => f.name)).toEqual(['Oats', 'Eggs'])
-    expect(screen.getByRole('status').textContent).toMatch(/^Added Eggs/)
+    expect(screen.getByRole('status').textContent).toMatch(/^Added Eggs to Breakfast/)
+    click('Add Eggs') // once it's saved, it's a second one, and it says so: this could be a double tap
+    await settled()
+    expect(get('foodLog').slice(foodLog.length).map((f) => f.name)).toEqual(['Oats', 'Eggs', 'Eggs'])
+    expect(screen.getByRole('status').textContent).toMatch(/^Added Eggs again to Breakfast/)
   })
 
   it('keeps a food logged with its + when you open the next one before it is saved', async () => {
