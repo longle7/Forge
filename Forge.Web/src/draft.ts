@@ -134,18 +134,20 @@ const places = (sets: { kind?: SetKind | null }[]) => sets.map((set, i) => `${ro
 /**
  * A routine's sets after today's workout (`exercises`, as you left them in the logger). The sets you did replace its own,
  * by their place; the ones you skipped stay, at the new weight if they had the same as one you did. Exercises it doesn't
- * have go at the end, and one it has twice is matched each for itself. Cardio stays as it is: a routine starts it from
- * last time's distance and time.
+ * have go at the end, and one it has twice is matched each for itself. If you took one of those out, there's no telling
+ * which, so both stay. Cardio stays as it is: a routine starts it from last time's distance and time.
  *
  * A set's goal becomes the reps you did. When you fell short, it's the most you did at that weight, up to the old goal,
  * so one bad set lowers nothing. `changed` and `added` are exercises, `kept` how many of its exercises you skipped.
  * ponytail: a set you deleted in the logger, instead of leaving it unchecked, moves the ones after it up by one.
  */
 export function routineUpdate(routine: WorkoutSet[], exercises: DraftExercise[]) {
-  const left = [...exercises]
+  const groups = groupSets(routine)
+  const times = (list: { exerciseId: number }[], id: number) => list.filter((e) => e.exerciseId === id).length
+  const left = exercises.filter((e) => times(exercises, e.exerciseId) >= times(groups, e.exerciseId))
   const changed = new Set<number>()
   let kept = 0
-  const sets = groupSets(routine).flatMap(({ exerciseId, sets: own }) => {
+  const sets = groups.flatMap(({ exerciseId, sets: own }) => {
     const at = left.findIndex((e) => e.exerciseId === exerciseId)
     const today = at < 0 ? [] : left.splice(at, 1)[0].sets
     const did = new Map<string, WorkoutSet>()
@@ -205,7 +207,8 @@ export function toWorkout(draft: Draft, finishedAt: string): WorkoutInput {
   return { name: draft.name.trim(), startedAt: draft.startedAt, finishedAt, sets: toSets(draft.exercises) }
 }
 
-const toSets = (exercises: DraftExercise[]) =>
+/** The checked-off sets of `exercises`, as they're saved. */
+export const toSets = (exercises: DraftExercise[]) =>
   exercises.flatMap(({ exerciseId, superset, sets }) => sets.flatMap((s) => toSet(exerciseId, s) ?? []).map((set) => ({ ...set, superset })))
 
 /** A checked-off set as it will be saved, or undefined when it isn't done or has nothing in it. */

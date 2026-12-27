@@ -455,7 +455,7 @@ export interface Routine {
   id: string // made up by the app
   name: string
   sets: WorkoutSet[] // exercise by exercise, as in a workout
-  editedAt?: string // ISO, when you last changed it by hand: its own weights count until you next do it (currentRoutine)
+  editedAt?: string // ISO, when you last changed it by hand or did the workout it's from: its own weights count until you next do it (currentRoutine)
 }
 
 /** By name. */

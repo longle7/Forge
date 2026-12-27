@@ -5,7 +5,7 @@ import { deleteWorkout, getExercises, getPlan, getProfile, getRoutines, getWorko
 import { ChartTable, HeartRateChart } from '../charts'
 import { BadgeIcon, BarRow, Card, dangerButton, field, Notice, NotFound, Page, plainButton, PrBadge, Sheet, Status, SupersetGroup, tintedButton } from '../components'
 import { workoutDay, workoutStart } from '../dates'
-import { editDraft, loadDraft, repeatDraft, routineUpdate, saveDraft, useStartWorkout, type Draft, type DraftExercise } from '../draft'
+import { editDraft, loadDraft, repeatDraft, routineUpdate, saveDraft, toSets, useStartWorkout, type Draft, type DraftExercise } from '../draft'
 import { maxHeartRate, timeInZones, ZONES } from '../heartRate'
 import { Icon } from '../icons'
 import { LiftIcon } from '../LiftFigure'
@@ -42,7 +42,9 @@ export default function WorkoutDetailPage() {
 
 function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] }) {
   const navigate = useNavigate()
-  const { finished, routineId, exercises: today } = (useLocation().state as { finished?: boolean; routineId?: string; exercises?: DraftExercise[] } | null) ?? {}
+  const { finished, routineId, exercises: logged } = (useLocation().state as { finished?: boolean; routineId?: string; exercises?: DraftExercise[] } | null) ?? {}
+  // As you left them in the logger, with the sets you skipped. Edited since, what's saved is what you did.
+  const today = logged && JSON.stringify(toSets(logged)) !== JSON.stringify(workout.sets) ? editDraft(workout).exercises : logged
   const exercises = usePolling(getExercises, '/exercises')
   const routines = usePolling(getRoutines, '/routines')
   const [message, setMessage] = useState<string>()
@@ -257,7 +259,8 @@ function SaveRoutineSheet({ workout, names, onSaved, onClose }: { workout: Worko
     event.preventDefault()
     if (!name.trim()) return setError('Give it a name, like Push A.')
     await run(async () => {
-      await saveRoutine(randomId(), { name: name.trim(), sets: workout.sets })
+      // Dated by the workout, so it starts at these weights, not at those of an older workout with the same name.
+      await saveRoutine(randomId(), { name: name.trim(), sets: workout.sets, editedAt: workout.startedAt })
       void haptic('success')
       onSaved(name.trim())
     })

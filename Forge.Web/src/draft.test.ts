@@ -97,8 +97,11 @@ describe('the weights and goals a repeat or a routine starts with', () => {
   it.each([
     { name: 'a third set goes along with the first two', own: lift(1, [135, 8], [135, 8], [135, 8]), last: lift(1, [140, 8], [140, 6]), weights: ['140', '140', '140'] },
     { name: 'a heavier set you skipped keeps its own', own: lift(1, [135, 8], [145, 6], [155, 4]), last: lift(1, [140, 8], [150, 6]), weights: ['140', '150', '155'] },
+    { name: 'so does a top set you skipped, with back-off sets after it', own: lift(1, [225, 5], [185, 8], [185, 8]), last: lift(1, [190, 8], [190, 8]), weights: ['225', '190', '190'] },
+    { name: 'and the first or middle set of a pyramid', own: [...lift(1, [135, 10], [185, 8], [225, 5]), ...lift(28, [20, 12], [30, 10], [40, 8])], last: [...lift(1, [185, 8], [230, 5]), ...lift(28, [20, 12], [45, 8])], weights: ['135', '185', '230', '20', '30', '45'] },
     { name: 'warm-ups and drop sets each by their place', own: lift(1, [45, 10, 'warmup'], [135, 8], [135, 8], [95, 12, 'drop']), last: lift(1, [55, 10, 'warmup'], [140, 8], [140, 8], [140, 8], [100, 12, 'drop']), weights: ['55', '140', '140', '100'] },
     { name: 'a lift that is in it twice, each by its own', own: [...lift(1, [225, 5]), ...lift(28, [30, 10]), ...lift(1, [185, 10])], last: [...lift(1, [230, 5], [230, 5]), ...lift(28, [35, 10]), ...lift(1, [190, 10])], weights: ['230', '35', '190'] },
+    { name: 'a lift that is in it twice, one of them skipped: there’s no telling which', own: [...lift(1, [225, 5]), ...lift(28, [30, 10]), ...lift(1, [185, 10])], last: [...lift(28, [35, 10]), ...lift(1, [190, 10])], weights: ['225', '35', '185'] },
     { name: 'a lift you skipped last time, from the time before', own: [...lift(1, [135, 8]), ...lift(28, [30, 10])], last: lift(1, [140, 8]), weights: ['140', '20'] },
     { name: 'a set with no weight stays empty', own: lift(1, [0, 8]), last: lift(1, [140, 8]), weights: [''] },
     { name: 'a weight typed in kg stays the same pounds', own: lift(1, [135, 8]), last: lift(1, [137.79, 8]), weights: ['137.79'] },
@@ -107,6 +110,12 @@ describe('the weights and goals a repeat or a routine starts with', () => {
     const sets = routineDraft({ id: 'r1', name: 'Push A', sets: own }, workouts).exercises.flatMap((e) => e.sets)
     expect(sets.map((s) => s.weight)).toEqual(weights)
     expect(sets.map((s) => s.reps)).toEqual(own.map((s) => String(s.reps)))
+  })
+
+  it('a lift that is in a routine twice goes by the last workout with both', () => {
+    const twice = (heavy: number, light: number) => [...lift(1, [heavy, 5]), ...lift(28, [30, 10]), ...lift(1, [light, 10])]
+    const workouts = [did('Push A', 15, twice(0, 195).slice(1)), did('Push A', 12, twice(230, 190))]
+    expect(starts(routineDraft({ id: 'r1', name: 'Push A', sets: twice(225, 185) }, workouts))).toEqual(['230 × 5', '30 × 10', '190 × 10'])
   })
 
   it('a routine you changed keeps its own weights until you do it again', () => {
@@ -267,6 +276,16 @@ describe('routineUpdate, with today’s sets', () => {
     expect(text(sets)).toEqual(['1: 225 × 5', '13: 135 × 8', '28: 30 × 12', '1: 190 × 10', '5: 30 × 12', '5: 30 × 12', '35: 50 × 15'])
     expect({ changed, added, kept }).toEqual({ changed: [BENCH], added: [FLY, 35], kept: 3 })
     expect(sets.map((s) => s.superset)).toEqual([undefined, 1, 1, undefined, 2, 2, 2]) // a superset of its own, not the routine's
+  })
+})
+
+describe('routineUpdate, when a lift is in the routine twice', () => {
+  it('leaves both as they are if you took one of them out: there’s no telling which', () => {
+    const lift = (exerciseId: number, weight: number, reps: number): WorkoutSet => ({ exerciseId, weight, reps })
+    const did = (exerciseId: number, weight: string, reps: string): DraftExercise => ({ exerciseId, sets: [{ weight, reps, done: true }] })
+    const { sets, changed, added } = routineUpdate([lift(1, 225, 5), lift(13, 135, 8), lift(1, 185, 10)], [did(13, '140', '8'), did(1, '190', '10')])
+    expect(sets.map((s) => s.weight)).toEqual([225, 140, 185])
+    expect({ changed, added }).toEqual({ changed: [13], added: [] })
   })
 })
 

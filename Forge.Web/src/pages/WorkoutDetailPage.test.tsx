@@ -211,7 +211,8 @@ it('saves a workout as a routine under the name you give it', async () => {
   fireEvent.click(sheet.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('Saved Push A. Start it from Workouts → Routines.')).toBeTruthy()
   expect(screen.queryByRole('dialog', { name: 'Save as Routine' })).toBeNull()
-  expect(onPhone('routines')).toEqual([{ id: expect.any(String), name: 'Push A', sets: LATEST.sets }])
+  // Dated by the workout, so it starts at these weights, not those of an older workout that was named Push A too.
+  expect(onPhone('routines')).toEqual([{ id: expect.any(String), name: 'Push A', sets: LATEST.sets, editedAt: LATEST.startedAt }])
 })
 
 describe('a workout started from a routine', () => {
@@ -250,6 +251,24 @@ describe('a workout started from a routine', () => {
     await waitFor(() => expect(onPhone('routines')).toEqual(JSON.parse(JSON.stringify([PUSH_A, LEGS]))))
     expect(await screen.findByText(line)).toBeTruthy()
     expect(screen.queryByText("Updated Push A with today's sets.")).toBeNull()
+  })
+
+  // Regression: Back from the edit opens this page as it was at Finish, and Update took the numbers from before the edit.
+  it('updates the routine with what you corrected after finishing', async () => {
+    const finish = await doBench('1400')
+    finish()
+    await screen.findByRole('button', { name: 'Update "Push A"' })
+    tap('button', 'Edit')
+    await screen.findByRole('button', { name: 'Save Changes' })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Set 1 weight in pounds' }), { target: { value: '140' } })
+    tap('button', 'Save Changes')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Changes' })).toBeNull())
+    await screen.findByRole('button', { name: 'History' })
+    tap('button', 'History') // the page's own Back
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Update "Push A"' }))
+    expect(await screen.findByText("Updated Push A with today's sets.")).toBeTruthy()
+    expect(onPhone('routines')[0].sets.map((s) => [s.exerciseId, s.weight])).toEqual([[BENCH, 140], [BENCH, 135], [CURL, 30], [PUSHDOWN, 50]])
   })
 
   it('offers nothing when you did what the routine says', async () => {
