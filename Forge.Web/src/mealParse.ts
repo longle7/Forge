@@ -85,9 +85,9 @@ function amountOf(word: string): number | undefined {
 function servingsSaid({ amount, unit }: Said, serving: string): number | undefined {
   const portion = portionUnit(serving)
   if (!portion) return undefined
-  // Not how many there are: "1 small box" of raisins, "1 medium serving" of fries, "2 slices" of a pizza, or "0.5 breast"
-  // of chicken, which most people call one.
-  const items = !MEASURES.has(portion.unit) && !/\b(?:box|serving|slices)\b/i.test(serving) && portion.count >= 1
+  // Not how many there are: "1 small box" of raisins, "1 bag" of chips, "1 medium serving" of fries, "2 slices" of a
+  // pizza, or "0.5 breast" of chicken, which most people call one.
+  const items = !MEASURES.has(portion.unit) && !/^[^(]*\b(?:box|bags?|pack(?:age|et)?s?|pouch|portions?|serving|slices)\b/i.test(serving) && portion.count >= 1
   const tells = (unit && portion.unit === unit) || ((!unit || SIZES.has(unit)) && items)
   if (!tells) return undefined
   const servings = amount / portion.count

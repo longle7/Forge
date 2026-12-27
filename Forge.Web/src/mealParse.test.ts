@@ -51,6 +51,7 @@ describe('parseMeal', () => {
     expect(own('2 cookies', 'Cookies', '3 cookies (34 g)')).toEqual({ confident: true, foods: ['0.67 × Cookies [3 cookies (34 g)]'] })
     expect(own('3 meatballs', 'Meatballs', '100 g')).toEqual({ confident: false, foods: ['1 × Meatballs [100 g]'] })
     expect(own('10 almonds', 'Almonds', '1 oz (28 g)').confident).toBe(false)
+    expect(own('10 crackers', 'Crackers', '1 pack (39 g)')).toEqual({ confident: false, foods: ['1 × Crackers [1 pack (39 g)]'] })
     expect(own('a pizza', 'Pizza', '2 slices').confident).toBe(false) // half of it would be one slice
     expect(own('2 slices of pizza', 'Pizza', '2 slices')).toEqual({ confident: true, foods: ['1 × Pizza [2 slices]'] })
     expect(own('a stew', 'Stew', 'bowl')).toEqual({ confident: true, foods: ['1 × Stew [bowl]'] })
@@ -137,6 +138,11 @@ describe('searchedFor', () => {
     ['3 eggs', '100 g', 1],
     ['10 raisins', '1 small box (43 g)', 1],
     ['10 fries', '1 medium serving (117 g)', 1],
+    ['20 chips', '1 bag (56 g)', 1],
+    ['20 chips', '1 portion (28 g)', 1],
+    ['10 crackers', '1 individual pack (23 g)', 1],
+    ['12 crackers', '6 crackers (1 pack) (39 g)', 2],
+    ['2 greek yogurt', '1 container (170 g)', 2], // one yogurt each
     ['a chicken breast', '0.5 breast (86 g)', 1],
     ['1 coke', '355 ml', 1], // how much one is, not how many
     ['2 coke', '12 fl oz (355 ml)', 1],
