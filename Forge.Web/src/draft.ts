@@ -106,12 +106,13 @@ export const planDraft = (plan: PlanDay, cardio: Set<number>, now = new Date()):
 })
 
 /**
- * A routine at the weights it starts with: those of the last workout with its name (`workouts`: yours, newest first), or
- * its own when you've changed it by hand since.
+ * A routine at the weights it starts with: those you last did in a workout with its name (`workouts`: yours, newest
+ * first), or its own when you've changed it by hand since. The workout it was saved from counts, too: you may have
+ * corrected that one.
  */
 export const currentRoutine = (routine: Routine, workouts: Workout[]): Routine => ({
   ...routine,
-  sets: atLastWeights(routine.sets, sameName(workouts, routine.name).filter((w) => !routine.editedAt || w.startedAt > routine.editedAt)),
+  sets: atLastWeights(routine.sets, sameName(workouts, routine.name).filter((w) => !routine.editedAt || w.startedAt >= routine.editedAt)),
 })
 
 /**

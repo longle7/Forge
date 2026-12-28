@@ -147,6 +147,14 @@ describe('the weights and goals a repeat or a routine starts with', () => {
     }
   })
 
+  it('a routine saved from a workout starts at its weights, corrected ones too, and not at an older one’s', () => {
+    const typo = did('Push A', 15, lift(1, [1400, 8], [140, 8]))
+    const routine: Routine = { id: 'r1', name: 'Push A', sets: typo.sets, editedAt: typo.startedAt }
+    const older = did('Push A', 10, lift(1, [100, 8], [100, 8]))
+    expect(starts(routineDraft(routine, [{ ...typo, sets: lift(1, [140, 8], [140, 8]) }, older]))).toEqual(['140 × 8', '140 × 8'])
+    expect(starts(routineDraft(routine, [older]))).toEqual(['1400 × 8', '140 × 8']) // that workout deleted since
+  })
+
   it('a lift that is in a routine twice goes by the last workout with both', () => {
     const twice = (heavy: number, light: number) => [...lift(1, [heavy, 5]), ...lift(28, [30, 10]), ...lift(1, [light, 10])]
     const workouts = [did('Push A', 15, twice(0, 195).slice(1)), did('Push A', 12, twice(230, 190))]
