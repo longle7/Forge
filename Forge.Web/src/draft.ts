@@ -201,6 +201,18 @@ export const editDraft = (workout: Workout): Draft => ({
 })
 
 /**
+ * A finished workout's exercises as you left them in the logger (`logged`), with the sets you skipped, and the ones you
+ * did as they're saved now, as you may have corrected them since. Once there are more or fewer sets, only the saved ones.
+ */
+export function withCorrections(logged: DraftExercise[], workout: Workout): DraftExercise[] {
+  const { exercises } = editDraft(workout)
+  const lifts = (sets: WorkoutSet[]) => String(sets.map((s) => s.exerciseId))
+  if (lifts(toSets(logged)) !== lifts(workout.sets)) return exercises
+  const did = exercises.flatMap((e) => e.sets)
+  return logged.map((e) => ({ ...e, sets: e.sets.map((s) => (toSet(e.exerciseId, s) ? did.shift()! : s)) }))
+}
+
+/**
  * What Finish saves: the checked-off sets, exercise by exercise, that have reps (an empty weight counts as 0, bodyweight)
  * or, for cardio, a distance or time. Each set carries its exercise's superset.
  */
@@ -209,7 +221,7 @@ export function toWorkout(draft: Draft, finishedAt: string): WorkoutInput {
 }
 
 /** The checked-off sets of `exercises`, as they're saved. */
-export const toSets = (exercises: DraftExercise[]) =>
+const toSets = (exercises: DraftExercise[]) =>
   exercises.flatMap(({ exerciseId, superset, sets }) => sets.flatMap((s) => toSet(exerciseId, s) ?? []).map((set) => ({ ...set, superset })))
 
 /** A checked-off set as it will be saved, or undefined when it isn't done or has nothing in it. */

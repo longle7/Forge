@@ -22,6 +22,7 @@ import {
   supersetWithNext,
   toWorkout,
   withSet,
+  withCorrections,
   withSetCount,
   withNormalSets,
   workoutName,
@@ -319,6 +320,23 @@ describe('routineUpdate, with today’s sets', () => {
     expect(text(sets)).toEqual(['1: 225 × 5', '13: 135 × 8', '28: 30 × 12', '1: 190 × 10', '5: 30 × 12', '5: 30 × 12', '35: 50 × 15'])
     expect({ changed, added, kept }).toEqual({ changed: [BENCH], added: [FLY, 35], kept: 3 })
     expect(sets.map((s) => s.superset)).toEqual([undefined, 1, 1, undefined, 2, 2, 2]) // a superset of its own, not the routine's
+  })
+})
+
+// Regression: after you corrected a typo, Update went by the saved sets alone. The top set you'd skipped was gone, and the
+// first back-off set took its place in the routine.
+describe('withCorrections, for Update after an edit', () => {
+  const finished = (...sets: [weight: number, reps: number][]): Workout => ({ ...saved, sets: sets.map(([weight, reps]) => ({ exerciseId: 1, weight, reps })) })
+  const logged: DraftExercise[] = [{ exerciseId: 1, sets: [['225', '5', false], ['1900', '8', true], ['185', '8', true]].map(([weight, reps, done]) => ({ weight, reps, done }) as DraftExercise['sets'][number]) }]
+  const routine = [[225, 5], [185, 8], [185, 8]].map(([weight, reps]): WorkoutSet => ({ exerciseId: 1, weight, reps }))
+  const updated = (workout: Workout) => routineUpdate(routine, withCorrections(logged, workout)).sets.map((s) => s.weight)
+
+  it('takes the sets you did as they’re saved now, and leaves the ones you skipped in their places', () => {
+    expect(updated(finished([190, 8], [185, 8]))).toEqual([225, 190, 185])
+  })
+
+  it('goes by the saved sets alone once there are more or fewer of them', () => {
+    expect(withCorrections(logged, finished([225, 5], [190, 8], [185, 8]))[0].sets.map((s) => [s.weight, s.done])).toEqual([['225', true], ['190', true], ['185', true]])
   })
 })
 

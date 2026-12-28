@@ -5,7 +5,7 @@ import { deleteWorkout, getExercises, getPlan, getProfile, getRoutines, getWorko
 import { ChartTable, HeartRateChart } from '../charts'
 import { BadgeIcon, BarRow, Card, dangerButton, field, Notice, NotFound, Page, plainButton, PrBadge, Sheet, Status, SupersetGroup, tintedButton } from '../components'
 import { workoutDay, workoutStart } from '../dates'
-import { editDraft, loadDraft, repeatDraft, routineUpdate, saveDraft, toSets, useStartWorkout, type Draft, type DraftExercise } from '../draft'
+import { editDraft, loadDraft, repeatDraft, routineUpdate, saveDraft, useStartWorkout, withCorrections, type Draft, type DraftExercise } from '../draft'
 import { maxHeartRate, timeInZones, ZONES } from '../heartRate'
 import { Icon } from '../icons'
 import { LiftIcon } from '../LiftFigure'
@@ -43,8 +43,7 @@ export default function WorkoutDetailPage() {
 function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] }) {
   const navigate = useNavigate()
   const { finished, routineId, exercises: logged } = (useLocation().state as { finished?: boolean; routineId?: string; exercises?: DraftExercise[] } | null) ?? {}
-  // As you left them in the logger, with the sets you skipped. Edited since, what's saved is what you did.
-  const today = logged && JSON.stringify(toSets(logged)) !== JSON.stringify(workout.sets) ? editDraft(workout).exercises : logged
+  const today = logged && withCorrections(logged, workout)
   const exercises = usePolling(getExercises, '/exercises')
   const routines = usePolling(getRoutines, '/routines')
   const [message, setMessage] = useState<string>()
