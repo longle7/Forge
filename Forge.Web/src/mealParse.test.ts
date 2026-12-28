@@ -21,6 +21,8 @@ describe('parseMeal', () => {
     expect(read('half an avocado')).toEqual({ confident: true, foods: ['0.5 × Avocado [1 avocado (201 g)]'] })
     expect(read('3 oz salmon')).toEqual({ confident: true, foods: ['3 × Salmon [1 oz (28.3 g)]'] })
     expect(read('150g chicken breast')).toEqual({ confident: true, foods: ['1 × Chicken breast, cooked [150 g]'] })
+    expect(read('1 1/2 cups of rice')).toEqual({ confident: true, foods: ['1.5 × White rice [1 cup (158 g)]'] })
+    expect(read('2 beers and 3 cheeseburgers')).toEqual({ confident: true, foods: ['2 × Beer [1 can (12 fl oz) (356 g)]', '3 × Cheeseburger [1 cheeseburger (165 g)]'] })
   })
 
   it('scales the nutrition to the portion said', () => {
@@ -132,12 +134,14 @@ describe('searchedFor', () => {
     for (const q of ['7 up', '3 musketeers', '100 grand', '2% milk', 'half and half', 'half baked', 'one bar', '12 grain bread', '0689544083016', 'eggs']) expect(searched(q)).toBe(q)
     // So does one in front of an everyday food that says which kind it is.
     for (const q of ['4 cheese pizza', 'Four-cheese pizza', '80/20 ground beef', '93 ground beef', '1 milk', 'cup noodles', '90 lean ground beef', '100 whole wheat bread']) expect(searched(q)).toBe(q)
-    expect(['2 cheese pizza', '1/2 avocado', 'a cup of noodles', '40 chips'].map(searched)).toEqual(['cheese pizza', 'avocado', 'noodles', 'chips'])
+    expect(['2 cheese pizza', '3 cheese sticks', '1/2 avocado', 'a cup of noodles', '40 chips'].map(searched)).toEqual(['cheese pizza', 'cheese sticks', 'avocado', 'noodles', 'chips'])
   })
 
   it.each([
     ['2 eggs', '1 large (50 g)', 2],
     ['half an avocado', '1 avocado (201 g)', 0.5],
+    ['1 1/2 avocados', '1 avocado (201 g)', 1.5],
+    ['2 burgers', '1 hamburger (145 g)', 2],
     ['2 large bananas', '1 medium (118 g)', 2],
     ['2 slices of bread', '1 slice (29 g)', 2],
     ['3 cups of rice', '1 cup (158 g)', 3],

@@ -133,14 +133,13 @@ export function score(query: string, food: Pick<Found, 'name' | 'generic'> & Par
   const name = words(food.name)
   const brand = words(food.brand ?? '')
   const both = [...brand, ...name]
-  const last = wanted.at(-1)
-  const everyWord = last !== undefined && wanted.slice(0, -1).every((w) => both.includes(w)) && both.some((w) => w.startsWith(last))
+  const everyWord = wanted.length > 0 && wanted.every((w, i) => both.some((b) => alike(b, w) || (i === wanted.length - 1 && b.startsWith(w))))
   const fit = (text: string[]) => (same(text, wanted) ? 2 : same(text.slice(0, wanted.length), wanted) ? 1 : 0)
   // The brand and name count together only for a search that goes past the brand, or "chicken" would find Chicken of the
   // Sea's tuna as soon as chicken.
   const match = brand.length > 0 && name.every((w) => brand.includes(w)) ? -1 : Math.max(fit(name), wanted.length > brand.length ? fit(both) : 0)
   const plainFood = same(words(food.name.split(',')[0]), wanted)
-  const first = wanted.length === 0 ? -1 : name.findIndex((w) => w.startsWith(wanted[0]))
+  const first = wanted.length === 0 ? -1 : name.findIndex((w) => alike(w, wanted[0]) || w.startsWith(wanted[0]))
   const everyday = !name.some((w) => UNUSUAL.has(w) && !wanted.includes(w))
   return [+everyWord, +food.generic, match, +plainFood, +everyday, first < 0 ? -Infinity : -first, -Math.max(0, name.length - wanted.length), +!food.partial, +(food.serving !== '100 g')]
 }
@@ -154,9 +153,9 @@ export function compare(a: number[], b: number[]): number {
 // ponytail: a fixed list; rank by how often you log foods first if it keeps missing.
 const UNUSUAL = new Set(['dried', 'dehydrated', 'powder', 'powdered', 'meatless', 'imitation', 'substitute', 'babyfood', 'freeze'])
 
-// The same words, a plural counting as its word: "bananas" for "banana".
-const same = (words: string[], wanted: string[]) =>
-  words.length === wanted.length && words.every((w, i) => w === wanted[i] || w === wanted[i] + 's' || w === wanted[i] + 'es')
+// The same word, a plural counting as its word: "banana" and "bananas".
+const alike = (a: string, b: string) => a === b || [b + 's', b + 'es'].includes(a) || [a + 's', a + 'es'].includes(b)
+const same = (words: string[], wanted: string[]) => words.length === wanted.length && words.every((w, i) => alike(w, wanted[i]))
 
 /** The words of a name or search, lowercased, with punctuation dropped; an apostrophe inside a word stays ("jerry's"). */
 const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}_]+(?:'[\p{L}\p{N}_]+)?/gu) ?? []

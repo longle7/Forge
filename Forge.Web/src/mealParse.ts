@@ -12,8 +12,8 @@ const NUMBERS: Record<string, number> = {
   a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
   half: 0.5, 'a half': 0.5, 'a couple': 2,
 }
-// "half an avocado", "a couple of eggs", "1/2", "1.5", or a number word, then a space.
-const AMOUNT = /^(a couple(?: of)?|a half|half(?: an?)?|\d+\/\d+|\d+(?:\.\d+)?|[a-z]+)\s+/
+// "half an avocado", "a couple of eggs", "1/2", "1 1/2", "1.5", or a number word, then a space.
+const AMOUNT = /^(a couple(?: of)?|a half|half(?: an?)?|(?:\d+ )?\d+\/\d+|\d+(?:\.\d+)?|[a-z]+)\s+/
 
 const UNITS = new Set(['slice', 'cup', 'tbsp', 'tsp', 'g', 'oz', 'piece', 'bowl', 'can', 'bottle', 'scoop', 'glass', 'small', 'medium', 'large'])
 const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', grm: 'g', ounce: 'oz' } // USDA writes "30 grm"
@@ -26,7 +26,8 @@ const GRAMS_PER_OZ = 28.35
 const MAX_AMOUNT = 1000
 
 // Foods with a name that starts like an amount: "4 cheese pizza" isn't four pizzas, nor "cup noodles" a cup of noodles.
-const NAMED = /^(?:(?:[3-6]|three|four|five|six) cheese .+|(?:cup|bowl|glass) noodles?)$/
+// But "3 cheese sticks" are three.
+const NAMED = /^(?:(?:[3-6]|three|four|five|six) cheese .*[^s]|(?:cup|bowl|glass) noodles?)$/
 
 const JOINER = /\s(?:and|with|plus|&)\s/
 const EVERYDAY_JOINED = everydayFoods.flatMap((f) => [f.food.name, ...f.aliases]).map((n) => n.toLowerCase()).filter((n) => JOINER.test(n))
@@ -77,10 +78,11 @@ function said(part: string): Said {
 }
 
 function amountOf(word: string): number | undefined {
-  const [top, bottom] = word.split('/')
-  const value = bottom ? Number(top) / Number(bottom) : /^\d/.test(word) ? Number(word) : NUMBERS[word.replace(/ of$/, '').replace(/^half an?$/, 'half')]
+  const [, whole = 0, top, bottom] = word.match(/^(?:(\d+) )?(\d+)\/(\d+)$/) ?? []
+  const part = Number(top) / Number(bottom)
   // "1/0" isn't an amount, nor are the "80/20" of ground beef and a million eggs.
-  return value && value > 0 && value <= (bottom ? 1 : MAX_AMOUNT) ? value : undefined
+  const value = bottom ? part <= 1 && Number(whole) + part : /^\d/.test(word) ? Number(word) : NUMBERS[word.replace(/ of$/, '').replace(/^half an?$/, 'half')]
+  return value && value <= MAX_AMOUNT ? value : undefined
 }
 
 /**

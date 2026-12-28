@@ -262,6 +262,7 @@ describe('ranking', async () => {
     ['greek', 'Yogurt, Greek, plain, nonfat', 'SMART SOUP, Greek Minestrone'], // the searched word sooner
     ['egg', 'Egg, whole, raw, fresh', 'Egg substitute, powder'], // the plain food
     ['banana', 'Bananas, raw', 'Banana peppers, raw'], // a plural is still the plain food
+    ['bananas', 'Banana, raw', 'Banana bread'], // searched for as one, too
     ['egg', 'Egg, white, raw, fresh', 'Egg, white, dried'], // an everyday form
     ['chicken', 'Chicken, ground, raw', 'Chicken, meatless'],
     ['egg powder', 'Egg, whole, dried, powder', 'Egg, whole, raw'], // unless that's what was searched for
