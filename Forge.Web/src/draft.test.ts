@@ -28,6 +28,7 @@ import {
   type Draft,
   type DraftExercise,
 } from './draft'
+import { fromInput, toDisplay } from './units'
 
 const RUNNING = 36
 
@@ -106,10 +107,44 @@ describe('the weights and goals a repeat or a routine starts with', () => {
     { name: 'a set with no weight stays empty', own: lift(1, [0, 8]), last: lift(1, [140, 8]), weights: [''] },
     { name: 'a weight typed in kg stays the same pounds', own: lift(1, [135, 8]), last: lift(1, [137.79, 8]), weights: ['137.79'] },
   ])('routineDraft keeps a routine’s reps and takes the weights of its last workout: $name', ({ own, last, weights }) => {
-    const workouts = [did('Heavy', 16, lift(1, [315, 1])), did(' push a', 15, last), did('Push A', 10, [...lift(1, [100, 8]), ...lift(28, [20, 10])])]
+    const workouts = [did('Heavy', 16, lift(1, [315, 1])), did(' push a', 15, last), did('Push A', 10, [...own.filter((s) => s.exerciseId === 1), ...lift(28, [20, 10])])]
     const sets = routineDraft({ id: 'r1', name: 'Push A', sets: own }, workouts).exercises.flatMap((e) => e.sets)
     expect(sets.map((s) => s.weight)).toEqual(weights)
     expect(sets.map((s) => s.reps)).toEqual(own.map((s) => String(s.reps)))
+  })
+
+  // Regression: last time's sets went to the nearest of the routine's own weights, however old, so once you'd moved up, a
+  // set you skipped at the end sent the first one back to where it started months ago.
+  it.each([
+    { name: 'the last set of a ramp', own: lift(1, [135, 8], [155, 6], [175, 4]), before: lift(1, [145, 8], [165, 6], [185, 4]), last: lift(1, [150, 8], [170, 6]), weights: ['150', '170', '185'] },
+    { name: 'the top set, when the others are at its old weight', own: lift(1, [225, 5], [185, 8], [185, 8]), before: lift(1, [275, 5], [225, 8], [225, 8]), last: lift(1, [225, 8], [225, 8]), weights: ['275', '225', '225'] },
+    { name: 'one of three equal sets, which goes along', own: lift(1, [135, 8], [135, 8], [135, 8]), before: lift(1, [140, 8], [140, 8], [130, 8]), last: lift(1, [145, 8], [145, 8]), weights: ['145', '145', '145'] },
+    { name: 'the same set every time', own: lift(1, [135, 8], [155, 6], [175, 4]), before: lift(1, [145, 8], [165, 6]), last: lift(1, [155, 8], [175, 6]), weights: ['155', '175', '175'] },
+    { name: 'the last back-off set, on a day the top set was a bit lighter', own: lift(1, [225, 5], [185, 8], [185, 8]), before: lift(1, [230, 5], [190, 8], [190, 8]), last: lift(1, [220, 5], [190, 8]), weights: ['220', '190', '190'] },
+    { name: 'the last set, back from a lighter week', own: lift(1, [135, 8], [155, 6], [175, 4]), before: lift(1, [115, 8], [135, 6], [150, 4]), last: lift(1, [135, 8], [155, 6]), weights: ['135', '155', '150'] },
+    { name: 'the first set of a pyramid', own: lift(1, [135, 10], [185, 8], [225, 5]), before: lift(1, [140, 10], [190, 8], [230, 5]), last: lift(1, [190, 8], [235, 5]), weights: ['140', '190', '235'] },
+  ])('a set you skipped last time starts where you left it: $name', ({ own, before, last, weights }) => {
+    const draft = routineDraft({ id: 'r1', name: 'Push A', sets: own }, [did('Push A', 15, last), did('Push A', 12, before)])
+    expect(draft.exercises[0].sets.map((s) => s.weight)).toEqual(weights)
+  })
+
+  it('skipping any sets changes no weights when the others stayed the same', () => {
+    for (const own of [lift(1, [135, 8], [155, 6], [175, 4]), lift(1, [225, 5], [205, 8], [185, 8]), lift(1, [125, 8], [150, 6], [150, 6], [125, 8]), lift(1, [45, 10, 'warmup'], [50, 8], [100, 8], [40, 12, 'drop'])]) {
+      for (let which = 1; which < 2 ** own.length; which++) {
+        const last = own.filter((_, i) => which & (1 << i))
+        const draft = routineDraft({ id: 'r1', name: 'Push A', sets: own }, [did('Push A', 15, last)])
+        expect(draft.exercises[0].sets.map((s) => Number(s.weight)), `did ${last.map((s) => s.weight)}`).toEqual(own.map((s) => s.weight))
+      }
+    }
+  })
+
+  // Regression: kilograms are kept as pounds, to 0.01, so a set halfway between two weights went to either of them.
+  it('in kilograms, too, whatever the weight', () => {
+    const ramp = (...kg: number[]) => lift(1, ...kg.map((x): [number, number] => [fromInput(x, 'kg'), 8]))
+    for (let kg = 20; kg <= 140; kg += 2.5) {
+      const draft = routineDraft({ id: 'r1', name: 'Push A', sets: ramp(kg, kg + 5, kg + 10) }, [did('Push A', 15, ramp(kg + 2.5, kg + 7.5))])
+      expect(draft.exercises[0].sets.map((s) => toDisplay(Number(s.weight), 'kg'))).toEqual([kg + 2.5, kg + 7.5, kg + 10])
+    }
   })
 
   it('a lift that is in a routine twice goes by the last workout with both', () => {

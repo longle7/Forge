@@ -116,18 +116,23 @@ export function recentSessions(workouts: Workout[], exerciseId: number, count: n
 }
 
 /**
- * For each of `sets`, the one it was last time, if any: warm-ups, drop sets and working sets each in their order. When
- * last time had fewer, each of those is the one nearest in weight that leaves room for the rest, so a top set you skipped
- * doesn't start at the weight of the lighter sets after it.
+ * For each of `sets`, the one it was last time, if any: warm-ups, drop sets and working sets each by their place, as it's
+ * mostly the last ones you skip. After a skipped top set, though, the lighter ones would pass for it. So when last time
+ * had fewer, and their weights are all ones of `sets`, or one would be over 5% lighter or 20% heavier by its place, each
+ * is the one nearest in weight that leaves room for the rest.
+ * ponytail: skipping the first set of a ramp and moving up looks like skipping its last. Save which sets were skipped if
+ * that matters.
  */
 function matchLast(sets: WorkoutSet[], last: WorkoutSet[]): (WorkoutSet | undefined)[] {
   const then: (WorkoutSet | undefined)[] = []
   for (const kind of new Set(sets.map(role))) {
     const places = sets.flatMap((set, i) => (role(set) === kind ? [i] : []))
     const done = last.filter((set) => role(set) === kind).slice(0, places.length)
+    const same = done.every((set) => places.some((place) => sets[place].weight === set.weight))
+    const unlikely = done.some((set, i) => set.weight < sets[places[i]].weight * 0.95 || set.weight > sets[places[i]].weight * 1.2)
     let from = 0
     done.forEach((set, i) => {
-      const open = places.slice(from, places.length - done.length + i + 1)
+      const open = places.slice(from, same || unlikely ? places.length - done.length + i + 1 : from + 1)
       const away = open.map((place) => Math.abs(sets[place].weight - set.weight))
       const nearest = away.indexOf(Math.min(...away))
       then[open[nearest]] = set
@@ -138,24 +143,32 @@ function matchLast(sets: WorkoutSet[], last: WorkoutSet[]): (WorkoutSet | undefi
 }
 
 /**
- * The sets of a routine, or of a workout to repeat, at the weights of the last of `workouts` (newest first) that has each
- * exercise, set by set (see matchLast). A set it didn't have goes along with one that had the same weight (a third set at
- * 135, when the first two went to 140), or keeps its own, as does one with no weight.
+ * The sets of a routine, or of a workout to repeat, each at the weight you last did it at in `workouts` (newest first).
+ * One you skipped last time goes along with a set that has the same weight in `sets` (a third set at 135, when the first
+ * two went to 140), or stays as it was the time before. One with no weight stays empty.
  * `mostReps`: each also aims for the most reps done at its weight (5, 5, 4 becomes three 5s), among sets of its kind, so
  * a set to failure doesn't raise the others.
  */
 export function atLastWeights(sets: WorkoutSet[], workouts: Workout[], mostReps = false): WorkoutSet[] {
   const groups = groupSets(sets)
   return groups.flatMap((group) => {
-    // An exercise that's in it twice goes by a workout with both: with one of them skipped, there's no telling which.
+    // An exercise that's in it twice goes by workouts with both: with one of them skipped, there's no telling which.
     const twice = groups.filter((g) => g.exerciseId === group.exerciseId)
-    const last = recentSessions(workouts, group.exerciseId, 1, twice.indexOf(group), twice.length)[0] ?? []
-    const then = matchLast(group.sets, last)
+    const sessions = recentSessions(workouts, group.exerciseId, Infinity, twice.indexOf(group), twice.length)
     const own = (set: WorkoutSet) => `${role(set)} ${set.weight}`
-    const became = new Map(group.sets.map((set, s) => [own(set), then[s]?.weight] as const).filter(([, weight]) => weight)) // last time's weight, by the set's own
+    // From the oldest on, each matched to the weights after the one before it (see matchLast), not to those of `sets`:
+    // you may have come a long way since.
+    const weights = sessions.reduceRight(
+      (before, session) => {
+        const then = matchLast(group.sets.map((set, s) => ({ ...set, weight: before[s] })), session)
+        const became = new Map(group.sets.map((set, s) => [own(set), then[s]?.weight] as const).filter(([, weight]) => weight)) // its new weight, by the set's own
+        return before.map((weight, s) => then[s]?.weight || became.get(own(group.sets[s])) || weight)
+      },
+      group.sets.map((set) => set.weight),
+    )
     return group.sets.map((set, s) => {
-      const weight = (set.weight > 0 && (then[s]?.weight || became.get(own(set)))) || set.weight
-      const done = [...last, ...group.sets].filter((other) => other.weight === weight && (other.kind ?? null) === (set.kind ?? null))
+      const weight = set.weight && weights[s]
+      const done = [...(sessions[0] ?? []), ...group.sets].filter((other) => other.weight === weight && (other.kind ?? null) === (set.kind ?? null))
       return { ...set, weight, reps: mostReps && done.length ? Math.max(...done.map((other) => other.reps)) : set.reps }
     })
   })
