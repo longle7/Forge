@@ -292,8 +292,11 @@ export async function saveWorkout(id: string, input: WorkoutInput): Promise<Work
   return workout
 }
 export const deleteWorkout = (id: string) => update('workouts', (list) => list.filter((w) => w.id !== id))
-/** Adds Apple Health's calories and heart rate to a workout you logged in Forge (the Watch recorded it too). */
-export async function saveWorkoutHealth(id: string, health: WorkoutHealth): Promise<Workout> {
+/**
+ * Adds Apple Health's calories and heart rate to a workout you logged in Forge (the Watch recorded it too), and `sets`
+ * with a distance or time you left out.
+ */
+export async function saveWorkoutHealth(id: string, health: WorkoutHealth & { sets?: WorkoutSet[] }): Promise<Workout> {
   const existing = get('workouts').find((w) => w.id === id)
   if (!existing) throw notFound()
   const workout = { ...existing, ...health }

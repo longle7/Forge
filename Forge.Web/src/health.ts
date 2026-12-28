@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { deleteWorkout, getActivity, getExercises, getWeighIns, saveActivity, saveWeighIn, saveWorkout, saveWorkoutHealth, type Exercise, type HeartRatePoint, type WeighIn, type Workout, type WorkoutHealth, type WorkoutInput } from './api'
+import { deleteWorkout, getActivity, getExercises, getWeighIns, saveActivity, saveWeighIn, saveWorkout, saveWorkoutHealth, type Exercise, type HeartRatePoint, type WeighIn, type Workout, type WorkoutHealth, type WorkoutInput, type WorkoutSet } from './api'
 import { read, readJson, write } from './cache'
 import { addDays, localDate } from './dates'
 import { get } from './store'
@@ -103,6 +103,8 @@ const CARDIO_EXERCISE: Record<string, string> = {
   cycling: 'Cycling',
   rowing: 'Rowing (Machine)',
   elliptical: 'Elliptical (Machine)',
+  stairs: 'Stair Climber (Machine)',
+  swimming: 'Swimming',
 }
 const NAMES: Record<string, string> = {
   running: 'Run',
@@ -134,18 +136,33 @@ export function matchWorkout(watch: Pick<WatchWorkout, 'start' | 'end'>, workout
 
 const hasWatchNumbers = (w: WorkoutHealth) => (w.activeCalories ?? w.avgHeartRate ?? w.maxHeartRate ?? undefined) !== undefined
 
+const AMOUNTS = ['distance', 'durationSeconds'] as const
+
 /**
- * Whether a Watch workout is the session you logged as `yours`, not something else you did in the middle of it. A run
- * is, when yours has at least 80% of its distance and time, in one set or several: only its calories and heart rate join
- * yours, so anything more would be lost. One without a distance or time is, when the Watch recorded lifting: a swim or
- * yoga isn't in your sets. Some record their lifting as "Other", so that joins as it comes in (`isNew`), but once it's
- * one of its own it's never taken away.
+ * Your sets, with the Watch's distance or time for a run, swim, … you typed only the other of, if what you typed is
+ * within 20% of the Watch's. Intervals stay as they are: there's no telling how much of it each one was.
  */
-function sameSession(watch: Workout, yours: Workout, isNew: boolean): boolean {
+function fillFromWatch(yours: WorkoutSet[], watch: WorkoutSet[]): WorkoutSet[] {
+  return yours.map((set) => {
+    const its = watch.find((s) => s.exerciseId === set.exerciseId)
+    if (!its || yours.filter((s) => s.exerciseId === set.exerciseId).length > 1) return set
+    if (AMOUNTS.some((amount) => set[amount] && its[amount] && Math.abs(set[amount] - its[amount]) > its[amount] * 0.2)) return set
+    return { ...set, distance: set.distance ?? its.distance, durationSeconds: set.durationSeconds ?? its.durationSeconds }
+  })
+}
+
+/**
+ * Whether a Watch workout is the session you logged, not something else you did in the middle of it. A run is, when
+ * `yours` (your sets, see fillFromWatch) have at least 80% of its distance and time, in one set or several: only its
+ * calories and heart rate join yours, so anything more would be lost. One without a distance or time is, when the Watch
+ * recorded lifting: yoga isn't in your sets. Some record their lifting as "Other", so that joins as it comes in (`isNew`),
+ * but once it's one of its own it's never taken away.
+ */
+function sameSession(watch: Workout, yours: WorkoutSet[], isNew: boolean): boolean {
   if (!watch.sets.length) return watch.activity === 'strength' || watch.activity === 'hiit' || (isNew && watch.activity === 'other')
   return watch.sets.every((set) =>
-    (['distance', 'durationSeconds'] as const).every((amount) => {
-      const logged = yours.sets.reduce((total, y) => total + (y.exerciseId === set.exerciseId ? (y[amount] ?? 0) : 0), 0)
+    AMOUNTS.every((amount) => {
+      const logged = yours.reduce((total, y) => total + (y.exerciseId === set.exerciseId ? (y[amount] ?? 0) : 0), 0)
       return logged >= (set[amount] ?? 0) * 0.8
     }),
   )
@@ -158,9 +175,10 @@ function sameSession(watch: Workout, yours: Workout, isNew: boolean): boolean {
  */
 function placeWatchWorkout(watch: Workout, isNew: boolean): Promise<unknown>[] {
   const yours = matchWorkout({ start: Date.parse(watch.startedAt), end: Date.parse(watch.finishedAt) }, get('workouts'))
-  if (yours && !hasWatchNumbers(yours) && sameSession(watch, yours, isNew)) {
+  const sets = fillFromWatch(yours?.sets ?? [], watch.sets)
+  if (yours && !hasWatchNumbers(yours) && sameSession(watch, sets, isNew)) {
     const { activeCalories, avgHeartRate, maxHeartRate, heartRate } = watch
-    const joined = saveWorkoutHealth(yours.id, { activeCalories, avgHeartRate, maxHeartRate, heartRate })
+    const joined = saveWorkoutHealth(yours.id, { sets, activeCalories, avgHeartRate, maxHeartRate, heartRate })
     return isNew ? [joined] : [joined, deleteWorkout(watch.id)]
   }
   return isNew ? [saveWorkout(watch.id, watch)] : []
@@ -184,8 +202,8 @@ export function workoutHealth(watch: WatchWorkout, points: HeartRatePoint[]): Wo
 }
 
 /**
- * An Apple Health workout as a Forge workout: a run, walk, ride, row, or elliptical session is one cardio set (its
- * distance and time); anything else, like strength training, has no sets (the Watch doesn't record them).
+ * An Apple Health workout as a Forge workout: a run, walk, ride, row, swim, or session on the elliptical or stairs is one
+ * cardio set (its distance and time); anything else, like strength training, has no sets (the Watch doesn't record them).
  */
 export function toForgeWorkout(watch: WatchWorkout, exercises: Exercise[], points: HeartRatePoint[]): WorkoutInput {
   const cardio = exercises.find((e) => !e.isCustom && e.name === CARDIO_EXERCISE[watch.activity])

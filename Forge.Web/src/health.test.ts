@@ -379,8 +379,8 @@ describe('syncHealth', () => {
     it.each([
       { yours: 'has the run, too', sets: [BENCH, { ...RUN, distance: 3, durationSeconds: 1800 }], left: { push: 300 } },
       { yours: 'has it in intervals', sets: [1, 1, 1].map((distance) => ({ ...RUN, distance, durationSeconds: 540 })), left: { push: 300 } },
-      { yours: 'has its time but no distance', sets: [{ ...RUN, durationSeconds: 1800 }], left: { push: undefined, r: 300 } },
-      { yours: 'has its distance but no time', sets: [{ ...RUN, distance: 3 }], left: { push: undefined, r: 300 } },
+      { yours: 'has it in intervals without times', sets: [1, 1, 1].map((distance) => ({ ...RUN, distance })), left: { push: undefined, r: 300 } },
+      { yours: 'has a longer one without a time', sets: [{ ...RUN, distance: 5 }], left: { push: undefined, r: 300 } },
       { yours: 'has only a warm-up mile', sets: [{ ...RUN, distance: 1, durationSeconds: 600 }, BENCH], left: { push: undefined, r: 300 } },
       { yours: 'has no run', sets: [BENCH], left: { push: undefined, r: 300 } },
     ])('a run joins yours only if nothing is lost: yours $yours', async ({ sets, left }) => {
@@ -393,6 +393,27 @@ describe('syncHealth', () => {
         health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })] })
         await syncHealth(true)
         expect({ first, ...calories() }).toEqual({ first, ...left })
+      }
+    })
+
+    // Regression: these stayed in Forge twice, as the Watch's run has a distance and yours didn't, and its swim had no set.
+    it.each([
+      { logged: 'a run by its time alone', activity: 'running', set: { ...RUN, durationSeconds: 1750 }, joined: { distance: 3.05, durationSeconds: 1750 } },
+      { logged: 'a run by its distance alone', activity: 'running', set: { ...RUN, distance: 3, durationSeconds: null }, joined: { distance: 3, durationSeconds: 1800 } },
+      { logged: 'a swim', activity: 'swimming', set: { ...RUN, exerciseId: 179, distance: 1 }, joined: { distance: 1, durationSeconds: 1800 } },
+      { logged: 'the stair climber', activity: 'stairs', set: { ...RUN, exerciseId: 177, durationSeconds: 1800 }, joined: { durationSeconds: 1800 } },
+    ])('$logged joins the Watch’s, which adds what you didn’t type, before or after you finish', async ({ activity, set: yours, joined }) => {
+      const watch: WatchWorkout = { ...run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: activity === 'running' ? 3.05 : undefined }), activity }
+      for (const first of ['the Watch’s', 'yours']) {
+        await set('workouts', [])
+        storage.delete('forge.healthSeen')
+        health.workouts.mockResolvedValue({ workouts: first === 'yours' ? [] : [watch] })
+        await syncHealth(true)
+        await finish(hoursAgo(2), 60, [BENCH, yours])
+        health.workouts.mockResolvedValue({ workouts: [watch] })
+        await syncHealth(true)
+        expect({ first, ...calories() }).toEqual({ first, push: 300 })
+        expect(get('workouts')[0].sets).toEqual([BENCH, expect.objectContaining({ ...yours, ...joined })])
       }
     })
 
