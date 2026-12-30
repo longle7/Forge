@@ -101,10 +101,15 @@ function servingsSaid({ amount, unit }: Said, serving: string): number | undefin
   return Math.round(servings * 100) / 100 || servings || undefined
 }
 
-/** `servingsSaid` for a food's own serving: one of it when that can't tell, which is sure only for "a coffee" or no amount. */
-function ownServings(part: Said, serving: string): { servings: number; sure: boolean } {
+/**
+ * `servingsSaid` for a food's own serving: one of it when that can't tell, which is sure only for "a coffee" or no amount.
+ * Nor is it sure that "2 pizzas" are two slices, though "2 granola bars" are bars, and "6 nuggets" pieces of "Nuggets".
+ */
+function ownServings(part: Said, { name, serving }: Pick<FoodEntry, 'name' | 'serving'>): { servings: number; sure: boolean } {
   const servings = part.counted ? servingsSaid(part, serving) : 1
-  return { servings: servings ?? 1, sure: servings !== undefined || (part.amount === 1 && (portionUnit(serving)?.count ?? 1) === 1) }
+  const [, piece] = serving.toLowerCase().match(/^[\d.]+ (slice|piece|bar)\b/) ?? []
+  const whole = piece && !part.unit && part.food.endsWith('s') && !part.food.includes(piece) && !/s$/i.test(name)
+  return { servings: servings ?? 1, sure: !whole && (servings !== undefined || (part.amount === 1 && (portionUnit(serving)?.count ?? 1) === 1)) }
 }
 
 /**
@@ -141,7 +146,7 @@ function fromRecent(part: Said, recent: FoodEntry[]): { food: ScannedFood; sure:
     (entry) => score(part.food, { name: entry.name, generic: true })[2] === 2 && (!part.unit || portionUnit(entry.serving)?.unit === part.unit),
   )
   if (!first) return undefined
-  const { servings, sure } = ownServings(part, first.serving)
+  const { servings, sure } = ownServings(part, first)
   // The same food logged in two servings, with no unit to choose between them, is a close second. In one serving, others
   // are other brands: it's the one you had last.
   return { food: scanned({ ...first, servings }), sure: sure && others.every((entry) => entry.serving.toLowerCase() === first.serving.toLowerCase()) }
@@ -156,7 +161,7 @@ function fromEveryday(part: Said): { food: ScannedFood; sure: boolean } | undefi
   const clear = best.best[2] === 2 && second?.best[2] !== 2 // an exact name or alias, and no other
   const found = best.food
   if (!unit) {
-    const { servings, sure } = ownServings(part, found.serving)
+    const { servings, sure } = ownServings(part, found)
     return { food: scanned(measuredFood(found, undefined, servings)), sure: clear && sure }
   }
   const units = foodUnits(found)

@@ -47,6 +47,9 @@ describe('parseMeal', () => {
     }
     // One of something is one serving of it.
     for (const text of ['a coffee', 'a salad', '3 bacon', '2 cookies', 'an apple', 'chicken breast']) expect(read(text).confident, text).toBe(true)
+    // Regression: these were two slices, two pieces of a roll, and three bars.
+    for (const text of ['2 pizzas', 'two sushi rolls and a beer', '3 chocolates']) expect(read(text).confident, text).toBe(false)
+    for (const text of ['2 slices of pizza', '2 pizza', '6 sushi', '2 granola bars', '2 chocolate bars', '6 meatballs']) expect(read(text).confident, text).toBe(true)
   })
 
   it('counts your own foods the same way', () => {
@@ -54,6 +57,9 @@ describe('parseMeal', () => {
     expect(own('2 cookies', 'Cookies', '3 cookies (34 g)')).toEqual({ confident: true, foods: ['0.67 × Cookies [3 cookies (34 g)]'] })
     expect(own('3 meatballs', 'Meatballs', '100 g')).toEqual({ confident: false, foods: ['1 × Meatballs [100 g]'] })
     expect(own('10 almonds', 'Almonds', '1 oz (28 g)').confident).toBe(false)
+    expect(own('6 nuggets', 'Nuggets', '1 piece (18 g)')).toEqual({ confident: true, foods: ['6 × Nuggets [1 piece (18 g)]'] })
+    expect(own('2 pizzas', 'Homemade pizza', '1 slice').confident).toBe(false)
+    expect(own('2 homemade pizzas', 'Homemade pizza', '1 slice').confident).toBe(false)
     expect(own('10 crackers', 'Crackers', '1 pack (39 g)')).toEqual({ confident: false, foods: ['1 × Crackers [1 pack (39 g)]'] })
     expect(own('a pizza', 'Pizza', '2 slices').confident).toBe(false) // half of it would be one slice
     expect(own('2 slices of pizza', 'Pizza', '2 slices')).toEqual({ confident: true, foods: ['1 × Pizza [2 slices]'] })
