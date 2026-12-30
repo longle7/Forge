@@ -172,7 +172,7 @@ function useRecentFoods() {
   return { ...recent, data }
 }
 
-/** A food you've logged before, as you last had it. */
+/** A food you've logged before, as you last had it, or as much of it as you typed. */
 const RecentRow = ({ entry, onChoose, onAdd }: Choosing & { entry: FoodEntry }) => (
   <FoodRow name={entry.name} detail={foodDetail(entry)} calories={entry.calories * entry.servings} onClick={() => onChoose(entry)} onAdd={() => onAdd(entry)} />
 )
@@ -297,7 +297,7 @@ function FoodSearch({ meal, query, onQuery: setQuery, onChoose, onAdd, onQuickAd
       {yours.length > 0 && (
         <Group title="Your foods">
           {yours.map((entry) => (
-            <RecentRow key={entry.id} entry={entry} onChoose={onChoose} onAdd={onAdd} />
+            <RecentRow key={entry.id} entry={{ ...entry, servings: servings(entry.serving, entry.servings) }} onChoose={onChoose} onAdd={onAdd} />
           ))}
         </Group>
       )}

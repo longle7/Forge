@@ -108,16 +108,17 @@ function ownServings(part: Said, serving: string): { servings: number; sure: boo
 }
 
 /**
- * A search with an amount in front ("2 eggs"): the food to look for, and how many of its serving that comes to (1 when
- * the serving can't tell). Only for an everyday food, as a number can be part of a name: "7 up" is searched as typed, and
- * so is "93 ground beef", which is an everyday food with its number.
+ * A search with an amount in front ("2 eggs"): the food to look for, and how many of its serving that comes to
+ * (`otherwise` when the serving can't tell, or there's no amount). Only for an everyday food, as a number can be part of
+ * a name: "7 up" is searched as typed, and so is "93 ground beef", which is an everyday food with its number.
  */
-export function searchedFor(q: string): { food: string; servings: (serving: string) => number } {
+export function searchedFor(q: string): { food: string; servings: (serving: string, otherwise?: number) => number } {
   const amount = said(q)
   const [best] = amount.counted && matchEveryday(q).length === 0 ? matchEveryday(amount.food) : []
   // With a unit it's surely an amount ("2 slices of cheese"); a bare number needs the food's whole name, and from 70 up it's
   // a percentage typed without its sign: "90 lean ground beef", "100 whole wheat bread".
-  return best && (amount.unit || (best.best[2] === 2 && amount.amount < 70)) ? { food: amount.food, servings: (serving) => servingsSaid(amount, serving) ?? 1 } : { food: q, servings: () => 1 }
+  const isAmount = best && (amount.unit || (best.best[2] === 2 && amount.amount < 70))
+  return { food: isAmount ? amount.food : q, servings: (serving, otherwise = 1) => (isAmount && servingsSaid(amount, serving)) || otherwise }
 }
 
 const scanned = (f: ScannedFood & { servings: number }): ScannedFood => ({

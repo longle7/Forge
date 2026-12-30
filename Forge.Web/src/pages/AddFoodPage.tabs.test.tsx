@@ -136,6 +136,22 @@ describe('foods you log again', () => {
     expect(JSON.parse(localStorage.getItem('forge.data.foodLog')!)).toEqual(get('foodLog'))
   })
 
+  // Regression: your own food comes up first, and its + logged what you had last time, whatever you typed.
+  it('logs as many of it as you type, or as you last had when its serving can’t tell', async () => {
+    const grapes = food('grapes', { date: YESTERDAY, name: 'Grapes', serving: '1 cup', servings: 2, calories: 100 })
+    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog: [...foodLog, grapes] }) })
+    const yours = async (typed: string) => {
+      fireEvent.change(await screen.findByRole('searchbox', { name: /Search foods/ }), { target: { value: typed } })
+      return within((await heading('Your foods')).parentElement!).getAllByRole('button', { name: /kcal$/ }).map((row) => row.textContent)
+    }
+    expect(await yours('10 grapes')).toEqual([expect.stringMatching(/2 × 1 cup200 kcal$/)])
+    expect(await yours('eggs')).toEqual([expect.stringMatching(/2 × 1 large140 kcal$/)])
+    expect(await yours('3 eggs')).toEqual([expect.stringMatching(/3 × 1 large210 kcal$/)])
+    fireEvent.click(within((await heading('Your foods')).parentElement!).getByRole('button', { name: 'Add Eggs' }))
+    await settled()
+    expect(get('foodLog').at(-1)).toMatchObject({ name: 'Eggs', servings: 3, calories: 70 })
+  })
+
   it('logs each food you tap quickly, while the one before is still being saved', async () => {
     await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog }) })
     await heading('Often at Breakfast')
