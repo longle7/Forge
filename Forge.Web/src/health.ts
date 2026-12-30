@@ -143,14 +143,15 @@ const AMOUNTS = ['distance', 'durationSeconds'] as const
 /**
  * Your sets, with the Watch's distance or time for a run, swim, … you typed only the other of, if what you typed is
  * within 20% of the Watch's. Intervals stay as they are: there's no telling how much of it each one was. So does a set
- * without a time when the Watch's is longer than your whole workout: it was left running.
+ * without a time when over 20% of the Watch's is from after you finished: it was left running.
  */
-function fillFromWatch(yours: Workout, watch: WorkoutSet[]): WorkoutSet[] {
+function fillFromWatch(yours: Workout, watch: Workout): WorkoutSet[] {
+  const untilYours = (Date.parse(yours.finishedAt) - Date.parse(watch.startedAt)) / 1000
   return yours.sets.map((set) => {
-    const its = watch.find((s) => s.exerciseId === set.exerciseId)
+    const its = watch.sets.find((s) => s.exerciseId === set.exerciseId)
     if (!its || yours.sets.filter((s) => s.exerciseId === set.exerciseId).length > 1) return set
     if (AMOUNTS.some((amount) => set[amount] && its[amount] && Math.abs(set[amount] - its[amount]) > its[amount] * 0.2)) return set
-    if (!set.durationSeconds && (its.durationSeconds ?? 0) * 1000 > workoutLength(yours)) return set
+    if (!set.durationSeconds && (its.durationSeconds ?? 0) * 0.8 > untilYours) return set
     return { ...set, distance: set.distance ?? its.distance, durationSeconds: set.durationSeconds ?? its.durationSeconds }
   })
 }
@@ -180,7 +181,7 @@ function sameSession(watch: Workout, yours: WorkoutSet[], isNew: boolean): boole
  */
 function placeWatchWorkout(watch: Workout, isNew: boolean): Promise<unknown>[] {
   const yours = matchWorkout({ start: Date.parse(watch.startedAt), end: Date.parse(watch.finishedAt) }, get('workouts'))
-  const sets = yours ? fillFromWatch(yours, watch.sets) : []
+  const sets = yours ? fillFromWatch(yours, watch) : []
   if (yours && yours.id !== loadDraft()?.id && !hasWatchNumbers(yours) && sameSession(watch, sets, isNew)) {
     const { activeCalories, avgHeartRate, maxHeartRate, heartRate } = watch
     const joined = saveWorkoutHealth(yours.id, { sets, activeCalories, avgHeartRate, maxHeartRate, heartRate })

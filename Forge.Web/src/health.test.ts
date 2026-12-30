@@ -434,6 +434,18 @@ describe('syncHealth', () => {
       expect(get('workouts')[0].sets).toEqual([expect.objectContaining({ distance: 3.05, durationSeconds: 1750 })])
     })
 
+    it.each([
+      { name: 'you finish yours a minute before you stop the Watch', started: 0, minutes: 30 },
+      { name: 'you log it in the last minutes of the run', started: 28, minutes: 4 },
+    ])('a run without a time takes the Watch’s when $name', async ({ started, minutes }) => {
+      const start = hoursAgo(2)
+      await finish(start + started * 60_000, minutes, [{ ...RUN, distance: 3 }])
+      health.workouts.mockResolvedValue({ workouts: [run('R', start, 31, { activeCalories: 300, distanceMiles: 3.05 })] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 300 })
+      expect(get('workouts')[0].sets).toEqual([expect.objectContaining({ distance: 3, durationSeconds: 31 * 60 })])
+    })
+
     it('a run the Watch went on recording for hours doesn’t give yours its time', async () => {
       await finish(hoursAgo(4), 60, [{ ...RUN, distance: 3 }])
       health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(4), 180, { activeCalories: 500, distanceMiles: 3.4 })] })
