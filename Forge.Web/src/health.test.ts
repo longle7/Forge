@@ -451,6 +451,20 @@ describe('syncHealth', () => {
       expect(calories()).toEqual({ push: 300 })
     })
 
+    // Regression: the sync date moved on without it, and after a week Health no longer listed it.
+    it('a Watch workout that waits for your edit still comes in when that stays open for over a week', async () => {
+      const watch = lifts('W', hoursAgo(2))
+      await finish(hoursAgo(2))
+      saveDraft(editDraft(get('workouts')[0]))
+      health.workouts.mockImplementation(async ({ since }: { since: number }) => ({ workouts: watch.end >= since ? [watch] : [] }))
+      await syncHealth(true)
+      vi.setSystemTime(NOW + 8 * 86_400_000)
+      await syncHealth(true)
+      saveDraft(undefined)
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 400 })
+    })
+
     // Regression: once it was one of its own, "Other" never joined, so an edit at the wrong moment left two for good.
     it('a Watch workout that comes in while you edit yours joins it afterwards, "Other" too', async () => {
       await finish(hoursAgo(2))

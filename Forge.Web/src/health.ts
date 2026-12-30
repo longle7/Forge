@@ -394,7 +394,7 @@ async function sync(): Promise<number> {
   await Promise.all([...incoming, ...early].sort((a, b) => workoutLength(b) - workoutLength(a)).flatMap((w) => placeWatchWorkout(w, incoming.includes(w))))
   if (!healthConnected()) return 0
   write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a week of overlap
-  write(SYNCED_KEY, String(startedAt))
+  if (incoming.length === fresh.length) write(SYNCED_KEY, String(startedAt)) // one that waits stays within reach
   write(HEART_RATE_FAILED_KEY, null)
 
   // Active calories for the last week: today's grows all day, and the Watch can hand over a day's calories late. Only
