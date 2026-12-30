@@ -202,14 +202,23 @@ export const editDraft = (workout: Workout): Draft => ({
 
 /**
  * A finished workout's exercises as you left them in the logger (`logged`), with the sets you skipped, and the ones you
- * did as they're saved now, as you may have corrected them since. Once there are more or fewer sets, only the saved ones.
+ * did as they're saved now, as you may have corrected them since. Once you've added, moved, or removed any, or changed a
+ * superset, they're the saved exercises, each with the sets you skipped while it has as many as you did.
  */
 export function withCorrections(logged: DraftExercise[], workout: Workout): DraftExercise[] {
   const { exercises } = editDraft(workout)
-  const lifts = (sets: WorkoutSet[]) => String(sets.map((s) => s.exerciseId))
-  if (lifts(toSets(logged)) !== lifts(workout.sets)) return exercises
-  const did = exercises.flatMap((e) => e.sets)
-  return logged.map((e) => ({ ...e, sets: e.sets.map((s) => (toSet(e.exerciseId, s) ? did.shift()! : s)) }))
+  const order = (sets: WorkoutSet[]) => String(sets.map((s) => [s.exerciseId, s.superset]))
+  const withSkipped = (was: DraftExercise, did: DraftSet[]) => was.sets.map((s) => (toSet(was.exerciseId, s) ? did.shift()! : s))
+  if (order(toSets(logged)) === order(workout.sets)) {
+    const did = exercises.flatMap((e) => e.sets)
+    return logged.map((e) => ({ ...e, sets: withSkipped(e, did) }))
+  }
+
+  const sameLift = (list: DraftExercise[], e: DraftExercise) => list.filter((other) => other.exerciseId === e.exerciseId && toSets([other]).length > 0)
+  return exercises.map((e) => {
+    const was = sameLift(logged, e)[sameLift(exercises, e).indexOf(e)]
+    return was && toSets([was]).length === e.sets.length ? { ...e, sets: withSkipped(was, [...e.sets]) } : e
+  })
 }
 
 /**

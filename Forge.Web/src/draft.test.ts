@@ -119,7 +119,9 @@ describe('the weights and goals a repeat or a routine starts with', () => {
   it.each([
     { name: 'the last set of a ramp', own: lift(1, [135, 8], [155, 6], [175, 4]), before: lift(1, [145, 8], [165, 6], [185, 4]), last: lift(1, [150, 8], [170, 6]), weights: ['150', '170', '185'] },
     { name: 'the top set, when the others are at its old weight', own: lift(1, [225, 5], [185, 8], [185, 8]), before: lift(1, [275, 5], [225, 8], [225, 8]), last: lift(1, [225, 8], [225, 8]), weights: ['275', '225', '225'] },
-    { name: 'one of three equal sets, which goes along', own: lift(1, [135, 8], [135, 8], [135, 8]), before: lift(1, [140, 8], [140, 8], [130, 8]), last: lift(1, [145, 8], [145, 8]), weights: ['145', '145', '145'] },
+    { name: 'one of three equal sets, which goes along', own: lift(1, [135, 8], [135, 8], [135, 8]), before: lift(1, [140, 8], [140, 8], [140, 8]), last: lift(1, [145, 8], [145, 8]), weights: ['145', '145', '145'] },
+    { name: 'but not once it was lighter than they were', own: lift(1, [135, 8], [135, 8], [135, 8]), before: lift(1, [140, 8], [140, 8], [130, 8]), last: lift(1, [145, 8], [145, 8]), weights: ['145', '145', '130'] },
+    { name: 'the top set, though the routine has three equal ones', own: lift(1, [135, 8], [135, 8], [135, 8]), before: lift(1, [185, 5], [165, 8], [145, 10]), last: lift(1, [165, 8], [145, 10]), weights: ['185', '165', '145'] },
     { name: 'the same set every time', own: lift(1, [135, 8], [155, 6], [175, 4]), before: lift(1, [145, 8], [165, 6]), last: lift(1, [155, 8], [175, 6]), weights: ['155', '175', '175'] },
     { name: 'the last back-off set, on a day the top set was a bit lighter', own: lift(1, [225, 5], [185, 8], [185, 8]), before: lift(1, [230, 5], [190, 8], [190, 8]), last: lift(1, [220, 5], [190, 8]), weights: ['220', '190', '190'] },
     { name: 'the last set, back from a lighter week', own: lift(1, [135, 8], [155, 6], [175, 4]), before: lift(1, [115, 8], [135, 6], [150, 4]), last: lift(1, [135, 8], [155, 6]), weights: ['135', '155', '150'] },
@@ -333,6 +335,25 @@ describe('withCorrections, for Update after an edit', () => {
 
   it('takes the sets you did as they’re saved now, and leaves the ones you skipped in their places', () => {
     expect(updated(finished([190, 8], [185, 8]))).toEqual([225, 190, 185])
+  })
+
+  // Regression: any set added, moved, or removed anywhere lost the ones you'd skipped, so 190 went over the 225.
+  it.each([
+    { name: 'added', sets: [[1, 190], [1, 185], [28, 30], [28, 30], [28, 30]] },
+    { name: 'removed', sets: [[1, 190], [1, 185], [28, 30]] },
+    { name: 'moved', sets: [[28, 30], [28, 30], [1, 190], [1, 185]] },
+  ])('leaves the ones you skipped in their places when another lift’s sets were $name', ({ sets }) => {
+    const row: DraftExercise = { exerciseId: 28, sets: [{ weight: '30', reps: '8', done: true }, { weight: '30', reps: '8', done: true }] }
+    const today = withCorrections([...logged, row], { ...saved, sets: sets.map(([exerciseId, weight]) => ({ exerciseId, weight, reps: 8 })) })
+    expect(routineUpdate(routine, today).sets.filter((s) => s.exerciseId === 1).map((s) => s.weight)).toEqual([225, 190, 185])
+  })
+
+  it('takes new lifts in the order and the supersets they’re saved with', () => {
+    const did = (exerciseId: number): DraftExercise => ({ exerciseId, sets: [{ weight: '30', reps: '8', done: true }] })
+    const superset = (...ids: number[]): Workout => ({ ...saved, sets: ids.map((exerciseId) => ({ exerciseId, weight: 30, reps: 8, superset: 1 })) })
+    const added = (workout: Workout) => routineUpdate(routine, withCorrections([did(28), did(13)], workout)).sets.slice(3).map((s) => [s.exerciseId, s.superset])
+    expect(added(superset(28, 13))).toEqual([[28, 1], [13, 1]])
+    expect(added(superset(13, 28))).toEqual([[13, 1], [28, 1]])
   })
 
   it('goes by the saved sets alone once there are more or fewer of them', () => {
