@@ -139,52 +139,69 @@ export function matchWorkout(watch: Pick<WatchWorkout, 'start' | 'end'>, workout
 const hasWatchNumbers = (w: WorkoutHealth) => (w.activeCalories ?? w.avgHeartRate ?? w.maxHeartRate ?? undefined) !== undefined
 
 const AMOUNTS = ['distance', 'durationSeconds'] as const
+type Amount = (typeof AMOUNTS)[number]
+
+/**
+ * Whether the Watch was left running after its run, swim, …: through the rest of your workout, or for long after you
+ * finished. Its time and distance aren't the run's then.
+ */
+function leftRunning(watch: Workout, yours: Workout): boolean {
+  const length = workoutLength(yours)
+  const untilYouFinished = Date.parse(yours.finishedAt) - Date.parse(watch.startedAt)
+  const onlyThis = yours.sets.every((s) => s.exerciseId === watch.sets[0]?.exerciseId)
+  return workoutLength(watch) > (onlyThis ? Math.max(length, untilYouFinished) / 0.8 : length * 0.9)
+}
 
 /**
  * Your sets, with the Watch's distance or time for a run, swim, … you typed only the other of, if what you typed is
  * within 20% of the Watch's. Intervals stay as they are: there's no telling how much of it each one was. So does a set
- * without a time when over 20% of the Watch's is from after you finished: it was left running.
+ * without a time when the Watch was left running.
  */
 function fillFromWatch(yours: Workout, watch: Workout): WorkoutSet[] {
-  const untilYours = (Date.parse(yours.finishedAt) - Date.parse(watch.startedAt)) / 1000
   return yours.sets.map((set) => {
     const its = watch.sets.find((s) => s.exerciseId === set.exerciseId)
     if (!its || yours.sets.filter((s) => s.exerciseId === set.exerciseId).length > 1) return set
     if (AMOUNTS.some((amount) => set[amount] && its[amount] && Math.abs(set[amount] - its[amount]) > its[amount] * 0.2)) return set
-    if (!set.durationSeconds && (its.durationSeconds ?? 0) * 0.8 > untilYours) return set
+    if (!set.durationSeconds && leftRunning(watch, yours)) return set
     return { ...set, distance: set.distance ?? its.distance, durationSeconds: set.durationSeconds ?? its.durationSeconds }
   })
 }
 
 /**
- * Whether a Watch workout is the session you logged, not something else you did in the middle of it. A run is, when
- * `yours` (your sets, see fillFromWatch) have at least 80% of its distance and time, in one set or several: only its
- * calories and heart rate join yours, so anything more would be lost. One without a distance or time is, when the Watch
- * recorded lifting: yoga isn't in your sets. Some record their lifting as "Other", so that joins as it comes in (`isNew`),
- * but once it's one of its own it's never taken away.
+ * Whether a Watch workout is the session you logged (`yours`, see fillFromWatch), not something else you did in the
+ * middle of it. A run is, when yours has it, in one set or several, unless that's under half of its distance and its time:
+ * a warm-up mile isn't the three you ran later. One without either is, when the Watch recorded lifting, maybe as "Other":
+ * yoga isn't in your sets.
+ *
+ * Only its calories and heart rate join yours. So one that's in already (not `isNew`) goes only if yours has at least 80%
+ * of both, and "Other" never does.
  */
-function sameSession(watch: Workout, yours: WorkoutSet[], isNew: boolean): boolean {
+function sameSession(watch: Workout, yours: Workout, isNew: boolean): boolean {
   if (!watch.sets.length) return watch.activity === 'strength' || watch.activity === 'hiit' || (isNew && watch.activity === 'other')
-  return watch.sets.every((set) =>
-    AMOUNTS.every((amount) => {
-      const logged = yours.reduce((total, y) => total + (y.exerciseId === set.exerciseId ? (y[amount] ?? 0) : 0), 0)
-      return logged >= (set[amount] ?? 0) * 0.8
-    }),
-  )
+  return watch.sets.every((set) => {
+    const mine = yours.sets.filter((s) => s.exerciseId === set.exerciseId)
+    const logged = (amount: Amount) => mine.reduce((total, s) => total + (s[amount] ?? 0), 0)
+    const has = (share: number) => (amount: Amount) => logged(amount) >= (set[amount] ?? 0) * share
+    if (!isNew) return AMOUNTS.every(has(0.8))
+    const inBoth = AMOUNTS.filter((amount) => set[amount] && logged(amount))
+    return mine.length > 0 && (inBoth.length === 0 || inBoth.some(has(0.5)) || leftRunning(watch, yours))
+  })
 }
+
+/** The workout you logged that a Watch workout, as Forge saves it, is the same session as (see matchWorkout). */
+const yoursOf = (watch: Workout) => matchWorkout({ start: Date.parse(watch.startedAt), end: Date.parse(watch.finishedAt) }, get('workouts'))
 
 /**
  * Puts a Watch workout where it belongs, so one session is one workout: its calories and heart rate go to the one you
  * logged in Forge at the same time, or else it's one of its own. One that's in already (not `isNew`) came before you
- * finished yours, and goes once it has joined it. Numbers yours has already are never written over; both stay then. While
- * you're editing yours they stay two until the next sync, as saving the edit puts back the sets it opened with.
+ * finished yours, and goes once it has joined it. Numbers yours has already are never written over; both stay then.
  */
 function placeWatchWorkout(watch: Workout, isNew: boolean): Promise<unknown>[] {
-  const yours = matchWorkout({ start: Date.parse(watch.startedAt), end: Date.parse(watch.finishedAt) }, get('workouts'))
-  const sets = yours ? fillFromWatch(yours, watch) : []
-  if (yours && yours.id !== loadDraft()?.id && !hasWatchNumbers(yours) && sameSession(watch, sets, isNew)) {
+  const match = yoursOf(watch)
+  const yours = match && { ...match, sets: fillFromWatch(match, watch) }
+  if (yours && !hasWatchNumbers(yours) && sameSession(watch, yours, isNew)) {
     const { activeCalories, avgHeartRate, maxHeartRate, heartRate } = watch
-    const joined = saveWorkoutHealth(yours.id, { sets, activeCalories, avgHeartRate, maxHeartRate, heartRate })
+    const joined = saveWorkoutHealth(yours.id, { sets: yours.sets, activeCalories, avgHeartRate, maxHeartRate, heartRate })
     return isNew ? [joined] : [joined, deleteWorkout(watch.id)]
   }
   return isNew ? [saveWorkout(watch.id, watch)] : []
@@ -358,11 +375,19 @@ async function sync(): Promise<number> {
   }
   // Disconnected, or everything erased, while this waited for Health or a save: from then on it saves nothing.
   if (!healthConnected()) return 0
-  const incoming = fresh.map(({ w, id, points }): Workout => ({ id, ...toForgeWorkout(w, exercises, points) }))
+  // Saving an edit puts back the sets it opened with, so what belongs to the workout you're editing waits until you have.
+  const editing = loadDraft()?.id
+  const waits = (w: Workout) => editing !== undefined && yoursOf(w)?.id === editing
+  const incoming: Workout[] = []
+  for (const { w, id, points } of fresh) {
+    const workout = { id, ...toForgeWorkout(w, exercises, points) }
+    if (waits(workout)) seen.delete(id)
+    else incoming.push(workout)
+  }
   // Watch workouts already in, from the time of one of yours that has no Watch numbers. Times are compared as they're
   // saved, as text: reading them all as dates, for each Watch workout, would hold up the app after a few years.
   const bare = get('workouts').filter((w) => w.source !== 'health' && !hasWatchNumbers(w))
-  const early = get('workouts').filter((w) => w.source === 'health' && bare.some((b) => b.startedAt < w.finishedAt && b.finishedAt > w.startedAt))
+  const early = get('workouts').filter((w) => w.source === 'health' && bare.some((b) => b.startedAt < w.finishedAt && b.finishedAt > w.startedAt) && !waits(w))
   // The longest first, so a cooldown doesn't take the place of the lifts before it. Saved all together, with nothing
   // awaited in between: store.ts writes changes made together as one write of the file, not one each (a first sync can
   // bring in dozens). The same for the calories and weights below.
@@ -390,7 +415,7 @@ async function sync(): Promise<number> {
   const [scale, weighIns] = await Promise.all([healthDaily('bodyMass', addDays(to, -29), to), getWeighIns()])
   if (!healthConnected()) return 0
   await Promise.all(newWeighIns(scale, weighIns).map((w) => saveWeighIn(w.date, w.weight)))
-  return fresh.length
+  return incoming.length
 }
 
 /** Each day's reading of `type` from Apple Health, `from` to `to` (YYYY-MM-DD); days without one are left out. */

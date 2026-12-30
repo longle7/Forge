@@ -255,6 +255,7 @@ describe('syncHealth', () => {
     vi.setSystemTime(NOW)
     await openStore()
     await eraseAll()
+    saveDraft(undefined)
     for (const key of ['forge.healthSyncedAt', 'forge.healthSeen', 'forge.healthHeartRateFailed']) storage.delete(key)
     storage.set('forge.healthConnected', '1')
     health.workouts.mockReset()
@@ -375,16 +376,19 @@ describe('syncHealth', () => {
       expect(calories()).toEqual({ push: 400 })
     })
 
-    // A run brings its distance and time, which must not go with it, before or after you finish.
+    // A run you didn't log keeps its distance and time as a workout of its own. One that's in already goes only if yours
+    // has all of it; one that comes in after yours joins it if any of what you typed matches.
     const RUN = { exerciseId: 36, weight: 0, reps: 0 }
+    const [joined, apart] = [{ push: 300 }, { push: undefined, r: 300 }]
     it.each([
-      { yours: 'has the run, too', sets: [BENCH, { ...RUN, distance: 3, durationSeconds: 1800 }], left: { push: 300 } },
-      { yours: 'has it in intervals', sets: [1, 1, 1].map((distance) => ({ ...RUN, distance, durationSeconds: 540 })), left: { push: 300 } },
-      { yours: 'has it in intervals without times', sets: [1, 1, 1].map((distance) => ({ ...RUN, distance })), left: { push: undefined, r: 300 } },
-      { yours: 'has a longer one without a time', sets: [{ ...RUN, distance: 5 }], left: { push: undefined, r: 300 } },
-      { yours: 'has only a warm-up mile', sets: [{ ...RUN, distance: 1, durationSeconds: 600 }, BENCH], left: { push: undefined, r: 300 } },
-      { yours: 'has no run', sets: [BENCH], left: { push: undefined, r: 300 } },
-    ])('a run joins yours only if nothing is lost: yours $yours', async ({ sets, left }) => {
+      { yours: 'has the run, too', sets: [BENCH, { ...RUN, distance: 3, durationSeconds: 1800 }], left: joined, after: joined },
+      { yours: 'has it in intervals', sets: [1, 1, 1].map((distance) => ({ ...RUN, distance, durationSeconds: 540 })), left: joined, after: joined },
+      { yours: 'has it in intervals without times', sets: [1, 1, 1].map((distance) => ({ ...RUN, distance })), left: apart, after: joined },
+      { yours: 'has a longer one without a time', sets: [{ ...RUN, distance: 5 }], left: apart, after: joined },
+      { yours: 'has the treadmill’s distance, well under the Watch’s', sets: [{ ...RUN, distance: 2.3, durationSeconds: 1800 }], left: apart, after: joined },
+      { yours: 'has only a warm-up mile', sets: [{ ...RUN, distance: 1, durationSeconds: 600 }, BENCH], left: apart, after: apart },
+      { yours: 'has no run', sets: [BENCH], left: apart, after: apart },
+    ])('a run joins yours only if it’s in there: yours $yours', async ({ sets, left, after }) => {
       for (const first of ['the run', 'yours']) {
         await set('workouts', [])
         storage.delete('forge.healthSeen')
@@ -393,7 +397,7 @@ describe('syncHealth', () => {
         await finish(hoursAgo(2), 60, sets)
         health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })] })
         await syncHealth(true)
-        expect({ first, ...calories() }).toEqual({ first, ...left })
+        expect({ first, ...calories() }).toEqual({ first, ...(first === 'yours' ? after : left) })
       }
     })
 
@@ -426,7 +430,7 @@ describe('syncHealth', () => {
       saveDraft(edit)
       health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })] })
       await syncHealth(true)
-      expect(calories()).toEqual({ push: undefined, r: 300 })
+      expect(calories()).toEqual({ push: undefined })
       await saveWorkout('push', toWorkout(edit, edit.finishedAt!))
       saveDraft(undefined)
       await syncHealth(true)
@@ -434,23 +438,60 @@ describe('syncHealth', () => {
       expect(get('workouts')[0].sets).toEqual([expect.objectContaining({ distance: 3.05, durationSeconds: 1750 })])
     })
 
-    it.each([
-      { name: 'you finish yours a minute before you stop the Watch', started: 0, minutes: 30 },
-      { name: 'you log it in the last minutes of the run', started: 28, minutes: 4 },
-    ])('a run without a time takes the Watch’s when $name', async ({ started, minutes }) => {
-      const start = hoursAgo(2)
-      await finish(start + started * 60_000, minutes, [{ ...RUN, distance: 3 }])
-      health.workouts.mockResolvedValue({ workouts: [run('R', start, 31, { activeCalories: 300, distanceMiles: 3.05 })] })
+    it('leaves a run that’s in already where it is while you edit yours', async () => {
+      const watch = [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })]
+      health.workouts.mockResolvedValue({ workouts: watch })
+      await syncHealth(true)
+      await finish(hoursAgo(2), 60, [{ ...RUN, durationSeconds: 1750 }])
+      saveDraft(editDraft(get('workouts').find((w) => w.id === 'push')!))
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: undefined, r: 300 })
+      saveDraft(undefined)
       await syncHealth(true)
       expect(calories()).toEqual({ push: 300 })
-      expect(get('workouts')[0].sets).toEqual([expect.objectContaining({ distance: 3, durationSeconds: 31 * 60 })])
     })
 
-    it('a run the Watch went on recording for hours doesn’t give yours its time', async () => {
-      await finish(hoursAgo(4), 60, [{ ...RUN, distance: 3 }])
-      health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(4), 180, { activeCalories: 500, distanceMiles: 3.4 })] })
+    // Regression: once it was one of its own, "Other" never joined, so an edit at the wrong moment left two for good.
+    it('a Watch workout that comes in while you edit yours joins it afterwards, "Other" too', async () => {
+      await finish(hoursAgo(2))
+      saveDraft(editDraft(get('workouts')[0]))
+      health.workouts.mockResolvedValue({ workouts: [{ ...lifts('O', hoursAgo(2)), activity: 'other' }, lifts('later', hoursAgo(0.5), 20)] })
+      expect(await syncHealth(true)).toBe(1)
+      expect(calories()).toEqual({ push: undefined, later: 400 })
+      saveDraft(undefined)
       await syncHealth(true)
-      expect(calories()).toEqual({ push: undefined, r: 500 })
+      expect(calories()).toEqual({ push: 400, later: 400 })
+    })
+
+    // Regression: a Watch left running gave a run its hours, and then, to prevent that, one run stayed two workouts.
+    it.each([
+      { name: 'you stop the Watch a minute after you finish', watch: [0, 31], yours: [0, 30], takes: true },
+      { name: 'you log it in the last minutes of the run', watch: [0, 31], yours: [28, 32], takes: true },
+      { name: 'you log it later, by about when it was', watch: [10, 41], yours: [0, 30], takes: true },
+      { name: 'you lift after it', watch: [0, 31], yours: [0, 90], lifts: true, takes: true },
+      { name: 'you lift after it, and stop the Watch only then', watch: [0, 88], yours: [0, 90], lifts: true, takes: false },
+      { name: 'the Watch goes on through a cooldown', watch: [0, 26], yours: [0, 20], takes: false },
+      { name: 'the Watch goes on for hours', watch: [0, 180], yours: [0, 60], takes: false },
+    ])('a run without a time joins the Watch’s, and takes its time only if that’s the run’s: $name', async ({ watch, yours, lifts: more, takes }) => {
+      const start = hoursAgo(4)
+      await finish(start + yours[0] * 60_000, yours[1] - yours[0], [{ ...RUN, distance: 3 }, ...(more ? [BENCH] : [])])
+      health.workouts.mockResolvedValue({ workouts: [run('R', start + watch[0] * 60_000, watch[1] - watch[0], { activeCalories: 300, distanceMiles: 3.3 })] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 300 })
+      expect(get('workouts')[0].sets[0]).toMatchObject({ distance: 3 })
+      expect(get('workouts')[0].sets[0].durationSeconds ?? undefined).toBe(takes ? (watch[1] - watch[0]) * 60 : undefined)
+    })
+
+    it.each([
+      { name: 'a cooldown', watch: 28, sets: [{ ...RUN, durationSeconds: 1200 }, BENCH] },
+      { name: 'the lifts after it', watch: 88, sets: [{ ...RUN, durationSeconds: 1200 }, BENCH] },
+      { name: 'hours of walking around', watch: 240, sets: [{ ...RUN, distance: 1.5, durationSeconds: 1200 }] },
+    ])('a run you gave a time joins the Watch’s, and keeps it, when that goes on through $name', async ({ watch, sets }) => {
+      await finish(hoursAgo(4), 90, sets)
+      health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(4), watch, { activeCalories: 300, distanceMiles: 3.3 })] })
+      await syncHealth(true)
+      expect(calories()).toEqual(joined)
+      expect(get('workouts')[0].sets).toEqual(sets)
     })
 
     // Regression: a swim done while a Forge workout was still running was deleted, and its calories went to the lifts.
