@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FoodEntry } from './api'
-import { parseMeal } from './mealParse'
+import { matchEveryday } from './foodSearch'
+import { parseMeal, searchedFor } from './mealParse'
 
 const recent = (over: Partial<FoodEntry>): FoodEntry => ({
   id: 'f', date: '2026-12-13', meal: 'lunch', name: 'Big Mac', serving: '1 sandwich (219 g)', servings: 1, calories: 590, protein: 25, carbs: 46, fat: 34, source: 'voice', ...over,
@@ -21,6 +22,8 @@ describe('parseMeal', () => {
     expect(read('half an avocado')).toEqual({ confident: true, foods: ['0.5 × Avocado [1 avocado (201 g)]'] })
     expect(read('3 oz salmon')).toEqual({ confident: true, foods: ['3 × Salmon [1 oz (28.3 g)]'] })
     expect(read('150g chicken breast')).toEqual({ confident: true, foods: ['1 × Chicken breast, cooked [150 g]'] })
+    expect(read('1 1/2 cups of rice')).toEqual({ confident: true, foods: ['1.5 × White rice [1 cup (158 g)]'] })
+    expect(read('2 beers and 3 cheeseburgers')).toEqual({ confident: true, foods: ['2 × Beer [1 can (12 fl oz) (356 g)]', '3 × Cheeseburger [1 cheeseburger (165 g)]'] })
   })
 
   it('scales the nutrition to the portion said', () => {
@@ -33,6 +36,54 @@ describe('parseMeal', () => {
   it('keeps a food with "and" in its name whole', () => {
     expect(read('mac and cheese')).toEqual({ confident: true, foods: ['1 × Macaroni and cheese [1 cup (230 g)]'] })
     expect(read('a coffee with half and half').foods).toEqual(['1 × Coffee [1 cup (237 g)]', '1 × Half and half [1 tbsp (15 g)]'])
+  })
+
+  it('counts things, not servings', () => {
+    // A serving that's several of them.
+    expect(read('10 crackers and 3 meatballs')).toEqual({ confident: true, foods: ['2 × Saltine crackers [5 crackers (14.9 g)]', '1 × Meatballs [3 pieces (56 g)]'] })
+    // One that doesn't say how many it is ("1 cup", "1 oz", "0.5 breast") is left to Claude; without it, there's one to fix, not ten.
+    for (const text of ['10 grapes', '20 almonds', '5 strawberries', '6 shrimp', '10 chips', '10 gummy bears', '2 hash browns', '10 raisins', '10 fries', 'a chicken breast', 'a grapefruit']) {
+      expect(read(text), text).toEqual({ confident: false, foods: [expect.stringMatching(/^1 × /)] })
+    }
+    // One of something is one serving of it.
+    for (const text of ['a coffee', 'a salad', '3 bacon', '2 cookies', 'an apple', 'chicken breast']) expect(read(text).confident, text).toBe(true)
+    // Regression: these were two slices, two pieces of a roll, and three bars.
+    for (const text of ['2 pizzas', 'two sushi rolls and a beer', '3 chocolates']) expect(read(text).confident, text).toBe(false)
+    for (const text of ['2 slices of pizza', '2 pizza', '6 sushi', '2 granola bars', '2 chocolate bars', '6 meatballs']) expect(read(text).confident, text).toBe(true)
+  })
+
+  it('counts your own foods the same way', () => {
+    const own = (text: string, name: string, serving: string) => read(text, [recent({ name, serving })])
+    expect(own('2 cookies', 'Cookies', '3 cookies (34 g)')).toEqual({ confident: true, foods: ['0.67 × Cookies [3 cookies (34 g)]'] })
+    expect(own('3 meatballs', 'Meatballs', '100 g')).toEqual({ confident: false, foods: ['1 × Meatballs [100 g]'] })
+    expect(own('10 almonds', 'Almonds', '1 oz (28 g)').confident).toBe(false)
+    expect(own('6 nuggets', 'Nuggets', '1 piece (18 g)')).toEqual({ confident: true, foods: ['6 × Nuggets [1 piece (18 g)]'] })
+    expect(own('2 pizzas', 'Homemade pizza', '1 slice').confident).toBe(false)
+    expect(own('2 homemade pizzas', 'Homemade pizza', '1 slice').confident).toBe(false)
+    expect(own('10 crackers', 'Crackers', '1 pack (39 g)')).toEqual({ confident: false, foods: ['1 × Crackers [1 pack (39 g)]'] })
+    expect(own('a pizza', 'Pizza', '2 slices').confident).toBe(false) // half of it would be one slice
+    expect(own('2 slices of pizza', 'Pizza', '2 slices')).toEqual({ confident: true, foods: ['1 × Pizza [2 slices]'] })
+    expect(own('a stew', 'Stew', 'bowl')).toEqual({ confident: true, foods: ['1 × Stew [bowl]'] })
+  })
+
+  it('takes a serving in ml or fl oz for one drink, not for 355 or 12 of them', () => {
+    const coke = (text: string, serving: string) => read(text, [recent({ name: 'Coke', serving })])
+    for (const serving of ['355 ml', '12 fl oz (355 ml)', '12 oza (355 ml)']) {
+      expect(coke('a coke', serving)).toEqual({ confident: true, foods: [`1 × Coke [${serving}]`] })
+      expect(coke('2 coke', serving)).toEqual({ confident: false, foods: [`1 × Coke [${serving}]`] }) // as "2 coffee" is for "1 cup"
+    }
+    expect(coke('2 coke', '1 can (355 ml)')).toEqual({ confident: true, foods: ['2 × Coke [1 can (355 ml)]'] })
+  })
+
+  it("doesn't take a name for an amount", () => {
+    for (const text of ['four cheese pizza', 'cup noodles', '80/20 ground beef', '20 gram protein bar', 'a 20g protein bar', 'gram crackers']) expect(read(text).confident, text).toBe(false)
+    const own = recent({ name: 'Cup Noodles', serving: '1 container (64 g)' })
+    expect(read('cup noodles', [own])).toEqual({ confident: true, foods: ['1 × Cup Noodles [1 container (64 g)]'] })
+  })
+
+  it('of two brands, takes the one you had last', () => {
+    const yogurt = (brand: string) => recent({ name: 'Greek yogurt', brand, serving: '1 container' })
+    expect(parseMeal('a greek yogurt', [yogurt('FAGE'), yogurt('Chobani')])).toMatchObject({ confident: true, foods: [{ name: 'Greek yogurt', brand: 'FAGE' }] })
   })
 
   it('leaves a typo to Claude', () => {
@@ -79,6 +130,67 @@ describe('parseMeal', () => {
       '150g chicken breast and 1 cup broccoli', 'a large latte', 'salad with ranch dressing', 'a handful of almonds',
     ]
     expect(phrases.filter((p) => !parseMeal(p, []).confident)).toEqual(['a bowl of oatmeal with blueberries', 'a big mac and fries', 'a handful of almonds'])
+  })
+})
+
+it('a plural finds the everyday food itself, not what’s made of it', () => {
+  const found = (q: string) => matchEveryday(q).map(({ food }) => food.name)
+  expect(found('chips')).toEqual(['Potato chips', 'Tortilla chips'])
+  expect(found('oats')).toEqual(['Oatmeal', 'Rolled oats, dry'])
+  expect(found('burgers')).toEqual(['Hamburger'])
+})
+
+describe('searchedFor', () => {
+  it('takes an amount off the front of an everyday food', () => {
+    const searched = (q: string) => searchedFor(q).food
+    expect(['2 eggs', '10 grapes', 'half an avocado', '2 slices of cheese', '100g chicken'].map(searched)).toEqual(['eggs', 'grapes', 'avocado', 'cheese', 'chicken'])
+    // A number or an "a" that's part of the name, or of something it doesn't know, stays.
+    for (const q of ['7 up', '3 musketeers', '100 grand', '2% milk', 'half and half', 'half baked', 'one bar', '12 grain bread', '0689544083016', 'eggs']) expect(searched(q)).toBe(q)
+    // So does one in front of an everyday food that says which kind it is.
+    for (const q of ['4 cheese pizza', 'Four-cheese pizza', '80/20 ground beef', '93 ground beef', '1 milk', 'cup noodles', '90 lean ground beef', '100 whole wheat bread']) expect(searched(q)).toBe(q)
+    expect(['2 cheese pizza', '3 cheese sticks', '1/2 avocado', 'a cup of noodles', '40 chips'].map(searched)).toEqual(['cheese pizza', 'cheese sticks', 'avocado', 'noodles', 'chips'])
+    // Regression: "medium cheddar" was searched for as cheddar, and an 80 g bar with 20 g of protein was a quarter of one.
+    for (const q of ['medium cheddar', '20g protein bar', '30 g protein', '20 grams protein shake', 'gram crackers', 'cup cakes']) expect(searched(q)).toBe(q)
+    expect(['large eggs', 'small fries', '2 medium bananas', '30g protein powder', 'ounce of cheddar', 'cup of rice'].map(searched)).toEqual(['eggs', 'fries', 'bananas', 'protein powder', 'cheddar', 'rice'])
+  })
+
+  it.each([
+    ['2 eggs', '1 large (50 g)', 2],
+    ['half an avocado', '1 avocado (201 g)', 0.5],
+    ['1 1/2 avocados', '1 avocado (201 g)', 1.5],
+    ['2 burgers', '1 hamburger (145 g)', 2],
+    ['2 large bananas', '1 medium (118 g)', 2],
+    ['2 slices of bread', '1 slice (29 g)', 2],
+    ['3 cups of rice', '1 cup (158 g)', 3],
+    ['10 crackers', '5 crackers (14.9 g)', 2], // a serving that's several
+    ['2 meatballs', '3 pieces (56 g)', 0.67],
+    ['10 grapes', '1 cup (151 g)', 1], // a serving that can't tell: one of it
+    ['3 eggs', '100 g', 1],
+    ['10 raisins', '1 small box (43 g)', 1],
+    ['10 fries', '1 medium serving (117 g)', 1],
+    ['20 chips', '1 bag (56 g)', 1],
+    ['20 chips', '1 portion (28 g)', 1],
+    ['10 crackers', '1 individual pack (23 g)', 1],
+    ['12 crackers', '6 crackers (1 pack) (39 g)', 2],
+    ['2 greek yogurt', '1 container (170 g)', 2], // one yogurt each
+    ['a chicken breast', '0.5 breast (86 g)', 1],
+    ['1 coke', '355 ml', 1], // how much one is, not how many
+    ['2 coke', '12 fl oz (355 ml)', 1],
+    ['2 coke', '12 oza (355 ml)', 1], // USDA's fluid ounces
+    ['2 coke', '1 can (355 ml)', 2],
+    ['10 crackers', '30 grm (30 g)', 1], // USDA's grams
+    ['3 burgers', '4 ONZ (113 g)', 1], // and ounces, which Open Food Facts copies
+    ['6 oz chicken', '4 ONZ (113 g)', 1.5],
+    ['2 slices of tomato', '1 medium (123 g)', 1],
+    ['100g eggs', '1 large (50 g)', 2], // a weight tells by the serving's
+    ['6 oz chicken breast', '0.5 breast, bone and skin removed (86 g)', 1.98],
+    ['200 g rice', '1 cup (158 g)', 1.27],
+    ['6 oz chicken', '1 breast', 1], // which doesn't say what it weighs
+    ['12 oz beer', '1 can (12 fl oz) (356 g)', 1], // fluid ounces
+    ['8 oz milk', '1 cup (244 g)', 1],
+    ['chicken breast', '0.5 breast (86 g)', 1], // no amount typed
+  ])('“%s” is so many of “%s”: %s', (q, serving, servings) => {
+    expect(searchedFor(q).servings(serving)).toBe(servings)
   })
 })
 

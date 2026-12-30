@@ -3,9 +3,11 @@ import { Navigate, useNavigate } from 'react-router'
 import { getExercises, getMaxes, getWorkouts, isCardio, saveWorkout, type Exercise, type TestedMax, type Workout, type WorkoutSet } from '../api'
 import { readJson, write } from '../cache'
 import { Card, dangerButton, field, Notice, plainButton, primaryButton, Sheet, SupersetGroup, tintedButton } from '../components'
-import { leaveSuperset, loadDraft, replaceExercise, restsAfter, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
+import { workoutStart } from '../dates'
+import { blockOf, leaveSuperset, loadDraft, replaceExercise, restsAfter, sameName, saveDraft, supersetWithNext, toSet, toWorkout, type Draft, type DraftExercise, type DraftSet } from '../draft'
 import { FULL_GYM, swapsFor } from '../equipment'
 import { ExercisePicker } from '../ExercisePicker'
+import { syncHealth } from '../health'
 import { LiftIcon } from '../LiftFigure'
 import { equipmentOf } from '../lifts'
 import { ExerciseMenu, SetMenu, type ExerciseAction } from '../LoggerMenus'
@@ -23,6 +25,7 @@ import {
   formatClock,
   formatDay,
   formatMiles,
+  formatSet,
   formatWeight,
   groupSupersets,
   isCardioSet,
@@ -36,6 +39,7 @@ import {
   previousFor,
   recentExercises,
   recentSessions,
+  role,
   SET_KINDS,
   setLabels,
   showWeight,
@@ -43,13 +47,29 @@ import {
 } from '../workouts'
 import { estimatedMax } from '../maxes'
 
-/** `fn`, keeping each answer: for an exercise's history, which stays the same while you log. */
-function remember<T>(fn: (exerciseId: number) => T): (exerciseId: number) => T {
-  const answers = new Map<number, T>()
-  return (exerciseId) => {
-    if (!answers.has(exerciseId)) answers.set(exerciseId, fn(exerciseId))
-    return answers.get(exerciseId)!
+/** `fn`, keeping each answer: for an exercise's history (and `block`, see blockOf), which stays the same while you log. */
+function remember<T>(fn: (exerciseId: number, block: number) => T): (exerciseId: number, block?: number) => T {
+  const answers = new Map<string, T>()
+  return (exerciseId, block = 0) => {
+    const key = `${exerciseId}-${block}`
+    if (!answers.has(key)) answers.set(key, fn(exerciseId, block))
+    return answers.get(key)!
   }
+}
+
+/**
+ * What you did last time: an exercise's sets in your last 3 workouts with this name, so a heavy and a light day each go by
+ * their own, or in any when there's none. `newer`: the workout with another name you've done it in since, with only its
+ * sets. `workouts`: the ones before this one, newest first. `block`: see blockOf.
+ */
+function lastTime(workouts: Workout[], name: string, exerciseId: number, block: number): { history: WorkoutSet[][]; newer?: Workout } {
+  const any = recentSessions(workouts, exerciseId, 3, block)
+  // The second of an exercise that's in this workout twice goes by the first one's when no workout has had two.
+  if (!any.length && block) return lastTime(workouts, name, exerciseId, 0)
+  const history = recentSessions(sameName(workouts, name), exerciseId, 3, block)
+  if (!history.length) return { history: any }
+  const latest = workouts.find((w) => recentSessions([w], exerciseId, 1, block).length)!
+  return { history, newer: sameName([latest], name).length ? undefined : { ...latest, sets: any[0] } }
 }
 
 /** Rest after a checked-off set: 90 seconds, unless you choose another length for the exercise (kept on this device). */
@@ -143,7 +163,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     saveDraft(undefined)
     void notifyRestEnd(undefined)
     void endWorkout()
-    navigate(to, { replace: true, state: finished ? { finished, routineId: draft.routineId } : undefined })
+    navigate(to, { replace: true, state: finished ? { finished, routineId: draft.routineId, exercises: draft.exercises } : undefined })
   }
 
   // A change to the sets means the workout isn't over yet: a new Finish sets the end time again.
@@ -152,25 +172,34 @@ function Logger({ draft, update, workouts, exercises, tested }: {
   const withSet = (e: number, s: number, change: Partial<DraftSet>) =>
     draft.exercises.map((ex, i) => (i !== e ? ex : { ...ex, sets: ex.sets.map((set, j) => (j !== s ? set : { ...set, ...change })) }))
 
-  const excludeId = draft.editing ? draft.id : undefined
   // Your history doesn't change while you log, but the page renders on every keystroke and every second (the clock),
-  // so each exercise's last 3 workouts and best before today are worked out once.
-  const sessions = useMemo(() => remember((exerciseId: number) => recentSessions(workouts, exerciseId, excludeId, 3)), [workouts, excludeId])
+  // so each exercise's last 3 workouts and best before today are worked out once. A saved workout you edit goes by the
+  // ones before it, not by later ones.
+  const earlier = useMemo(() => workouts.filter((w) => w.startedAt < draft.startedAt), [workouts, draft.startedAt])
+  const sessions = useMemo(() => remember((exerciseId, block) => lastTime(earlier, draft.name, exerciseId, block)), [earlier, draft.name])
   const bestBefore = useMemo(() => remember((exerciseId: number) => estimatedMax(workouts.filter((w) => w.id !== draft.id), tested, exerciseId)?.value), [workouts, tested, draft.id])
-  const previous = (exerciseId: number) => sessions(exerciseId)[0] ?? []
-  // The weight to try for set `s`, from the last 3 workouts with this exercise and the sets checked off so far.
-  const suggestionFor = (ex: DraftExercise, s: number) =>
-    suggestWeight({
-      history: sessions(ex.exerciseId),
-      today: ex.sets.map((set) => toSet(ex.exerciseId, set)),
-      index: s,
-      sets: ex.sets,
-      legs: legs.has(ex.exerciseId),
-    })
+  // Set `s` of an exercise among all the sets last time's are matched with (see blockOf).
+  const lookUp = (ex: DraftExercise, s: number) => {
+    const { block, before } = blockOf(draft.exercises, draft.exercises.indexOf(ex))
+    return { ...sessions(ex.exerciseId, block), sets: [...before, ...ex.sets], index: before.length + s }
+  }
+  // The weight to try for set `s`, from the last 3 workouts with this exercise and its own sets checked off so far.
+  const suggestionFor = (ex: DraftExercise, s: number) => {
+    const { history, sets, index } = lookUp(ex, s)
+    const today = sets.map((set, i) => (i < index - s ? undefined : toSet(ex.exerciseId, set)))
+    return suggestWeight({ history, today, index, sets, legs: legs.has(ex.exerciseId) })
+  }
   // What last time says for set `s`: its set then, and the weight to try now.
   const hintFor = (ex: DraftExercise, s: number) => {
-    const last = previousFor(previous(ex.exerciseId), ex.sets, s)
+    const { history, sets, index } = lookUp(ex, s)
+    const last = previousFor(history[0] ?? [], sets, index)
     return last && { last, weight: suggestionFor(ex, s)?.weight ?? last.weight }
+  }
+  // The same set in a newer workout with another name, when it had another weight.
+  const newerFor = (ex: DraftExercise, s: number) => {
+    const { history, newer, sets, index } = lookUp(ex, s)
+    const set = newer && previousFor(newer.sets, sets, index)
+    return set?.weight && set.weight !== previousFor(history[0], sets, index)?.weight ? `Newer: ${formatSet(set)} in ${newer!.name}, ${formatDay(workoutStart(newer!))}` : undefined
   }
   const restFor = (exerciseId: number) => rests[exerciseId] ?? REST_SECONDS
   const changeRest = (exerciseId: number, seconds: number) => {
@@ -289,6 +318,12 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     if (saving) return
     const finishedAt = draft.finishedAt ?? new Date().toISOString()
     const workout = toWorkout(draft, finishedAt)
+    // A set you emptied after checking it off would be left out.
+    const emptied = draft.exercises.find((ex) => ex.sets.some((s) => s.done && !toSet(ex.exerciseId, s)))?.exerciseId
+    if (emptied) {
+      const missing = cardio.has(emptied) ? 'a distance or time. Enter one' : 'reps. Enter them'
+      return setMessage(`${names.get(emptied) ?? 'An exercise'} has a checked-off set without ${missing}, or uncheck it.`)
+    }
     if (workout.sets.length === 0) return setMessage('Check off at least one set (✓) to save this workout.')
     // Keep the end time with the draft, so a retry after a failed save keeps the real one.
     const pending = { ...draft, finishedAt }
@@ -297,6 +332,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     setMessage(undefined)
     try {
       await saveWorkout(pending.id, workout)
+      void syncHealth(true).catch(() => {}) // what the Watch recorded of it, if that's in Health already
       close(`/workouts/history/${pending.id}`, !pending.editing)
     } catch (error) {
       setSaving(false)
@@ -352,6 +388,8 @@ function Logger({ draft, update, workouts, exercises, tested }: {
     const next = upNext >= 0 ? suggestionFor(ex, upNext) : undefined
     const rest = restFor(ex.exerciseId)
     const done = ex.sets.map((s) => toSet(ex.exerciseId, s))
+    // For the first working set: the ones after it go by today's.
+    const newer = next && role(ex.sets[upNext]) === 'working' && !done.some((s) => s && role(s) === 'working') ? newerFor(ex, upNext) : undefined
     const pr = livePr(workouts, ex.exerciseId, done, draft.editing ? draft.id : undefined)
     // The best estimated 1-rep max checked off so far, next to your best before this workout.
     const bestToday = Math.max(0, ...done.filter((s) => s && isLift(s)).map((s) => oneRepMax(s!.weight, s!.reps)))
@@ -398,6 +436,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
             </div>
           )}
           {next && <p className="mt-2 text-[15px] text-green-ink">Next: {showWeight(next.weight)} × {next.reps} · {next.reason}</p>}
+          {newer && <p className="text-[13px] text-muted">{newer}</p>}
           <div className="mt-2 text-center text-[15px]">
             <div className={`${setColumns} mb-0.75 text-[13px] font-semibold text-muted`}>
               <span>SET</span>
@@ -504,7 +543,7 @@ function Logger({ draft, update, workouts, exercises, tested }: {
           className="w-full rounded-lg bg-transparent text-[34px] leading-tight font-bold tracking-tight outline-none focus:ring-2 focus:ring-coral"
         />
         <p className="text-muted tabular-nums">
-          {draft.editing ? `Editing · ${formatDay(draft.startedAt)}` : formatClock(now.getTime() - Date.parse(draft.startedAt))}
+          {draft.editing ? `Editing · ${formatDay(workoutStart(draft))}` : formatClock(now.getTime() - Date.parse(draft.startedAt))}
           {totalSets > 0 && ` · ${doneSets} of ${plural(totalSets, 'set')}`}
         </p>
       </div>

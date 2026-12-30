@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Exercise, FoodEntryInput, HabitInput, TimeOutPlan, Workout, WorkoutInput } from './api'
+import { workoutDay } from './dates'
 
 // The browser build of store.ts: localStorage, and change events on window.
 const storage = new Map<string, string>()
@@ -90,6 +91,26 @@ describe('workouts', () => {
     expect(get('workouts').map((w) => [w.id, w.sets.length])).toEqual([['a', 0], ['b', 1]])
   })
 
+  // Regression: its day came from the zone the phone is in now, so once you landed an evening workout was on the next day,
+  // the day you did it showed as missed, and your streaks changed.
+  it('stays on the day it was done when you travel, also when you edit it there', async () => {
+    const zone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone // put back by name, as in health.test.ts
+    const day = () => workoutDay(get('workouts')[0])
+    const late = input({ startedAt: '2026-12-15T02:30:00.000Z', finishedAt: '2026-12-15T03:15:00.000Z' })
+    try {
+      process.env.TZ = 'America/New_York'
+      await api.saveWorkout('a', late) // Monday, 9:30 PM
+      process.env.TZ = 'Europe/London'
+      expect(day()).toBe('2026-12-14')
+      await api.saveWorkout('a', { ...late, name: 'Edited' })
+      expect(day()).toBe('2026-12-14')
+      await api.saveWorkout('a', { ...late, startedAt: '2026-12-15T02:45:00.000Z' }) // another time, by the clock in London
+      expect(day()).toBe('2026-12-15')
+    } finally {
+      process.env.TZ = zone
+    }
+  })
+
   it("keeps a Watch workout's own numbers when it's saved again from Apple Health", async () => {
     const watch = input({ source: 'health', activity: 'running', activeCalories: 300, avgHeartRate: 140, maxHeartRate: 170, heartRate: [{ s: 0, bpm: 100 }] })
     await api.saveWorkout('hk-1', watch)
@@ -142,15 +163,30 @@ describe('profile and weekly plan', () => {
     expect(await api.getProfile()).toEqual(profile)
   })
 
-  it('lists planned days Sunday first, keeps when a day was first planned, and makes rest days', async () => {
+  it('lists planned days Sunday first, and keeps when a day was first planned', async () => {
     await api.savePlanDay(3, { name: ' Legs ', exercises: [] })
     await api.savePlanDay(1, { name: 'Push', exercises: [{ exerciseId: 1, sets: 3, reps: 8 }] })
     vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
     const renamed = await api.savePlanDay(3, { name: 'Leg Day', exercises: [] })
     expect(renamed).toEqual({ dayOfWeek: 3, name: 'Leg Day', exercises: [], createdAt: NOW.toISOString() })
     expect((await api.getPlan()).map((d) => [d.dayOfWeek, d.name])).toEqual([[1, 'Push'], [3, 'Leg Day']])
+  })
+
+  it('keeps a day made a rest day with the day it ended, but not one planned only that day', async () => {
+    const push = { name: 'Push', exercises: [{ exerciseId: 1, sets: 3, reps: 8 }] }
+    await api.savePlanDay(1, push)
+    vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
     await api.makeRestDay(1)
-    expect((await api.getPlan()).map((d) => d.dayOfWeek)).toEqual([3])
+    const ended = { dayOfWeek: 1, name: 'Push', createdAt: NOW.toISOString(), exercises: [], until: '2026-12-20' }
+    expect(await api.getPlan()).toEqual([ended])
+
+    // Planned again, it starts over; the weeks before keep the plan they had.
+    const again = await api.savePlanDay(1, push)
+    expect(await api.getPlan()).toEqual([ended, { dayOfWeek: 1, ...push, createdAt: '2026-12-20T09:00:00.000Z' }])
+    expect(await api.savePlanDay(1, { ...push, name: 'Pull' })).toEqual({ ...again, name: 'Pull' })
+    await api.makeRestDay(1)
+    await reopen()
+    expect(await api.getPlan()).toEqual([ended])
   })
 })
 
@@ -164,6 +200,20 @@ describe('habits', () => {
     vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
     const edited = await api.saveHabit('h', { ...walk, name: 'Long walk', archived: true })
     expect(edited).toMatchObject({ name: 'Long walk', archived: true, createdAt: NOW.toISOString(), checks: [{ date: '2026-12-13', count: 1 }] })
+  })
+
+  it("keeps the target and weekdays from before you change them, once a day", async () => {
+    const latest = () => get('habits')[0]
+    await api.saveHabit('h', walk)
+    vi.setSystemTime(new Date('2026-12-20T09:00:00Z'))
+    await api.saveHabit('h', { ...latest(), name: 'Stroll' }) // the whole habit, as its sheet saves it
+    expect(latest().before).toBeUndefined()
+    await api.saveHabit('h', { ...latest(), dailyTarget: 2 })
+    await api.saveHabit('h', { ...latest(), dailyTarget: 3 }) // tried 2 first
+    vi.setSystemTime(new Date('2026-12-22T09:00:00Z'))
+    await api.saveHabit('h', { ...latest(), days: 62 })
+    await reopen()
+    expect(latest()).toMatchObject({ dailyTarget: 3, days: 62, before: [{ until: '2026-12-20', dailyTarget: 1, days: 127 }, { until: '2026-12-22', dailyTarget: 3, days: 127 }] })
   })
 
   it('records one count a day, in date order, and 0 clears the day', async () => {
@@ -243,14 +293,16 @@ describe('food log', () => {
     expect(await api.getFoodLog('2026-12-14')).toEqual([])
   })
 
-  it('totals calories and protein by servings, the first and last days included', async () => {
+  it('totals calories and protein by servings, the first and last days included, and says which meals each day has', async () => {
     await api.saveFoodEntry('a', food({ date: '2026-12-01', servings: 1.5 }))
+    await api.saveFoodEntry('e', food({ date: '2026-12-01', meal: 'dinner' }))
+    await api.saveFoodEntry('f', food({ date: '2026-12-01', calories: 0, protein: 0 })) // breakfast again
     await api.saveFoodEntry('b', food({ date: '2026-12-07', calories: 0, protein: 0 }))
     await api.saveFoodEntry('c', food({ date: '2026-12-08' }))
     await api.saveFoodEntry('d', food({ date: '2026-11-30' }))
     expect(await api.getFoodDays('2026-12-01', '2026-12-07')).toEqual([
-      { date: '2026-12-01', calories: 450, protein: 15 },
-      { date: '2026-12-07', calories: 0, protein: 0 },
+      { date: '2026-12-01', calories: 750, protein: 25, meals: ['breakfast', 'dinner'] },
+      { date: '2026-12-07', calories: 0, protein: 0, meals: ['breakfast'] },
     ])
   })
 
@@ -272,6 +324,14 @@ describe('food log', () => {
     await api.saveFoodEntry('b', food({ serving: '1/2 cup', meal: 'snack' }))
     await api.saveFoodEntry('c', food({ serving: '1 CUP', meal: 'snack' }))
     expect((await api.getRecentFoods()).map((f) => [f.serving, f.timesLogged])).toEqual([['1 CUP', { snack: 1, breakfast: 1 }], ['1/2 cup', { snack: 1 }]])
+  })
+
+  it('keeps two brands of a food apart', async () => {
+    await api.saveFoodEntry('a', food({ name: 'Greek Yogurt', brand: 'Chobani', calories: 90 }))
+    await api.saveFoodEntry('b', food({ name: 'Greek Yogurt', brand: 'FAGE', calories: 70 }))
+    await api.saveFoodEntry('c', food({ name: 'Greek yogurt', brand: 'CHOBANI', calories: 90 }))
+    await api.saveFoodEntry('d', food({ name: 'Greek Yogurt', calories: 100 })) // logged before Forge kept brands
+    expect((await api.getRecentFoods()).map((f) => [f.brand, f.calories, f.timesLogged])).toEqual([[undefined, 100, { breakfast: 1 }], ['CHOBANI', 90, { breakfast: 2 }], ['FAGE', 70, { breakfast: 1 }]])
   })
 
   it('remembers up to 100 recent foods from the last 300 entries', async () => {

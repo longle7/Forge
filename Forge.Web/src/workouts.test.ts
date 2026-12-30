@@ -17,7 +17,7 @@ import {
   personalRecords,
   platesPerSide,
   previousFor,
-  previousSets,
+
   progressionStep,
   recentSessions,
   setKindsSummary,
@@ -65,12 +65,17 @@ describe('previousFor', () => {
   const warmup = (weight: number, reps: number): WorkoutSet => ({ ...set(BENCH, weight, reps), kind: 'warmup' })
   const lastTime = [warmup(45, 10), warmup(95, 5), set(BENCH, 135, 8), set(BENCH, 135, 7)]
   const W = { kind: 'warmup' as const }
+  const D = { kind: 'drop' as const }
   const N = {}
+  const drop: WorkoutSet = { ...set(BENCH, 95, 12), kind: 'drop' }
 
   it.each([
     { name: 'a warm-up matches the warm-up in its place', sets: [W, W, N], index: 1, expected: warmup(95, 5) },
     { name: 'a working set matches by its place among working sets', sets: [W, N, N], index: 2, expected: set(BENCH, 135, 7) },
-    { name: 'drop and failure sets are working sets', sets: [N, { kind: 'drop' as const }], index: 1, expected: set(BENCH, 135, 7) },
+    { name: 'a set to failure is a working set', sets: [N, { kind: 'failure' as const }], index: 1, expected: set(BENCH, 135, 7) },
+    { name: 'a drop set matches a drop set', sets: [N, D], index: 1, previous: [set(BENCH, 135, 8), set(BENCH, 135, 7), drop], expected: drop },
+    { name: 'a drop set goes by its place among the working sets when last time had none', sets: [N, D], index: 1, expected: set(BENCH, 135, 7) },
+    { name: 'a working set doesn’t match a drop set', sets: [N, N, N], index: 2, previous: [set(BENCH, 135, 8), set(BENCH, 135, 7), drop], expected: set(BENCH, 135, 7) },
     { name: 'past last time’s sets, the last of its kind', sets: [N, N, N], index: 2, expected: set(BENCH, 135, 7) },
     { name: 'a warm-up never matches a working set', sets: [W], index: 0, previous: [set(BENCH, 135, 8)], expected: undefined },
     { name: 'nothing last time', sets: [N], index: 0, previous: [], expected: undefined },
@@ -157,6 +162,16 @@ describe('personalRecords', () => {
     expect(records.get('b')).toEqual(new Set(b.sets))
     expect(records.get('c')).toEqual(new Set())
   })
+
+  // Regression: minutes were compared with miles, so a short swim from the Watch, which has no distance, was a PR over a mile.
+  it('ranks cardio without a distance by its time, below any with one', () => {
+    const swims = [workout('first', 1, [run(null, 1200)]), workout('longer', 2, [run(null, 1800)]), workout('mile', 3, [run(1, 2700)]), workout('hour', 4, [run(null, 3600)]), workout('further', 5, [run(1.2, 3000)])]
+    const records = personalRecords(swims)
+    expect(swims.filter((w) => records.get(w.id)!.size > 0).map((w) => w.id)).toEqual(['longer', 'further']) // the first distance has none to beat
+    expect(bestSet(swims.slice(0, 4), RUNNING)?.workout.id).toBe('mile')
+    expect(livePr(swims, RUNNING, [run(null, 7200), run(1.3, 2800)])).toBe(1)
+    expect(livePr(swims.slice(0, 2), RUNNING, [run(0.5, 900)])).toBeUndefined()
+  })
 })
 
 it('bestSet finds the highest estimated 1RM and its workout', () => {
@@ -166,12 +181,6 @@ it('bestSet finds the highest estimated 1RM and its workout', () => {
   expect(bestSet(workouts, SQUAT)).toBeUndefined()
 })
 
-it('previousSets comes from the most recent workout with the exercise, skipping the one being edited', () => {
-  const workouts = [workout('c', 5, [set(SQUAT, 185, 5)]), workout('b', 3, [set(BENCH, 140, 8), set(BENCH, 140, 7)]), workout('a', 1, [set(BENCH, 135, 8)])]
-  expect(previousSets(workouts, BENCH)).toEqual([set(BENCH, 140, 8), set(BENCH, 140, 7)])
-  expect(previousSets(workouts, BENCH, 'b')).toEqual([set(BENCH, 135, 8)])
-  expect(previousSets(workouts, PULL_UP)).toEqual([])
-})
 
 it('volume, formatSet, and formatDuration', () => {
   expect(volume(workout('a', 1, [set(BENCH, 135, 8), set(PULL_UP, 0, 10)]))).toBe(1080)
@@ -227,12 +236,14 @@ describe('progressionStep', () => {
     expect(progressionStep(last, [8, 8, 8, 8], false)).toBe(0)
     expect(progressionStep([set(PULL_UP, 0, 10)], [8], false)).toBe(0)
     expect(progressionStep(last, [NaN, 8, 8], false)).toBe(0) // an empty reps field
+    expect(progressionStep([set(BENCH, 135, 8), set(BENCH, 135, 8), { ...set(BENCH, 95, 12), kind: 'drop' }], [8, 8, 8], false)).toBe(0) // the third was a drop set
     expect(progressionStep([], [8], false)).toBe(0)
   })
 })
 
 describe('suggestWeight', () => {
   const warmup: WorkoutSet = { ...set(BENCH, 95, 5), kind: 'warmup' }
+  const drop: WorkoutSet = { ...set(BENCH, 120, 12), kind: 'drop' }
   const W = { kind: 'warmup' as const, reps: '' }
   const target = (reps: number) => ({ reps: String(reps) })
   const lastTime = [warmup, set(BENCH, 185, 8), set(BENCH, 185, 8)]
@@ -244,6 +255,8 @@ describe('suggestWeight', () => {
     { name: 'adds twice that for legs', today: [set(BENCH, 190, 11)], legs: true, expected: { weight: 200, reps: 8, reason: 'hit 11/8 last set' } },
     { name: 'drops about 5% after a set 3 reps short', today: [set(BENCH, 190, 5)], expected: { weight: 180, reps: 8, reason: 'missed reps: 5/8 last set' } },
     { name: 'goes from the latest set, warm-ups aside', today: [set(BENCH, 190, 5), set(BENCH, 180, 8), warmup], index: 3, expected: { weight: 180, reps: 8, reason: 'hit 8/8 last set' } },
+    { name: 'and drop sets aside', today: [set(BENCH, 190, 8), drop], index: 2, expected: { weight: 190, reps: 8, reason: 'hit 8/8 last set' } },
+    { name: 'never adds weight after a miss, even under one 5 lb step', today: [set(BENCH, 3, 5)], expected: { weight: 3, reps: 8, reason: 'missed reps: 5/8 last set' } },
   ])('$name', ({ today, index = 1, legs = false, expected }) => {
     const sets = [target(8), target(8), target(8), target(8)]
     expect(suggestWeight({ history: [lastTime], today, index, sets, legs })).toEqual(expected)
@@ -264,8 +277,18 @@ describe('suggestWeight', () => {
     expect(suggestWeight({ history: [missed[0], [set(BENCH, 200, 8)]], today: [], index: 0, sets: [target(8)], legs: false })?.weight).toBe(200)
   })
 
+  it('keeps the weight instead when there is nothing lighter to load', () => {
+    const missed = [[set(BENCH, 3, 6)], [set(BENCH, 3, 7)]]
+    expect(suggestWeight({ history: missed, today: [], index: 0, sets: [target(8)], legs: false })).toEqual({ weight: 3, reps: 8, reason: 'as last time' })
+  })
+
   it('keeps last time\'s weight for a warm-up, even after a working set', () => {
     expect(suggestWeight({ history: [lastTime], today: [set(BENCH, 190, 11)], index: 1, sets: [target(8), W], legs: false })).toEqual({ weight: 95, reps: 5, reason: 'warm-up, as last time' })
+  })
+
+  it('keeps last time\'s weight for a drop set, even after a working set', () => {
+    const history = [[set(BENCH, 185, 8), set(BENCH, 185, 8), drop]]
+    expect(suggestWeight({ history, today: [set(BENCH, 190, 11)], index: 1, sets: [target(8), { kind: 'drop', reps: '10' }], legs: false })).toEqual({ weight: 120, reps: 10, reason: 'as last time' })
   })
 
   it('has nothing to suggest with no history, or for bodyweight', () => {
@@ -273,10 +296,10 @@ describe('suggestWeight', () => {
     expect(suggestWeight({ history: [[set(PULL_UP, 0, 10)]], today: [], index: 0, sets: [target(8)], legs: false })).toBeUndefined()
   })
 
-  it('recentSessions finds the exercise in its last workouts, newest first, skipping the one being edited', () => {
+  it('recentSessions finds the exercise in its last workouts, newest first', () => {
     const workouts = [workout('d', 4, [set(BENCH, 195, 8)]), workout('c', 3, [set(SQUAT, 225, 5)]), workout('b', 2, [set(BENCH, 190, 8)]), workout('a', 1, [set(BENCH, 185, 8)])]
-    expect(recentSessions(workouts, BENCH, 'd', 2)).toEqual([[set(BENCH, 190, 8)], [set(BENCH, 185, 8)]])
-    expect(recentSessions(workouts, BENCH, undefined, 2)).toEqual([[set(BENCH, 195, 8)], [set(BENCH, 190, 8)]])
+    expect(recentSessions(workouts, BENCH, 2)).toEqual([[set(BENCH, 195, 8)], [set(BENCH, 190, 8)]])
+    expect(recentSessions(workouts, PULL_UP, 2)).toEqual([])
   })
 })
 

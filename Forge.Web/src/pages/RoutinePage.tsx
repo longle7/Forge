@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { getRoutines, randomId, saveRoutine, type Routine } from '../api'
+import { getRoutines, getWorkouts, randomId, saveRoutine, type Routine } from '../api'
 import { field, Notice, NotFound, Page, plainButton, Status } from '../components'
-import { builderToRoutineSets, hasSetWithoutReps, routineToBuilder } from '../draft'
+import { builderToRoutineSets, currentRoutine, hasSetWithoutReps, routineToBuilder } from '../draft'
 import { haptic } from '../notify'
 import { failure, useAction, usePolling, useSettled } from '../usePolling'
 import { WorkoutBuilder } from '../WorkoutBuilder'
@@ -13,19 +13,21 @@ const BACK = { to: '/workouts', label: 'Workouts' }
 export default function RoutinePage() {
   const { id } = useParams()
   const routines = usePolling(getRoutines, '/routines')
+  const workouts = usePolling(getWorkouts, '/workouts')
   const settled = useSettled(routines)
   const routine = routines.data?.find((r) => r.id === id)
 
   if (id === 'new') return <RoutineEditor />
   if (!routine && settled && routines.data) return <NotFound title="Routine not found" message="It may have been deleted." back={BACK} />
-  if (!routine) {
+  if (!routine || !workouts.data) {
     return (
       <Page title="" back={BACK}>
         <Status loading={!routines.error} error={failure(routines)} onRetry={routines.reload} />
       </Page>
     )
   }
-  return <RoutineEditor routine={routine} />
+  // With the weights Start would use, as saving it here makes them the routine's own.
+  return <RoutineEditor routine={currentRoutine(routine, workouts.data)} />
 }
 
 function RoutineEditor({ routine }: { routine?: Routine }) {
@@ -40,7 +42,7 @@ function RoutineEditor({ routine }: { routine?: Routine }) {
     if (exercises.length === 0) return setError('Add at least one exercise.')
     if (hasSetWithoutReps(exercises)) return setError('Enter the reps for each set.')
     void run(async () => {
-      await saveRoutine(id, { name: name.trim(), sets: builderToRoutineSets(exercises) })
+      await saveRoutine(id, { name: name.trim(), sets: builderToRoutineSets(exercises), editedAt: new Date().toISOString() })
       void haptic('success')
       navigate('/workouts#routines')
     })

@@ -145,7 +145,8 @@ export default function CaloriesPage() {
                 <FoodRow
                   key={entry.id}
                   name={entry.name}
-                  detail={`${servingLabel(entry)}${entry.protein > 0 ? ` · ${Math.round(entry.protein * entry.servings)} g protein` : ''}`}
+                  // The brand last: a long line is cut at its end.
+                  detail={`${servingLabel(entry)}${entry.protein > 0 ? ` · ${Math.round(entry.protein * entry.servings)} g protein` : ''}${entry.brand ? ` · ${entry.brand}` : ''}`}
                   calories={entry.calories * entry.servings}
                   onClick={() => setEditing(entry)}
                 />
@@ -248,7 +249,7 @@ function SaveMealSheet({ foods, onSaved, onClose }: { foods: FoodEntry[]; onSave
   const save = async () => {
     if (!name.trim()) return setError('Give it a name, like Usual breakfast.')
     await run(async () => {
-      const items = foods.map((f) => ({ name: f.name, serving: f.serving, servings: f.servings, calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber, sugar: f.sugar, sodium: f.sodium }))
+      const items = foods.map((f) => ({ name: f.name, brand: f.brand, serving: f.serving, servings: f.servings, calories: f.calories, protein: f.protein, carbs: f.carbs, fat: f.fat, fiber: f.fiber, sugar: f.sugar, sodium: f.sodium }))
       await saveSavedMeal(id, { name: name.trim(), items })
       void haptic('success')
       onSaved(name.trim())

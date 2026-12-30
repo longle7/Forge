@@ -1,6 +1,6 @@
 import { MUSCLE_GROUPS, type DayTotals, type Exercise, type PlanDay, type Workout } from './api'
 import { addDays, localDate, parseDate, weekday, workoutDay } from './dates'
-import { planFor } from './plan'
+import { counted, isRestDay, planFor } from './plan'
 import { isLift, isWarmup, oneRepMax } from './workouts'
 
 /** The day the plan started counting: when its first weekday was planned. Undefined with no plan. */
@@ -8,21 +8,19 @@ export const planStart = (plan: PlanDay[]) => (plan.length ? localDate(new Date(
 
 /**
  * Every planned day from `from` (or the plan's start, if later) through today, and whether you trained that day.
- * Today counts only once it's done: it isn't missed yet.
- * ponytail: past weeks are judged by today's weekly plan; keep plan history if changing plans should rewrite less.
+ * Today counts only once it's done: it isn't missed yet. A day made a rest day after you trained still counts.
  */
 export function plannedDays(plan: PlanDay[], workouts: Workout[], from: string, today: string): { day: string; done: boolean }[] {
   const start = planStart(plan)
   if (!start) return []
   const trained = new Set(workouts.map(workoutDay))
-  const planned = new Set(plan.map((p) => p.dayOfWeek))
   const days: { day: string; done: boolean }[] = []
   // One date stepped a day at a time, as addDays does, without reading each day back from text twice: streak walks
   // every day since the plan started.
   const date = parseDate(from > start ? from : start)
   for (let day = localDate(date); day <= today; date.setDate(date.getDate() + 1), day = localDate(date)) {
-    if (!planned.has(date.getDay())) continue
     const done = trained.has(day)
+    if (!plan.some((p) => p.dayOfWeek === date.getDay() && (counted(p, day) || (done && p.until === day)))) continue
     if (day === today && !done) continue
     days.push({ day, done })
   }
@@ -66,7 +64,6 @@ export const dayLink = (day: string, workoutIds: string[]): string | undefined =
  * without one). A training day also has the IDs of all its workouts, earliest first (see dayLink).
  */
 export function weekStatuses(plan: PlanDay[], workouts: Workout[], today: string, weeks = 4, end = today): { day: string; status: DayStatus; workoutIds: string[] }[][] {
-  const start = planStart(plan)
   const byDay = new Map<string, Workout[]>()
   for (const workout of [...workouts].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))) {
     const day = workoutDay(workout)
@@ -78,10 +75,10 @@ export function weekStatuses(plan: PlanDay[], workouts: Workout[], today: string
       const day = addDays(monday, w * 7 + d)
       const workout = byDay.get(day)?.[0]
       const status: DayStatus =
-        !start || day < start ? (workout ? 'done' : 'none')
-        : planFor(plan, day) ? (workout ? 'done' : day >= today ? 'planned' : 'missed')
-        : workout ? 'extra'
-        : 'rest'
+        planFor(plan, day) ? (workout ? 'done' : day >= today ? 'planned' : 'missed')
+        : isRestDay(plan, day) ? (workout ? 'extra' : 'rest')
+        : workout ? 'done'
+        : 'none'
       return { day, status, workoutIds: byDay.get(day)?.map((w) => w.id) ?? [] }
     }),
   )

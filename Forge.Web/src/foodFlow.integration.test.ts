@@ -59,7 +59,7 @@ describe('a day of food', () => {
     expect(await caloriesLeft(TODAY)).toMatchObject({ food: 547.5, left: 2200 - 548 })
 
     await api.deleteFoodEntry('oats')
-    expect(await api.getFoodDays(addDays(TODAY, -7), TODAY)).toEqual([{ date: TODAY, calories: 247.5, protein: 46.5 }])
+    expect(await api.getFoodDays(addDays(TODAY, -7), TODAY)).toEqual([{ date: TODAY, calories: 247.5, protein: 46.5, meals: ['lunch'] }])
     await api.deleteFoodEntry('chicken')
     expect(await api.getFoodDays(addDays(TODAY, -7), TODAY)).toEqual([])
     expect(savedFile('foodLog')).toEqual([])
@@ -148,17 +148,19 @@ describe('the adaptive goal', () => {
   }
   const advice = async () => adaptiveCalories(await api.getFoodDays(addDays(TODAY, -21), YESTERDAY), await api.getWeighIns(), (await api.getProfile())!, TODAY)
 
-  it('suggests the goal your food and weight point to, and goes quiet once it is taken', async () => {
+  it('goes to the goal your food and weight point to in steps, and is quiet once there', async () => {
     await threeWeeks()
     const suggestion = await advice()
-    expect(suggestion).toMatchObject({ average: 2000, maintenance: 2350, suggested: 1850 })
+    expect(suggestion).toMatchObject({ average: 2000, maintenance: 2350, target: 1850, suggested: 2000 })
     expect(suggestion!.trend).toBeCloseTo(-0.7)
 
     // Update Goal, as AdaptiveGoalCard does: the difference comes off carbs.
     const change = suggestion!.suggested - profile.calorieGoal
     await api.saveProfile({ ...profile, calorieGoal: suggestion!.suggested, carbsGoal: profile.carbsGoal + Math.round(change / 4) })
     await openStore()
-    expect(await api.getProfile()).toMatchObject({ calorieGoal: 1850, carbsGoal: 133 })
+    expect(await api.getProfile()).toMatchObject({ calorieGoal: 2000, carbsGoal: 170 })
+    expect(await advice()).toMatchObject({ suggested: 1850 })
+    await api.saveProfile({ ...profile, calorieGoal: 1850 })
     expect(await advice()).toBeUndefined()
   })
 

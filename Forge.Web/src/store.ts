@@ -66,20 +66,34 @@ async function deleteFile(path: string) {
 
 const deleteRestore = async () => (native ? deleteFile(file(RESTORE)) : localStorage.removeItem(browserKey(RESTORE)))
 
+const moveDraft = (name: Collection | typeof RESTORE) => Filesystem.rename({ from: draftFile(name), to: file(name), directory: Directory.Data })
+
 // A save writes a draft file and then moves it over the old one, so a crash mid-write never leaves half a file. A draft
 // still there means the app died in between: newest if it's whole, else the file before it (a damaged draft was never
 // saved, so with no file before it nothing's saved yet). Undefined if nothing's saved yet.
 async function load(name: Collection | typeof RESTORE): Promise<unknown> {
+  let unread: Error | undefined // why the draft couldn't be read
   if (native && name !== RESTORE) {
-    const draft = await readFile(draftFile(name))
     try {
-      if (draft !== undefined) return JSON.parse(draft)
-    } catch {
-      // cut off mid-write: the file before it is the saved copy
+      const draft = await readFile(draftFile(name))
+      if (draft !== undefined) {
+        const newest = JSON.parse(draft)
+        // iOS deletes the old file before it moves the draft, so this can be the only copy: it's moved now, or the next
+        // save would be written over it. A phone that can't move it tries again at the next save or launch.
+        await moveDraft(name).catch(() => {})
+        return newest
+      }
+    } catch (error) {
+      // Cut off mid-write, maybe inside a character, which iOS won't read as text: the file before it is the saved copy.
+      unread = error as Error
     }
   }
   const text = native ? await readFile(file(name)) : read(browserKey(name))
-  if (text === undefined || text === null) return undefined
+  if (text === undefined || text === null) {
+    // With no file before it, a draft the phone refuses to read may be the only copy: that mustn't look empty, either.
+    if (unread && !(unread instanceof SyntaxError) && !/encoding/i.test(unread.message)) throw unread
+    return undefined
+  }
   try {
     return JSON.parse(text)
   } catch {
@@ -128,7 +142,7 @@ async function persist(name: Collection | typeof RESTORE, text: string) {
     return
   }
   await Filesystem.writeFile({ path: draftFile(name), data: text, directory: Directory.Data, encoding: Encoding.UTF8, recursive: true })
-  await Filesystem.rename({ from: draftFile(name), to: file(name), directory: Directory.Data })
+  await moveDraft(name)
 }
 
 /** Saves a collection as it is in memory. */
@@ -144,15 +158,32 @@ function save(name: Collection): Promise<void> {
   return saving.get(name)!
 }
 
+// Each write's collection as it was before it, to go back to when the phone refuses it.
+const before = new WeakMap<Promise<void>, unknown>()
+
 /**
  * Replaces a collection: in memory at once (pages show it right away), then on disk. Resolves once it's saved; a
- * phone too full to save rejects, so the button that saved shows why.
+ * phone too full to save rejects, so the button that saved shows why, and the change is taken back: the next save would
+ * write it after all.
  */
 export function set<K extends Collection>(name: K, value: Data[K]): Promise<void> {
-  data = { ...data, [name]: value }
-  window.dispatchEvent(new Event(CHANGED))
+  const last = data[name]
+  const show = (list: Data[K]) => {
+    data = { ...data, [name]: list }
+    window.dispatchEvent(new Event(CHANGED))
+  }
+  show(value)
   // An unfinished restore would come back over this at the next launch, so it isn't saved until that's finished.
-  return unfinished ? save(name).then(finishRestore) : save(name)
+  if (unfinished) return save(name).then(finishRestore)
+  const write = save(name) // the same one for every change that joins it
+  if (!before.has(write)) before.set(write, last)
+  return write.catch((error) => {
+    const later = saving.get(name)!
+    // A change made since has a write of its own, with this one in it. If that's refused too, both are taken back.
+    if (later !== write) before.set(later, before.get(write))
+    else if (data[name] === value) show(before.get(write) as Data[K])
+    throw error
+  })
 }
 
 /** `set` with a change worked out from the collection as it is now. */

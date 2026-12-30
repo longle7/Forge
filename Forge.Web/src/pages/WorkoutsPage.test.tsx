@@ -46,11 +46,11 @@ it('leaves a workout going when you go back, and Continue opens it where you lef
   expect(loadDraft()).toEqual(going)
 })
 
-it("starts a routine with its sets, reps and weights, and last time's weight where it has none", async () => {
+it("starts a routine with its sets and reps, at the weights of its own last time, not of a newer workout", async () => {
   await openApp('/workouts', {
     seed: () => {
       saved('routines', [PUSH_A])
-      saved('workouts', [workout('w1', '2026-12-15', 'Push A', [set(BENCH, 140, 8), set(BENCH, 120, 5)])])
+      saved('workouts', [workout('w1', '2026-12-15', 'Push A', [set(BENCH, 140, 8), set(BENCH, 120, 5)]), workout('w2', '2026-12-16', 'Heavy Day', [set(BENCH, 185, 3)])])
     },
   })
   fireEvent.click(await screen.findByRole('button', { name: /^Push A\s*Bench Press/ }))
@@ -60,7 +60,7 @@ it("starts a routine with its sets, reps and weights, and last time's weight whe
 
   expect((await screen.findByRole<HTMLInputElement>('textbox', { name: 'Workout name' })).value).toBe('Push A')
   expect([input('Warm-up weight in pounds').value, input('Warm-up reps').value]).toEqual(['45', '10'])
-  expect([input('Set 1 weight in pounds').value, input('Set 1 reps').value]).toEqual(['135', '8'])
+  expect([input('Set 1 weight in pounds').value, input('Set 1 reps').value]).toEqual(['140', '8']) // the routine says 135
   await waitFor(() => expect(input('Set 2 weight in pounds').placeholder).toBe('120'))
   expect([input('Set 2 weight in pounds').value, input('Set 2 reps').value]).toEqual(['', '6'])
   expect(screen.getByText(/0 of 3 sets/)).toBeTruthy()

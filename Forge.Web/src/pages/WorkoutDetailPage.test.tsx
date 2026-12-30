@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { loadDraft } from '../draft'
 import { get } from '../store'
 import { openApp } from '../testUi'
 import { saveUnit } from '../units'
-import { input, onPhone, saved, set, tap, type, workout } from './workouts.testutil'
+import { addExercise, input, onPhone, saved, set, tap, type, workout } from './workouts.testutil'
 
 const BENCH = 1
+const LATERAL = 25
 const CURL = 28
 const PUSHDOWN = 30
 
@@ -49,6 +50,16 @@ it('shows every set, with PR only on the one that beat every earlier workout', a
   ])
   const superset = screen.getByRole('heading', { name: 'Superset' }).parentElement!
   expect(within(superset).getAllByRole('link').map((l) => l.textContent)).toEqual(['Bicep Curl (Dumbbell)', 'Triceps Pushdown (Cable)'])
+})
+
+it('shows the day and time it was done at, in a zone where it was already the next month', async () => {
+  const [startedAt, finishedAt] = [new Date(2026, 11, 1, 2, 30).toISOString(), new Date(2026, 11, 1, 3, 15).toISOString()]
+  await openApp('/workouts/history', { seed: () => saved('workouts', [{ ...LATEST, startedAt, finishedAt, startedLocal: '2026-11-30T21:30' }]) })
+  expect(await screen.findByRole('heading', { name: /November/ })).toBeTruthy()
+  fireEvent.click(screen.getByRole('link', { name: /Mon, Nov 30/ }))
+  expect(await screen.findByText(/^Mon, Nov 30 · 9:30 PM · 45m/)).toBeTruthy()
+  tap('button', 'Edit')
+  expect(await screen.findByText(/^Editing · Mon, Nov 30/)).toBeTruthy()
 })
 
 it('saves an edit to the same workout, and keeps its times, warm-up and superset', async () => {
@@ -114,6 +125,7 @@ it('repeats a workout as a new one, with nothing checked off, and leaves the old
   tap('button', 'Repeat')
   expect(await screen.findByText(/0 of 5 sets/)).toBeTruthy()
   expect(input('Warm-up weight in pounds').value).toBe('155')
+  expect([input('Set 2 weight in pounds').value, input('Set 2 reps').value]).toEqual(['145', '8']) // you did 6, after a set of 8
   expect(screen.getByRole('heading', { name: 'Superset' })).toBeTruthy()
   fireEvent.click(screen.getAllByRole('checkbox', { name: 'Set 1 done' })[0])
   tap('button', 'Finish Workout')
@@ -199,23 +211,71 @@ it('saves a workout as a routine under the name you give it', async () => {
   fireEvent.click(sheet.getByRole('button', { name: 'Save' }))
   expect(await screen.findByText('Saved Push A. Start it from Workouts → Routines.')).toBeTruthy()
   expect(screen.queryByRole('dialog', { name: 'Save as Routine' })).toBeNull()
-  expect(onPhone('routines')).toEqual([{ id: expect.any(String), name: 'Push A', sets: LATEST.sets }])
+  // Dated by the workout, so it starts at these weights, not those of an older workout that was named Push A too.
+  expect(onPhone('routines')).toEqual([{ id: expect.any(String), name: 'Push A', sets: LATEST.sets, editedAt: LATEST.startedAt }])
 })
 
-it('updates the routine a workout came from with what you did', async () => {
-  const other = { id: 'legs', name: 'Legs', sets: [set(14, 225, 5)] }
-  await openApp('/workouts', { seed: () => saved('routines', [{ id: 'push', name: 'Push A', sets: [set(BENCH, 135, 8), set(BENCH, 135, 8)] }, other]) })
-  fireEvent.click(await screen.findByRole('button', { name: 'Start Push A' }))
-  fireEvent.change(await screen.findByRole('textbox', { name: 'Set 1 weight in pounds' }), { target: { value: '140' } })
-  tap('checkbox', 'Set 1 done')
-  tap('checkbox', 'Set 2 done')
-  tap('button', 'Finish Workout')
-  fireEvent.click(await screen.findByRole('button', { name: 'Update "Push A"' }))
+describe('a workout started from a routine', () => {
+  const PUSH_A = { id: 'push', name: 'Push A', sets: [set(BENCH, 135, 8), set(BENCH, 135, 8), set(CURL, 30, 10), set(PUSHDOWN, 50, 12)], editedAt: '2026-12-01T12:00:00.000Z' }
+  const LEGS = { id: 'legs', name: 'Legs', sets: [set(14, 225, 5)] }
+  /** Starts Push A, does its two bench sets, the first at `weight`, and finishes without the other two exercises. */
+  const doBench = async (weight: string) => {
+    await openApp('/workouts', { seed: () => saved('routines', [PUSH_A, LEGS]) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Start Push A' }))
+    await screen.findByRole('textbox', { name: 'Workout name' })
+    fireEvent.change(screen.getAllByRole('textbox', { name: 'Set 1 weight in pounds' })[0], { target: { value: weight } })
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Set 1 done' })[0])
+    tap('checkbox', 'Set 2 done')
+    return () => tap('button', 'Finish Workout')
+  }
 
-  expect(await screen.findByText("Updated Push A with today's sets.")).toBeTruthy()
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Update "Push A"' })).toBeNull())
-  const routines = onPhone('routines')
-  expect(routines).toHaveLength(2)
-  expect(routines[0]).toMatchObject({ id: 'push', name: 'Push A', sets: [{ weight: 140, reps: 8 }, { weight: 135, reps: 8 }] })
-  expect(routines[1]).toEqual(other)
+  it('offers to update the routine, saying what changes and that what you skipped stays, and Undo puts it back', async () => {
+    const finish = await doBench('140')
+    await addExercise('Lateral Raise (Dumbbell)')
+    fireEvent.change(screen.getAllByRole('textbox', { name: 'Set 1 weight in pounds' }).at(-1)!, { target: { value: '15' } })
+    fireEvent.change(screen.getAllByRole('textbox', { name: 'Set 1 reps' }).at(-1)!, { target: { value: '12' } })
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Set 1 done' }).at(-1)!)
+    finish()
+
+    const line = 'Changes Bench Press (Barbell), adds Lateral Raise (Dumbbell), keeps 2 you skipped.'
+    expect(await screen.findByText(line)).toBeTruthy()
+    tap('button', 'Update "Push A"')
+    expect(await screen.findByText("Updated Push A with today's sets.")).toBeTruthy()
+    expect([screen.queryByText(line), screen.queryByRole('button', { name: 'Update "Push A"' })]).toEqual([null, null])
+    const [updated, legs] = onPhone('routines')
+    expect(updated.sets.map((s) => [s.exerciseId, s.weight, s.reps])).toEqual([[BENCH, 140, 8], [BENCH, 135, 8], [CURL, 30, 10], [PUSHDOWN, 50, 12], [LATERAL, 15, 12]])
+    expect(updated.editedAt).toBe(PUSH_A.editedAt) // so a curl weight you set by hand still counts until you do it
+    expect(legs).toEqual(LEGS)
+
+    tap('button', 'Undo')
+    await waitFor(() => expect(onPhone('routines')).toEqual(JSON.parse(JSON.stringify([PUSH_A, LEGS]))))
+    expect(await screen.findByText(line)).toBeTruthy()
+    expect(screen.queryByText("Updated Push A with today's sets.")).toBeNull()
+  })
+
+  // Regression: Back from the edit opens this page as it was at Finish, and Update took the numbers from before the edit.
+  it('updates the routine with what you corrected after finishing', async () => {
+    const finish = await doBench('1400')
+    finish()
+    await screen.findByRole('button', { name: 'Update "Push A"' })
+    tap('button', 'Edit')
+    await screen.findByRole('button', { name: 'Save Changes' })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Set 1 weight in pounds' }), { target: { value: '140' } })
+    tap('button', 'Save Changes')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Changes' })).toBeNull())
+    await screen.findByRole('button', { name: 'History' })
+    tap('button', 'History') // the page's own Back
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Update "Push A"' }))
+    expect(await screen.findByText("Updated Push A with today's sets.")).toBeTruthy()
+    expect(onPhone('routines')[0].sets.map((s) => [s.exerciseId, s.weight])).toEqual([[BENCH, 140], [BENCH, 135], [CURL, 30], [PUSHDOWN, 50]])
+  })
+
+  it('offers nothing when you did what the routine says', async () => {
+    const finish = await doBench('135')
+    finish()
+    expect(await screen.findByText('Workout saved')).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Bench Press (Barbell)' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Update/ })).toBeNull()
+  })
 })

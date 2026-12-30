@@ -4,8 +4,8 @@ import { achievementStats, newlyEarned } from '../achievements'
 import { deleteWorkout, getExercises, getPlan, getProfile, getRoutines, getWorkouts, randomId, saveRoutine, type Exercise, type Routine, type Workout, type WorkoutSet } from '../api'
 import { ChartTable, HeartRateChart } from '../charts'
 import { BadgeIcon, BarRow, Card, dangerButton, field, Notice, NotFound, Page, plainButton, PrBadge, Sheet, Status, SupersetGroup, tintedButton } from '../components'
-import { workoutDay } from '../dates'
-import { editDraft, loadDraft, repeatDraft, saveDraft, useStartWorkout, type Draft } from '../draft'
+import { workoutDay, workoutStart } from '../dates'
+import { editDraft, loadDraft, repeatDraft, routineUpdate, saveDraft, useStartWorkout, withCorrections, type Draft, type DraftExercise } from '../draft'
 import { maxHeartRate, timeInZones, ZONES } from '../heartRate'
 import { Icon } from '../icons'
 import { LiftIcon } from '../LiftFigure'
@@ -42,13 +42,14 @@ export default function WorkoutDetailPage() {
 
 function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] }) {
   const navigate = useNavigate()
-  const { finished, routineId } = (useLocation().state as { finished?: boolean; routineId?: string } | null) ?? {}
+  const { finished, routineId, exercises: logged } = (useLocation().state as { finished?: boolean; routineId?: string; exercises?: DraftExercise[] } | null) ?? {}
+  const today = logged && withCorrections(logged, workout)
   const exercises = usePolling(getExercises, '/exercises')
   const routines = usePolling(getRoutines, '/routines')
   const [message, setMessage] = useState<string>()
   const [deleting, setDeleting] = useState(false)
   const [naming, setNaming] = useState(false) // the Save as Routine sheet is open
-  const [routineUpdated, setRoutineUpdated] = useState(false)
+  const [replaced, setReplaced] = useState<Routine>() // the routine as it was before Update, for Undo
   const sharing = useAction()
   const updating = useAction()
   const startWorkout = useStartWorkout()
@@ -58,19 +59,24 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
   const records = useMemo(() => personalRecords(workouts), [workouts])
   const prs = records.get(workout.id) ?? new Set()
   const routine = routines.data?.find((r) => r.id === routineId) // the one this workout was started from, if any
+  const update = routine && today && exercises.data && !replaced ? routineUpdate(routine.sets, today) : undefined
 
   // Repeat and Edit both open a workout in the logger.
   const open = (draft: Draft) => setMessage(startWorkout(draft))
 
-  const updateRoutine = (target: Routine) =>
+  const updateRoutine = (old: Routine, sets: WorkoutSet[]) =>
     updating.run(async () => {
-      await saveRoutine(target.id, { name: target.name, sets: workout.sets })
-      setRoutineUpdated(true)
-      setMessage(`Updated ${target.name} with today's sets.`)
+      await saveRoutine(old.id, { ...old, sets })
+      setReplaced(old)
+    })
+  const undoUpdate = (old: Routine) =>
+    updating.run(async () => {
+      await saveRoutine(old.id, old)
+      setReplaced(undefined)
     })
 
   const remove = async () => {
-    if (!confirm(`Delete ${workout.name} from ${formatDay(workout.startedAt)}? This can't be undone.`)) return
+    if (!confirm(`Delete ${workout.name} from ${formatDay(workoutStart(workout))}? This can't be undone.`)) return
     setDeleting(true)
     try {
       await deleteWorkout(workout.id)
@@ -103,12 +109,12 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
       </select>
     </label>
   )
-  const notice = message ?? sharing.error ?? updating.error
+  const notice = message ?? sharing.error
 
   return (
     <Page title={workout.name} back={BACK}>
       <p className="-mt-3 text-muted">
-        {[formatDay(workout.startedAt), formatTime(workout.startedAt), formatDuration(workoutLength(workout)), workoutTotals(workout)].filter(Boolean).join(' · ')}
+        {[formatDay(workoutStart(workout)), formatTime(workoutStart(workout)), formatDuration(workoutLength(workout)), workoutTotals(workout)].filter(Boolean).join(' · ')}
       </p>
       {workout.source === 'health' && <p className="-mt-3 text-[15px] text-muted">From Apple Health{workout.sets.length === 0 && ' · the Watch doesn’t record sets for strength training'}</p>}
 
@@ -127,12 +133,28 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
           </div>
           <NewBadges workout={workout} workouts={workouts} />
           {shareButton('mt-3 w-full')}
-          {routine && !routineUpdated && (
-            <button onClick={() => updateRoutine(routine)} disabled={updating.busy} className={`mt-2 w-full ${tintedButton}`}>
-              <Icon name="repeat" className="size-5" />
-              {updating.busy ? 'Updating…' : `Update "${routine.name}"`}
-            </button>
-          )}
+          <div className="mt-4 space-y-2 empty:hidden">
+            {routine && update && update.changed.length + update.added.length > 0 && (
+              <>
+                <p className="text-[15px] text-muted">{updateLine(update, names)}</p>
+                <button onClick={() => updateRoutine(routine, update.sets)} disabled={updating.busy} className={`w-full ${tintedButton}`}>
+                  <Icon name="repeat" className="size-5" />
+                  {updating.busy ? 'Updating…' : `Update "${routine.name}"`}
+                </button>
+              </>
+            )}
+            {replaced && (
+              <Notice>
+                <span className="flex items-center justify-between gap-3">
+                  Updated {replaced.name} with today's sets.
+                  <button onClick={() => undoUpdate(replaced)} disabled={updating.busy} className={`-my-3 font-semibold ${plainButton}`}>
+                    Undo
+                  </button>
+                </span>
+              </Notice>
+            )}
+            {updating.error && <Notice tone="error">{updating.error}</Notice>}
+          </div>
         </Card>
       )}
 
@@ -148,7 +170,7 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
       <div className="grid grid-cols-2 gap-2">
         {workout.sets.length > 0 && (
           <>
-            <button onClick={() => open(repeatDraft(workout))} className={tintedButton}>
+            <button onClick={() => open(repeatDraft(workout, workouts))} className={tintedButton}>
               <Icon name="repeat" className="size-5" />
               Repeat
             </button>
@@ -180,6 +202,18 @@ function Details({ workout, workouts }: { workout: Workout; workouts: Workout[] 
       )}
     </Page>
   )
+}
+
+/** What Update would do to the routine: "Changes Bench Press (Barbell), adds Cable Fly, keeps 3 you skipped." */
+function updateLine({ changed, added, kept }: ReturnType<typeof routineUpdate>, names: Map<number, string>) {
+  const list = (ids: number[]) => (ids.length > 2 ? plural(ids.length, 'exercise') : ids.map((id) => names.get(id) ?? 'an exercise').join(' and '))
+  return `${[
+    changed.length && `Changes ${list(changed)}`,
+    added.length && `${changed.length ? 'adds' : 'Adds'} ${list(added)}`,
+    kept && `keeps ${kept} you skipped`,
+  ]
+    .filter(Boolean)
+    .join(', ')}.`
 }
 
 /** The badges a just-finished workout earned (your workouts without it, then with it), with a buzz. Nothing when none. */
@@ -224,7 +258,8 @@ function SaveRoutineSheet({ workout, names, onSaved, onClose }: { workout: Worko
     event.preventDefault()
     if (!name.trim()) return setError('Give it a name, like Push A.')
     await run(async () => {
-      await saveRoutine(randomId(), { name: name.trim(), sets: workout.sets })
+      // Dated by the workout, so it starts at these weights, not at those of an older workout with the same name.
+      await saveRoutine(randomId(), { name: name.trim(), sets: workout.sets, editedAt: workout.startedAt })
       void haptic('success')
       onSaved(name.trim())
     })

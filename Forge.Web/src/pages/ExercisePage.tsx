@@ -4,11 +4,11 @@ import { getExercises, getMaxes, getWorkouts, isCardio, type TestedMax } from '.
 import { ChartTable, LineChart } from '../charts'
 import { RING } from '../colors'
 import { Card, Group, Notice, NotFound, Page, plainButton, Row, Status, tintedButton } from '../components'
-import { localDate } from '../dates'
+import { localDate, workoutStart } from '../dates'
 import { loadEquipment, swapsFor } from '../equipment'
 import { Icon } from '../icons'
 import { LiftIcon } from '../LiftFigure'
-import { liftInfo, muscleDetail, musclesWorked } from '../lifts'
+import { equipmentOf, liftInfo, muscleDetail, musclesWorked } from '../lifts'
 import { estimatedMax, percentTable, repMaxes } from '../maxes'
 import { shortDate, strengthSeries } from '../progress'
 import { liftText, shareText } from '../shareCard'
@@ -106,7 +106,7 @@ export default function ExercisePage() {
       {workouts.data && !best && !max && <p className="text-muted">You haven't logged this exercise yet.</p>}
       {(best || max) && (
         <div className="grid grid-cols-2 gap-3">
-          {best && <StatCard label={cardio ? 'Longest' : 'Best set'} value={cardio ? formatCardio(best.set) : formatSet(best.set)} detail={formatDay(best.workout.startedAt)} />}
+          {best && <StatCard label={cardio ? 'Longest' : 'Best set'} value={cardio ? formatCardio(best.set) : formatSet(best.set)} detail={formatDay(workoutStart(best.workout))} />}
           {cardio && paces.length > 0 && <StatCard label="Best pace" value={`${formatClock(Math.min(...paces) * 1000)} /mi`} detail="minutes per mile" />}
           {max && <StatCard label="Est. 1-rep max" value={showWeight(max.value, true)} detail={max.tested ? `tested ${shortDate(max.date)}` : 'from your best set'} />}
         </div>
@@ -120,7 +120,7 @@ export default function ExercisePage() {
       {(sharing.error || copied) && <Notice>{sharing.error ?? 'Copied. Paste it anywhere.'}</Notice>}
 
       {max && <RepMaxes reps={repMaxes(all, tested, id)} />}
-      {max && <Percentages max={max.value} />}
+      {max && <Percentages max={max.value} barbell={equipmentOf(exercise.name) === 'barbell'} />}
 
       {trend.length > 1 && (
         <Card>
@@ -160,7 +160,7 @@ export default function ExercisePage() {
         <Group title="Recent">
           {history.map((workout) => (
             <Row key={workout.id} to={`/workouts/history/${workout.id}`}>
-              <span className="block font-medium">{formatDay(workout.startedAt)}</span>
+              <span className="block font-medium">{formatDay(workoutStart(workout))}</span>
               <span className="block text-[15px] text-muted">
                 {workout.sets
                   .filter((s) => s.exerciseId === id)
@@ -204,8 +204,11 @@ function RepMaxes({ reps }: { reps: ReturnType<typeof repMaxes> }) {
   )
 }
 
-/** 95% down to 50% of your estimated max, rounded to loadable weights, for programs written in percentages. */
-function Percentages({ max }: { max: number }) {
+/**
+ * 95% down to 50% of your estimated max, rounded to loadable weights, for programs written in percentages. With the
+ * plates for each side when it's a `barbell` lift.
+ */
+function Percentages({ max, barbell }: { max: number; barbell: boolean }) {
   return (
     <Card>
       <details>
@@ -218,7 +221,7 @@ function Percentages({ max }: { max: number }) {
             <tr>
               <th className="py-1 font-normal">%</th>
               <th className="py-1 font-normal">Weight</th>
-              <th className="py-1 font-normal">Each side</th>
+              {barbell && <th className="py-1 font-normal">Each side</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
@@ -226,7 +229,7 @@ function Percentages({ max }: { max: number }) {
               <tr key={row.percent}>
                 <td className="py-1.5">{row.percent}%</td>
                 <td className="py-1.5 font-semibold">{`${formatWeight(row.weight)} ${unitLabel()}`}</td>
-                <td className="py-1.5 text-muted">{row.plates.length ? row.plates.join(' · ') : 'bar'}</td>
+                {barbell && <td className="py-1.5 text-muted">{row.plates.length ? row.plates.join(' · ') : 'bar'}</td>}
               </tr>
             ))}
           </tbody>

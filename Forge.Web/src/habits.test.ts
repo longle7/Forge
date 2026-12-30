@@ -43,6 +43,22 @@ it('streaks count back from today, waiting on today, skipping unscheduled days',
   expect(habitStreak(stretch, '2026-10-10')).toBe(0)
 })
 
+// Regression: a new target or other weekdays counted for every day before the change, too, and a long streak was gone.
+it('goes by the target and weekdays each day had', () => {
+  const since = (day: string, was: { dailyTarget: number; days: number }) => ({ before: [{ until: day, ...was }] })
+  const harder = { ...water, dailyTarget: 10, ...since('2026-10-11', water) }
+  expect(doneOn(harder, '2026-10-10')).toBe(true) // 8 of 8 then
+  expect(habitStreak(harder, '2026-10-11')).toBe(1) // 8 of 10 today, not done yet
+  const easier = { ...water, dailyTarget: 5, ...since('2026-10-11', water) }
+  expect(habitStreak(easier, '2026-10-11')).toBe(2) // 5 of 8 on 10/9 was short, and still is
+  const daily = { ...stretch, days: 127, ...since('2026-10-08', stretch) }
+  expect(habitStreak(daily, '2026-10-08')).toBe(2) // Tuesday 10/6 wasn't one of its days yet
+  expect(completion(daily, '2026-10-05', '2026-10-09')).toEqual({ done: 2, scheduled: 3 })
+  // Twice changed: 10/6 to 10/8 went by the first rule, 10/9 by the second.
+  const twice = { ...water, dailyTarget: 1, before: [{ until: '2026-10-09', dailyTarget: 9, days: 127 }, { until: '2026-10-10', dailyTarget: 5, days: 127 }] }
+  expect(['2026-10-08', '2026-10-09', '2026-10-10'].map((day) => doneOn(twice, day))).toEqual([false, true, true])
+})
+
 it('today lists active scheduled habits and how many are done', () => {
   expect(today([water, stretch, { ...water, id: 'old', archived: true }], '2026-10-12')).toMatchObject({ due: [water, stretch], done: 0 })
   expect(today([water, stretch], '2026-10-11').done).toBe(1) // Sunday: only water is due, and it's done

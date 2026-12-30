@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { deleteRoutine, getExercises, getPlan, getRoutines, getWorkouts, isCardio, type PlanDay, type Routine, type Workout } from '../api'
 import { Card, dangerButton, DayDot, Group, Notice, Page, plainButton, primaryButton, SectionTitle, Sheet, Status, tintedButton, WorkoutRow } from '../components'
-import { addDays, DAY_NAMES, localDate, weekday } from '../dates'
+import { addDays, DAY_NAMES, localDate, weekday, workoutStart } from '../dates'
 import { emptyDraft, loadDraft, planDraft, repeatDraft, routineDraft, saveDraft, useStartWorkout, type Draft } from '../draft'
 import { Icon } from '../icons'
-import { planFor, workedOut } from '../plan'
+import { planFor, planToShow, workedOut } from '../plan'
 import { dayLink, DOT_LABELS, weekStatuses } from '../progress'
 import { failure, useAction, useNow, usePolling } from '../usePolling'
 import { exerciseNames, filterWorkouts, formatDay, formatTime, groupSets, personalRecords, plural, setsSummary } from '../workouts'
@@ -32,7 +32,7 @@ export default function WorkoutsPage() {
 
       <SectionTitle title="This Week" />
       <Group>
-        <WeekStrip plan={plan.data ?? []} workouts={workouts.data ?? []} today={today} />
+        <WeekStrip plan={planToShow(plan.data)} workouts={workouts.data ?? []} today={today} />
       </Group>
 
       <Routines />
@@ -101,6 +101,7 @@ function WeekStrip({ plan, workouts, today }: { plan: PlanDay[]; workouts: Worko
 /** Your routines, by name, each with its exercises, and New Routine. A tap opens one to start, edit, or delete. */
 function Routines() {
   const routines = usePolling(getRoutines, '/routines')
+  const workouts = usePolling(getWorkouts, '/workouts') // here, not in the sheet, so they've loaded before you can start one
   const exercises = usePolling(getExercises, '/exercises')
   const [openId, setOpenId] = useState<string>()
   const names = new Map(exercises.data?.map((e) => [e.id, e.name]))
@@ -123,13 +124,13 @@ function Routines() {
           ))}
         </Group>
       )}
-      {open && <RoutineSheet routine={open} names={names} onChanged={routines.reload} onClose={() => setOpenId(undefined)} />}
+      {open && <RoutineSheet routine={open} workouts={workouts.data ?? []} names={names} onChanged={routines.reload} onClose={() => setOpenId(undefined)} />}
     </section>
   )
 }
 
 /** A routine's exercises and sets, with Start, Edit (its name and exercises), and Delete. */
-function RoutineSheet({ routine, names, onChanged, onClose }: { routine: Routine; names: Map<number, string>; onChanged: () => void; onClose: () => void }) {
+function RoutineSheet({ routine, workouts, names, onChanged, onClose }: { routine: Routine; workouts: Workout[]; names: Map<number, string>; onChanged: () => void; onClose: () => void }) {
   const startWorkout = useStartWorkout()
   const { busy, error, setError, run } = useAction()
   const exercises = groupSets(routine.sets).map((group) => ({ name: names.get(group.exerciseId) ?? 'Exercise', sets: setsSummary(group.sets) }))
@@ -156,7 +157,7 @@ function RoutineSheet({ routine, names, onChanged, onClose }: { routine: Routine
         </ol>
       </Card>
       {error && <Notice>{error}</Notice>}
-      <button onClick={() => setError(startWorkout(routineDraft(routine)))} className={primaryButton}>
+      <button onClick={() => setError(startWorkout(routineDraft(routine, workouts)))} className={primaryButton}>
         <Icon name="play" className="size-5 fill-current" />
         Start {routine.name}
       </button>
@@ -201,7 +202,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
   }
   const eyebrow = (text: string) => <p className="text-[13px] font-semibold tracking-wide text-coral-ink uppercase">{text}</p>
   const routineButtons = firstRoutines.map((routine) => (
-    <button key={routine.id} onClick={() => start(routineDraft(routine))} className={`mt-2 w-full ${tintedButton}`}>
+    <button key={routine.id} onClick={() => start(routineDraft(routine, workouts.data ?? []))} className={`mt-2 w-full ${tintedButton}`}>
       <Icon name="play" className="size-5 fill-current" />
       Start {routine.name}
     </button>
@@ -219,7 +220,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
         {eyebrow(draft.editing ? 'Editing' : 'In progress')}
         <p className="mt-0.5 text-[22px] font-bold">{draft.name}</p>
         <p className="text-[15px] text-muted">
-          {draft.editing ? formatDay(draft.startedAt) : `Started ${formatTime(draft.startedAt)}`} ·{' '}
+          {draft.editing ? formatDay(workoutStart(draft)) : `Started ${formatTime(draft.startedAt)}`} ·{' '}
           {plural(draft.exercises.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0), 'set')} done
         </p>
         <button onClick={() => navigate('/workouts/active')} className={`mt-4 ${primaryButton}`}>
@@ -263,7 +264,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
     )
   }
 
-  if (plan.data?.length) {
+  if (planToShow(plan.data).length) {
     const next = [1, 2, 3, 4, 5, 6].map((n) => addDays(today, n)).find((day) => planFor(plan.data, day)) ?? today
     const nextPlan = planFor(plan.data, next)
     return (
@@ -291,7 +292,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
         Start Workout
       </button>
       {last && (
-        <button onClick={() => start(repeatDraft(last))} className={`mt-2 w-full ${tintedButton}`}>
+        <button onClick={() => start(repeatDraft(last, workouts.data ?? []))} className={`mt-2 w-full ${tintedButton}`}>
           <Icon name="repeat" className="size-5" />
           <span className="truncate">Repeat {last.name}</span>
         </button>

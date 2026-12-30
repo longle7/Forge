@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { builtInExercises } from './builtInExercises'
+import { localDate, localTime } from './dates'
 import { get, set, update } from './store'
 
 // What Forge keeps: the shapes saved on the phone (store.ts), the same as the old server's JSON.
@@ -28,6 +29,7 @@ export interface Workout {
   id: string // made up by the app when the workout starts (see draft.ts); Apple Health's own ID for a Watch workout
   name: string
   startedAt: string // ISO, UTC
+  startedLocal?: string // the same by the clock where it was done, "2026-10-10T18:05" (see workoutStart); older ones have none
   finishedAt: string
   sets: WorkoutSet[] // in the order they were done; none for a Watch strength session (the Watch doesn't record sets)
   source?: 'forge' | 'health' // 'health': brought in from Apple Health (see health.ts)
@@ -109,6 +111,7 @@ export interface Habit {
   archived: boolean
   createdAt: string
   checks: { date: string; count: number }[]
+  before?: { until: string; dailyTarget: number; days: number }[] // what it asked for before each change, oldest first, until (not on) that day
 }
 
 export type HabitInput = Pick<Habit, 'name' | 'emoji' | 'dailyTarget' | 'days' | 'archived'>
@@ -119,6 +122,7 @@ export interface PlanDay {
   name: string // "Push Day"
   createdAt: string // when it was first planned
   exercises: PlanExercise[]
+  until?: string // "YYYY-MM-DD", the day it became a rest day again: it's kept, so the weeks before keep the plan they had
 }
 
 export interface PlanExercise {
@@ -178,6 +182,7 @@ export interface FoodEntry extends Nutrition, Micros {
   date: string // YYYY-MM-DD it counts toward
   meal: Meal
   name: string
+  brand?: string // a product's: two brands of a food are two foods
   serving: string // "1 cup (227 g)"
   servings: number
   source: 'manual' | 'search' | 'label' | 'photo' | 'voice'
@@ -208,11 +213,12 @@ export interface FoodPortion {
   grams: number
 }
 
-/** A day's calories and protein (what Progress charts). */
+/** A day's calories and protein (what Progress charts), and the meals you logged something at. */
 export interface DayTotals {
   date: string
   calories: number
   protein: number
+  meals?: Meal[] // only from getFoodDays
 }
 
 /**
@@ -277,13 +283,20 @@ export const getWorkouts = async () => [...get('workouts')].sort((a, b) => b.sta
 export async function saveWorkout(id: string, input: WorkoutInput): Promise<Workout> {
   const existing = get('workouts').find((w) => w.id === id)
   const { source, activity, activeCalories, avgHeartRate, maxHeartRate, heartRate } = input.source === 'health' || !existing ? input : existing
-  const workout: Workout = { ...input, id, name: input.name.trim() || 'Workout', source: source ?? 'forge', activity, activeCalories, avgHeartRate, maxHeartRate, heartRate }
+  const start = new Date(input.startedAt)
+  // An edit keeps the one it had, wherever you are by then.
+  // ponytail: a Watch workout that only comes in after a flight goes by the clock there; Health's HKTimeZone has its own.
+  const startedLocal = existing?.startedAt === input.startedAt ? existing.startedLocal : `${localDate(start)}T${localTime(start)}`
+  const workout: Workout = { ...input, startedLocal, id, name: input.name.trim() || 'Workout', source: source ?? 'forge', activity, activeCalories, avgHeartRate, maxHeartRate, heartRate }
   await update('workouts', (list) => upsert(list, (w) => w.id === id, workout))
   return workout
 }
 export const deleteWorkout = (id: string) => update('workouts', (list) => list.filter((w) => w.id !== id))
-/** Adds Apple Health's calories and heart rate to a workout you logged in Forge (the Watch recorded it too). */
-export async function saveWorkoutHealth(id: string, health: WorkoutHealth): Promise<Workout> {
+/**
+ * Adds Apple Health's calories and heart rate to a workout you logged in Forge (the Watch recorded it too), and `sets`
+ * with a distance or time you left out.
+ */
+export async function saveWorkoutHealth(id: string, health: WorkoutHealth & { sets?: WorkoutSet[] }): Promise<Workout> {
   const existing = get('workouts').find((w) => w.id === id)
   if (!existing) throw notFound()
   const workout = { ...existing, ...health }
@@ -298,22 +311,36 @@ export async function saveProfile(profile: Profile): Promise<Profile> {
   return profile
 }
 
-/** The planned weekdays, Sunday first; one that isn't listed is a rest day. */
+/** The planned weekdays, Sunday first, with those made rest days since. plan.ts says which count on a day. */
 export const getPlan = async () => [...get('plan')].sort((a, b) => a.dayOfWeek - b.dayOfWeek)
 export async function savePlanDay(day: number, plan: { name: string; exercises: PlanExercise[] }): Promise<PlanDay> {
-  const existing = get('plan').find((d) => d.dayOfWeek === day)
+  const planned = (d: PlanDay) => d.dayOfWeek === day && !d.until
+  const existing = get('plan').find(planned)
   const planDay = { dayOfWeek: day, name: plan.name.trim(), exercises: plan.exercises, createdAt: existing?.createdAt ?? new Date().toISOString() }
-  await update('plan', (list) => upsert(list, (d) => d.dayOfWeek === day, planDay))
+  await update('plan', (list) => upsert(list, planned, planDay))
   return planDay
 }
-export const makeRestDay = (day: number) => update('plan', (list) => list.filter((d) => d.dayOfWeek !== day))
+/** Ends a weekday's plan today, leaving the weeks before as they were. One planned only today just goes. */
+export const makeRestDay = (day: number) => {
+  const today = localDate(new Date())
+  return update('plan', (list) =>
+    list
+      .map((d) => (d.dayOfWeek === day && !d.until ? { ...d, exercises: [], until: today } : d))
+      .filter((d) => d.until !== localDate(new Date(d.createdAt))),
+  )
+}
 
 /** Every habit, archived ones too, in the order they were added. */
 export const getHabits = async () => [...get('habits')].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-/** Creates the habit or updates it; its check-offs stay. */
+/** Creates the habit or updates it; its check-offs stay, and the days so far go by the target and weekdays they had. */
 export async function saveHabit(id: string, input: HabitInput): Promise<Habit> {
   const existing = get('habits').find((h) => h.id === id)
-  const habit = { ...(existing ?? { id, createdAt: new Date().toISOString(), checks: [] }), ...input, name: input.name.trim(), emoji: input.emoji.trim() }
+  const today = localDate(new Date())
+  let before = existing?.before
+  // Changed again the same day, the first change says all there is to: what it asked for until today.
+  if (existing && (existing.dailyTarget !== input.dailyTarget || existing.days !== input.days) && before?.at(-1)?.until !== today)
+    before = [...(before ?? []), { until: today, dailyTarget: existing.dailyTarget, days: existing.days }]
+  const habit = { ...(existing ?? { id, createdAt: new Date().toISOString(), checks: [] }), ...input, name: input.name.trim(), emoji: input.emoji.trim(), before }
   await update('habits', (list) => upsert(list, (h) => h.id === id, habit))
   return habit
 }
@@ -376,11 +403,11 @@ export const getFoodLog = async (date: string) => get('foodLog').filter((f) => f
 /** Each day's totals from `from` to `to`, oldest first (days with nothing logged are left out). */
 export const foodDaysPath = (from: string, to: string) => `/food-log/days?from=${from}&to=${to}`
 export async function getFoodDays(from: string, to: string): Promise<DayTotals[]> {
-  const days = new Map<string, DayTotals>()
+  const days = new Map<string, Required<DayTotals>>()
   for (const f of get('foodLog')) {
     if (f.date < from || f.date > to) continue
-    const day = days.get(f.date) ?? { date: f.date, calories: 0, protein: 0 }
-    days.set(f.date, { date: f.date, calories: day.calories + f.calories * f.servings, protein: day.protein + f.protein * f.servings })
+    const day = days.get(f.date) ?? { date: f.date, calories: 0, protein: 0, meals: [] }
+    days.set(f.date, { date: f.date, calories: day.calories + f.calories * f.servings, protein: day.protein + f.protein * f.servings, meals: [...new Set([...day.meals, f.meal])] })
   }
   return [...days.values()].sort((a, b) => a.date.localeCompare(b.date))
 }
@@ -391,7 +418,7 @@ export async function getFoodDays(from: string, to: string): Promise<DayTotals[]
 export async function getRecentFoods(): Promise<FoodEntry[]> {
   const foods = new Map<string, FoodEntry>()
   for (const entry of get('foodLog').slice(-RECENT_ENTRIES).reverse()) {
-    const key = `${entry.name.toLowerCase()}\n${entry.serving.toLowerCase()}`
+    const key = `${entry.name}\n${entry.brand ?? ''}\n${entry.serving}`.toLowerCase()
     const food = foods.get(key) ?? (foods.size < RECENT_FOODS ? { ...entry, timesLogged: {} } : undefined)
     if (food) foods.set(key, { ...food, timesLogged: { ...food.timesLogged, [entry.meal]: (food.timesLogged?.[entry.meal] ?? 0) + 1 } })
   }
@@ -415,7 +442,7 @@ export interface SavedMeal {
 }
 
 /** A food in a saved meal: a food log entry without its day and meal. */
-export type MealItem = Pick<FoodEntry, 'name' | 'serving' | 'servings' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'sodium'>
+export type MealItem = Pick<FoodEntry, 'name' | 'brand' | 'serving' | 'servings' | 'calories' | 'protein' | 'carbs' | 'fat' | 'fiber' | 'sugar' | 'sodium'>
 
 /** By name. */
 export const getSavedMeals = async () => byName(get('savedMeals'))
@@ -431,6 +458,7 @@ export interface Routine {
   id: string // made up by the app
   name: string
   sets: WorkoutSet[] // exercise by exercise, as in a workout
+  editedAt?: string // ISO, when you last changed it by hand or did the workout it's from: its own weights count until you next do it (currentRoutine)
 }
 
 /** By name. */

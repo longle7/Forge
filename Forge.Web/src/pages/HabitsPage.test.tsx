@@ -100,6 +100,13 @@ describe('the Habits page', () => {
     fireEvent.click(await button('Save'))
     expect((await button(/Read 10 pages/)).textContent).toContain('2-day streak')
     await savedHabits([{ ...READ, name: 'Read 10 pages' }])
+
+    // Twice a day from today on: the days before were done with once.
+    fireEvent.click(await button(/Read 10 pages/))
+    fireEvent.click(await button('More times a day'))
+    fireEvent.click(await button('Save'))
+    await waitFor(async () => expect((await button(/Read 10 pages/)).textContent).toContain('2 a day · Every day2-day streak3 of 4 days'))
+    await savedHabits([{ ...READ, name: 'Read 10 pages', dailyTarget: 2, before: [{ until: day(18), dailyTarget: 1, days: 127 }] }])
   })
 
   it('archives a habit, which takes it off Time Out but keeps its history, and brings it back', async () => {

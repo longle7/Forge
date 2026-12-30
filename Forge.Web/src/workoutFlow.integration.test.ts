@@ -41,6 +41,31 @@ beforeEach(async () => {
 })
 afterEach(() => vi.useRealTimers())
 
+// Regression: past weeks were judged by today's plan, so planning a Tuesday ended a streak of three weeks, and making
+// Monday a rest day took every Monday out of the planned days in a row.
+it('keeps your streaks when you change your plan', async () => {
+  vi.setSystemTime(new Date(at('2026-11-23', 8))) // a Monday
+  const fullBody = { name: 'Full body', exercises: [] }
+  for (const day of [1, 3, 5]) await api.savePlanDay(day, fullBody)
+  for (const day of ['11-23', '11-25', '11-27', '11-30', '12-02', '12-04', '12-07', '12-09', '12-11', '12-14', '12-16']) await finish(draftOn(`2026-${day}`, [lift(BENCH, [[135, 8]])]))
+  vi.setSystemTime(new Date(at(TODAY, 18)))
+  const streaks = async () => {
+    await openStore() // as at the next launch
+    const [workouts, plan] = await Promise.all([api.getWorkouts(), api.getPlan()])
+    return { weeks: weeklyStreak(workouts, plan, TODAY), longest: achievementStats(workouts, plan).longestStreak, days: streak(plan, workouts, TODAY) }
+  }
+  const kept = { weeks: 3, longest: 3, days: 11 }
+  expect(await streaks()).toEqual(kept)
+  await api.savePlanDay(2, fullBody)
+  expect(await streaks()).toEqual(kept)
+  await api.makeRestDay(1)
+  expect(await streaks()).toEqual(kept)
+  // Clearing the whole plan to make another: the weeks so far still count.
+  for (const day of [2, 3, 5]) await api.makeRestDay(day)
+  for (const day of [1, 4]) await api.savePlanDay(day, fullBody)
+  expect(await streaks()).toEqual({ ...kept, weeks: 4, longest: 4 }) // two days are enough this week now, and it has them
+})
+
 describe('a workout from start to finish, then edited and deleted', () => {
   // Mon and Thu, two weeks running. The last one, today, is logged in the test.
   async function history() {
@@ -92,10 +117,10 @@ describe('a workout from start to finish, then edited and deleted', () => {
     )
 
     // Next bench session: the warm-up as last time, then 5 lb more, since every working rep was hit.
-    const next = repeatDraft(saved, new Date(at('2026-12-21')))
+    const next = repeatDraft(saved, workouts, new Date(at('2026-12-21')))
     const bench = next.exercises[0]
     const suggest = (index: number) =>
-      suggestWeight({ history: recentSessions(workouts, BENCH, undefined, 3), today: [], index, sets: bench.sets, legs: false })
+      suggestWeight({ history: recentSessions(workouts, BENCH, 3), today: [], index, sets: bench.sets, legs: false })
     expect(suggest(0)).toMatchObject({ weight: 225, reason: 'warm-up, as last time' })
     expect(suggest(1)).toMatchObject({ weight: 150, reps: 8, reason: 'every rep last time' })
   })
@@ -128,7 +153,7 @@ describe('a workout from start to finish, then edited and deleted', () => {
     expect(streak(plan, workouts, TODAY)).toBe(3)
     expect(weeklyStreak(workouts, plan, TODAY)).toBe(1) // this week isn't met yet; last week was
     expect(achievementStats(workouts, plan)).toMatchObject({ workouts: 3, prs: 2, longestStreak: 1 })
-    expect(recentSessions(workouts, BENCH, undefined, 1)[0].map((s) => s.weight)).toEqual([140, 140, 140])
+    expect(recentSessions(workouts, BENCH, 1)[0].map((s) => s.weight)).toEqual([140, 140, 140])
   })
 })
 
@@ -167,7 +192,7 @@ describe('set kinds, supersets and routines', () => {
     expect(stored).toEqual(JSON.parse(JSON.stringify(routine)))
     expect(stored.name).toBe('Push A')
 
-    const draft = routineDraft(stored, new Date(at('2026-12-17')))
+    const draft = routineDraft(stored, await api.getWorkouts(), new Date(at('2026-12-17')))
     expect(draft).toMatchObject({ name: 'Push A', routineId: routine.id })
     expect(draft.exercises.flatMap((e) => e.sets.map((s) => s.done))).not.toContain(true)
     expect(draft.exercises[2].sets.map((s) => s.weight)).toEqual(['30', '20', '20']) // each set's own weight
@@ -183,7 +208,7 @@ describe('set kinds, supersets and routines', () => {
 
   it('leaves a set with no weight in a routine for the gym, and saves it as bodyweight if left empty', async () => {
     const routine = await api.saveRoutine('r', { name: 'Raises', sets: [{ exerciseId: LATERAL, weight: 0, reps: 15 }, { exerciseId: LATERAL, weight: 15, reps: 12 }] })
-    const draft = routineDraft(routine)
+    const draft = routineDraft(routine, [])
     expect(draft.exercises[0].sets.map((s) => s.weight)).toEqual(['', '15'])
     draft.exercises[0].sets.forEach((s) => (s.done = true))
     expect((await finish(draft)).sets.map((s) => s.weight)).toEqual([0, 15])
@@ -232,7 +257,7 @@ describe('kilograms, kept in pounds', () => {
     // Eight weeks of taking the hint: the weight field left empty, filled from the suggestion as the set is checked off.
     for (let week = 1; week <= 8; week++) {
       const sets: DraftSet[] = [{ weight: '', reps: '8', done: false }]
-      const hint = suggestWeight({ history: recentSessions(await api.getWorkouts(), BENCH, undefined, 3), today: [], index: 0, sets, legs: false })!
+      const hint = suggestWeight({ history: recentSessions(await api.getWorkouts(), BENCH, 3), today: [], index: 0, sets, legs: false })!
       await finish(draftOn(addDays('2026-10-19', 7 * week), [{ exerciseId: BENCH, sets: [{ ...sets[0], weight: String(hint.weight), done: true }] }]))
     }
     const [latest] = await api.getWorkouts()
@@ -260,8 +285,8 @@ describe('kilograms, kept in pounds', () => {
 
   it('suggests the next weight a 2.5 kg step up', async () => {
     const workout = await finish(draftOn('2026-12-14', [lift(BENCH, [60, 60, 60].map((kg) => [Number(fromInputText(String(kg))), 8]))]))
-    const draft = repeatDraft(workout)
-    const next = suggestWeight({ history: recentSessions(await api.getWorkouts(), BENCH, undefined, 3), today: [], index: 0, sets: draft.exercises[0].sets, legs: false })
+    const draft = repeatDraft(workout, [workout])
+    const next = suggestWeight({ history: recentSessions(await api.getWorkouts(), BENCH, 3), today: [], index: 0, sets: draft.exercises[0].sets, legs: false })
     expect(toDisplay(next!.weight)).toBe(62.5)
   })
 })

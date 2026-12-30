@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { getWorkouts, type Workout } from '../api'
 import { Group, Page, Segmented, Status, tintedButton, WorkoutRow } from '../components'
-import { parseDate, realDay } from '../dates'
+import { parseDate, realDay, workoutStart } from '../dates'
 import { healthConnected } from '../health'
 import { Icon } from '../icons'
 import { failure, usePolling } from '../usePolling'
@@ -42,7 +42,7 @@ export default function HistoryPage() {
   // Newest first, so each month's workouts come one after another and the months stay in order.
   const months = new Map<string, Workout[]>()
   for (const workout of shown) {
-    const title = month(workout.startedAt)
+    const title = month(workoutStart(workout))
     months.set(title, [...(months.get(title) ?? []), workout])
   }
 

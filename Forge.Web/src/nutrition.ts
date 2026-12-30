@@ -213,11 +213,12 @@ export function measuredFood<T extends Nutrition & Micros & { serving: string; g
   }
 }
 
-/** What a search result's row says under its name: its brand and serving, and for an AI food, where its numbers came from. */
-export const foodDetail = (food: FoodResult) => [food.brand, food.serving, food.ai && food.source].filter(Boolean).join(' · ')
+/** What a food's row says under its name: its brand, how much, and for an AI food, where its numbers came from. */
+export const foodDetail = (food: Pick<FoodResult, 'serving' | 'ai' | 'source'> & { brand?: string | null; servings?: number }) =>
+  [food.brand, servingLabel(food), food.ai && food.source].filter(Boolean).join(' · ')
 
 /** "1 cup", or "2 × 1 cup" */
-export const servingLabel = (food: { serving: string; servings: number }) => (food.servings === 1 ? food.serving : `${food.servings} × ${food.serving}`)
+export const servingLabel = ({ serving, servings = 1 }: { serving: string; servings?: number }) => (servings === 1 ? serving : `${servings} × ${serving}`)
 
 const DAY_MS = 86_400_000
 const dayNumber = (day: string) => Math.round(parseDate(day).getTime() / DAY_MS)
@@ -266,23 +267,40 @@ export function calorieAdherence(days: DayTotals[], profile: Profile, plan: Plan
   return { logged: logged.length, onTarget: onTarget.size, protein: logged.filter((d) => d.protein >= goals(d.date).protein * 0.9).length, streak }
 }
 
+const averageCalories = (days: DayTotals[]) => days.reduce((sum, d) => sum + d.calories, 0) / days.length
+
+/** The logged days that look half logged: below your average, and without a breakfast, lunch, or dinner you log on most days. */
+function halfLogged(logged: DayTotals[]): DayTotals[] {
+  const average = averageCalories(logged)
+  const usual = (['breakfast', 'lunch', 'dinner'] as const).filter((meal) => logged.filter((d) => d.meals?.includes(meal)).length > logged.length / 2)
+  return logged.filter((d) => d.calories < average && usual.some((meal) => !d.meals?.includes(meal)))
+}
+
+/** The most one suggestion changes your goal by: 3 weeks of food and weigh-ins are a rough guide. */
+const GOAL_STEP = 200
+
 /**
- * The calorie goal your own numbers point to: over the 3 weeks before today, your maintenance is about what you ate on
- * average less your weight change (3,500 kcal a pound), then your goal's deficit or surplus is applied (500 kcal a day
- * per pound a week). Undefined until you've logged food on 14 of those days with a weight trend, or when it's within
- * 75 kcal of your goal already.
- * ponytail: days you logged only part of what you ate pull the average down; a "this day is complete" mark would fix it.
+ * The calorie goal your own numbers point to (`target`): over the 3 weeks before today, your maintenance is about what
+ * you ate on average less your weight change (3,500 kcal a pound), then your goal's deficit or surplus is applied (500
+ * kcal a day per pound a week). `suggested` is the next step there. Days that look half logged would pull the average
+ * down, so they're `leftOut`, but for the ones you said count (`counted`, their dates). Undefined until you've logged
+ * food on 14 other days with a weight trend, or when the target is within 75 kcal of your goal already.
  */
-export function adaptiveCalories(days: DayTotals[], weighIns: WeighIn[] | undefined, profile: Profile, today: string):
-  { average: number; trend: number; maintenance: number; suggested: number } | undefined {
+export function adaptiveCalories(days: DayTotals[], weighIns: WeighIn[] | undefined, profile: Profile, today: string, counted: string[] = []):
+  { average: number; trend: number; maintenance: number; target: number; suggested: number; leftOut: DayTotals[] } | undefined {
   const since = addDays(today, -21)
-  const logged = days.filter((d) => d.date >= since && d.date < today && d.calories > 0)
+  const all = days.filter((d) => d.date >= since && d.date < today && d.calories > 0)
+  const leftOut = halfLogged(all).filter((d) => !counted.includes(d.date))
+  const logged = all.filter((d) => !leftOut.includes(d))
   const trend = weightTrend(weighIns, addDays(today, -1), 21)
   if (logged.length < 14 || trend === undefined) return undefined
-  const average = logged.reduce((sum, d) => sum + d.calories, 0) / logged.length
+  const average = averageCalories(logged)
   const maintenance = Math.round((average - (trend / 7) * 3500) / 10) * 10
-  const suggested = Math.max(calorieFloor(profile.sex), Math.round((maintenance + plannedTrend(profile) * 500) / 10) * 10)
-  return Math.abs(suggested - profile.calorieGoal) < 75 ? undefined : { average: Math.round(average), trend, maintenance, suggested }
+  const floor = calorieFloor(profile.sex)
+  const target = Math.max(floor, Math.round((maintenance + plannedTrend(profile) * 500) / 10) * 10)
+  if (Math.abs(target - profile.calorieGoal) < 75) return undefined
+  const suggested = Math.max(floor, Math.min(profile.calorieGoal + GOAL_STEP, Math.max(profile.calorieGoal - GOAL_STEP, target)))
+  return { average: Math.round(average), trend, maintenance, target, suggested, leftOut }
 }
 
 /** Fiber, sugar, and sodium: their units, and the profile setting that's a goal (fiber, at least) or a limit (at most). */

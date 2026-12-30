@@ -16,11 +16,14 @@ type Kind = 'label' | 'meal' | 'voice'
 const TITLES: Record<Kind, string> = { label: 'Scan a Label', meal: 'Snap a Meal', voice: 'Say a Meal' }
 const ICONS: Record<Kind, IconName> = { label: 'camera', meal: 'sparkles', voice: 'mic' }
 const READING: Record<Kind, string> = { label: 'Reading the label…', meal: 'Looking at your plate…', voice: 'Working out what you ate…' }
-// A scanned food while you check it: every number is text, so a field can be cleared and retyped.
-type Item = { name: string; serving: string; servings: string; calories: string; protein: string; carbs: string; fat: string; fiber: string; sugar: string; sodium: string }
+// A scanned food while you check it: every number is text, so a field can be cleared and retyped. `id` is its entry's, so
+// a save that fails and is tried again is the same entry, not a second.
+type Item = { id: string; name: string; brand?: string | null; serving: string; servings: string; calories: string; protein: string; carbs: string; fat: string; fiber: string; sugar: string; sodium: string }
 
 const toItem = (food: ScannedFood): Item => ({
+  id: randomId(),
   name: food.name,
+  brand: food.brand,
   serving: food.serving,
   servings: String(food.servings ?? 1),
   calories: String(food.calories),
@@ -43,8 +46,10 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
   const [step, setStep] = useState<{ kind: Kind; at: 'speaking' | 'consent' | 'reading' | 'review'; input?: File | string; items?: Item[] }>()
   const [error, setError] = useState<string>()
   const hasKey = useHasClaudeKey()
+  const scans = useRef(0) // goes up with each scan and with Cancel, so an answer that comes after either is dropped
 
   const read = async (kind: Kind, input: File | string) => {
+    const scan = ++scans.current
     setError(undefined)
     setStep({ kind, at: 'reading' })
     try {
@@ -52,8 +57,10 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
         typeof input === 'string' ? await readMeal(input)
         : kind === 'label' ? [await readLabel(input)]
         : await scanMeal(await shrinkPhoto(input))
+      if (scan !== scans.current) return
       setStep({ kind, at: 'review', items: foods.map(toItem) })
     } catch (e) {
+      if (scan !== scans.current) return
       // Say a Meal goes back to what you said, so it can be fixed and tried again.
       setStep(typeof input === 'string' ? { kind, at: 'speaking', input } : undefined)
       setError((e as Error).message)
@@ -67,6 +74,7 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
     if (photo) readOrAsk(kind, photo)
   }
   const close = () => {
+    scans.current++
     setStep(undefined)
     setError(undefined)
   }
@@ -94,8 +102,9 @@ export function ScanFlow({ date, meal, onLogged }: { date: string; meal: Meal; o
         <Sheet title={step.kind === 'voice' ? 'Voice Logging' : 'Photo Logging'} onClose={close}>
           <p>
             {step.kind === 'voice'
-              ? "To work out what you ate, Forge sends what you said, as text, to Anthropic's Claude. It isn't stored: only the foods you choose to log are saved."
-              : "To read a label or recognize your food, Forge sends the photo to Anthropic's Claude. The photo isn't stored: only the foods you choose to log are saved."}
+              ? "To work out what you ate, Forge sends what you said, as text, to Anthropic's Claude."
+              : "To read a label or recognize your food, Forge sends the photo to Anthropic's Claude."}{' '}
+            Forge keeps only the foods you choose to log, and Anthropic normally deletes what it was sent within 30 days.
           </p>
           <button
             onClick={() => {
@@ -270,10 +279,11 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
     if (items.some((item) => !(number(item.servings) > 0))) return setError('Each food needs a number of servings.')
     await run(async () => {
       for (const item of items) {
-        await saveFoodEntry(randomId(), {
+        await saveFoodEntry(item.id, {
           date,
           meal,
           name: item.name.trim() || (kind === 'label' ? 'Scanned food' : 'Food'),
+          brand: item.brand ?? undefined,
           serving: item.serving.trim() || '1 serving',
           servings: number(item.servings),
           calories: number(item.calories),
@@ -301,13 +311,15 @@ function Review({ kind, initial, date, meal, onLogged, onClose }: { kind: Kind; 
         {items.map((item, i) => (
           <div key={i} className="space-y-2 rounded-2xl bg-surface p-3">
             <div className="flex items-center gap-2">
-              <input value={item.name} onChange={(e) => change(i, { name: e.target.value })} placeholder="Name this food" aria-label="Food name" className={`${field} font-semibold`} />
+              {/* Renamed, it's another food, so not that brand's. */}
+              <input value={item.name} onChange={(e) => change(i, { name: e.target.value, brand: undefined })} placeholder="Name this food" aria-label="Food name" className={`${field} font-semibold`} />
               {items.length > 1 && (
                 <button onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label={`Remove ${item.name || 'this food'}`} className="grid size-11 shrink-0 place-items-center rounded-xl text-muted active:bg-fill">
                   <Icon name="trash" className="size-5" />
                 </button>
               )}
             </div>
+            {item.brand && <p className="text-[13px] text-muted">{item.brand}</p>}
             <div className="grid grid-cols-[1fr_6rem] items-end gap-2">
               <label className="block">
                 <span className="text-[13px] text-muted">Serving</span>

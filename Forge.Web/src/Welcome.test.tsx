@@ -55,10 +55,16 @@ describe('ErrorBoundary', () => {
     expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeTruthy()
     expect(screen.getByText(/Your workout in progress is still saved/)).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('link', { name: 'Go Home' }))
-    expect(screen.queryByRole('heading', { name: 'Something went wrong' })).toBeNull()
+    // Go Home loads the app again: when Home is what crashed, going from Home to Home would change nothing. (jsdom loads
+    // no pages, so what counts is that the tap is left to the browser: fireEvent gives false for a prevented event.)
+    const home = screen.getByRole('link', { name: 'Go Home' })
+    expect(home.getAttribute('href')).toBe('/')
+    expect(fireEvent.click(home)).toBe(true)
+
     // The tab bar was never part of the crash.
-    expect(screen.getByRole('link', { name: 'Workouts' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: 'Workouts' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Workouts' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Something went wrong' })).toBeNull()
     vi.mocked(console.error).mockRestore()
   })
 })

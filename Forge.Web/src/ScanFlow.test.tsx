@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FoodEntry } from './api'
 import { describeMeal, scanLabel, type ScannedFood } from './claude'
 import type { TextBox } from './labelParse'
 import { BarcodeScanner, shrinkPhoto } from './photo'
+import { food, fullPhone, reopenApp, saved } from './seed.testutil'
 import { get } from './store'
 import { openApp } from './testUi'
 
@@ -40,11 +42,12 @@ const FROM_CLAUDE: ScannedFood = { name: 'Granola bar', serving: '1 bar (40g)', 
 
 const field = (sheet: HTMLElement, name: string) => (within(sheet).getByRole('textbox', { name }) as HTMLInputElement).value
 
-async function open({ key = false, consent = true } = {}) {
+async function open({ key = false, consent = true, foodLog = [] as FoodEntry[] } = {}) {
   await openApp('/calories/add?meal=snack', {
     seed: () => {
+      saved({ foodLog })()
       if (key) localStorage.setItem('forge.claudeKey', 'sk-ant-test')
-      if (consent) localStorage.setItem('forge.scanConsent', '1')
+      if (consent) localStorage.setItem('forge.scanConsent', '2')
     },
   })
 }
@@ -126,13 +129,24 @@ describe('Scan a Label', () => {
     expect(BarcodeScanner.readText).not.toHaveBeenCalled()
     fireEvent.click(within(consent).getByRole('button', { name: 'Continue' }))
     expect(await screen.findByRole('dialog', { name: 'Check and Log' })).toBeTruthy()
-    expect(localStorage.getItem('forge.scanConsent')).toBe('1')
+    expect(localStorage.getItem('forge.scanConsent')).toBe('2')
+  })
+
+  it('asks again if you agreed before it said how long Anthropic keeps the photo, as the policy does too', async () => {
+    vi.mocked(BarcodeScanner.readText).mockResolvedValue({ boxes: CLEAR_LABEL })
+    await open({ consent: false })
+    localStorage.setItem('forge.scanConsent', '1') // to "The photo isn't stored"
+    await choosePhoto()
+    const consent = await screen.findByRole('dialog', { name: 'Photo Logging' })
+    expect(consent.textContent).toContain('Forge keeps only the foods you choose to log, and Anthropic normally deletes what it was sent within 30 days.')
+    await reopenApp('/privacy')
+    expect((await screen.findByText(/Under its commercial terms/)).textContent).toContain('it normally deletes them within 30 days')
   })
 })
 
 describe('Say a Meal', () => {
-  async function say(text: string, { key = true } = {}) {
-    await open({ key: true })
+  async function say(text: string, { key = true, consent = true } = {}) {
+    await open({ key: true, consent })
     fireEvent.click(await screen.findByRole('button', { name: /Say a Meal/ }))
     const sheet = screen.getByRole('dialog', { name: 'Say a Meal' })
     fireEvent.change(within(sheet).getByRole('textbox', { name: 'What you ate' }), { target: { value: text } })
@@ -153,6 +167,14 @@ describe('Say a Meal', () => {
       ['Egg', 2, 'voice'],
       ['White bread', 1, 'voice'],
     ])
+  })
+
+  it('gives focus back to its button at the end, through every step', async () => {
+    await say('2 eggs and a slice of toast', { consent: false })
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Voice Logging' })).getByRole('button', { name: 'Continue' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Check and Log' })).getAllByRole('button', { name: 'Cancel' })[0])
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Say a Meal/ }))
   })
 
   it("keeps what the phone matched, to fix by hand, when it isn't sure and there's no key", async () => {
@@ -176,5 +198,53 @@ describe('Say a Meal', () => {
     // The reading sheet is titled Say a Meal too: wait for the words to come back.
     expect(((await screen.findByRole('textbox', { name: 'What you ate' })) as HTMLTextAreaElement).value).toBe('a big mac and fries')
     expect(screen.getByText('Anthropic is busy. Try again in a minute.')).toBeTruthy()
+  })
+
+  it.each(['its answer', 'its error'])('stays canceled when %s comes after Cancel, and leaves the next meal alone', async (late) => {
+    const food = (name: string): ScannedFood[] => [{ name, serving: '1 sandwich', servings: 1, calories: 590, protein: 25, carbs: 46, fat: 34 }]
+    const asked: { answer: (foods: ScannedFood[]) => void; fail: (error: Error) => void }[] = []
+    const later = () => new Promise<ScannedFood[]>((answer, fail) => asked.push({ answer, fail }))
+    vi.mocked(describeMeal).mockImplementationOnce(later).mockImplementationOnce(later)
+    const comes = () => act(async () => (late === 'its error' ? asked[0].fail(new Error('Anthropic is busy.')) : asked[0].answer(food('Big Mac'))))
+    await say('a big mac and fries')
+    await waitFor(() => expect(asked).toHaveLength(1))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Say a Meal' })).getByRole('button', { name: 'Cancel' }))
+
+    // Another meal, before the first one's answer.
+    fireEvent.click(screen.getByRole('button', { name: /Say a Meal/ }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'What you ate' }), { target: { value: 'a whopper with cheese' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Work Out Calories' }))
+    await waitFor(() => expect(asked).toHaveLength(2))
+    await comes()
+    expect(screen.getByText('Working out what you ate…')).toBeTruthy()
+    await act(async () => asked[1].answer(food('Whopper')))
+    expect(names(await screen.findByRole('dialog', { name: 'Check and Log' }))).toEqual(['Whopper'])
+  })
+
+  it("keeps the brand of a food you've had before, unless you rename it", async () => {
+    const yogurt = food('yogurt', { date: '2026-12-17', name: 'Greek yogurt', brand: 'Chobani', serving: '1 container' })
+    await open({ key: true, foodLog: [yogurt, { ...yogurt, id: 'bar', name: 'Protein bar', brand: 'Quest', serving: '1 bar' }] })
+    fireEvent.click(await screen.findByRole('button', { name: /Say a Meal/ }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'What you ate' }), { target: { value: 'a greek yogurt and a protein bar' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Work Out Calories' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Check and Log' })
+    expect(within(sheet).getByText('Chobani')).toBeTruthy()
+    fireEvent.change(within(sheet).getAllByRole('textbox', { name: 'Food name' })[1], { target: { value: 'Granola bar' } })
+    expect(within(sheet).queryByText('Quest')).toBeNull()
+    fireEvent.click(within(sheet).getByRole('button', { name: /Add to Snacks/ }))
+    expect(await screen.findByRole('heading', { name: /^Snacks · / })).toBeTruthy()
+    expect(get('foodLog').slice(2).map((f) => [f.name, f.brand])).toEqual([['Greek yogurt', 'Chobani'], ['Granola bar', undefined]])
+  })
+
+  it('logs each food once when a save that failed is tried again', async () => {
+    await say('2 eggs and a slice of toast')
+    const sheet = await screen.findByRole('dialog', { name: 'Check and Log' })
+    const free = fullPhone('foodLog')
+    fireEvent.click(within(sheet).getByRole('button', { name: /Add to Snacks/ }))
+    expect((await within(sheet).findByRole('alert')).textContent).toMatch(/^Couldn't save/)
+    free()
+    fireEvent.click(within(sheet).getByRole('button', { name: /Add to Snacks/ }))
+    expect(await screen.findByRole('heading', { name: /^Snacks · / })).toBeTruthy()
+    expect(get('foodLog').map((f) => f.name)).toEqual(['Egg', 'White bread'])
   })
 })

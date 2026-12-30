@@ -29,6 +29,16 @@ it("shows a lift's best set, estimated max, rep maxes and history, warm-ups mark
   expect(window.location.pathname).toBe('/workouts/history/w1')
 })
 
+it.each([
+  { name: 'a barbell lift', id: BENCH, columns: ['%', 'Weight', 'Each side'] },
+  { name: 'a dumbbell lift', id: 28, columns: ['%', 'Weight'] },
+])('shows percentages of the max of $name, with plates only for a bar', async ({ id, columns }) => {
+  await openApp(`/workouts/exercises/${id}`, { seed: () => saved('workouts', [workout('w1', '2026-12-15', 'Push Day', [set(id, 100, 5)])]) })
+  const table = (await screen.findByText(/^Percentages of/)).closest('details')!
+  expect([...table.querySelectorAll('th')].map((th) => th.textContent)).toEqual(columns)
+  expect(new Set([...table.querySelectorAll('tbody tr')].map((row) => row.children.length))).toEqual(new Set([columns.length]))
+})
+
 it("shows a run's longest and best pace, and no maxes", async () => {
   const run = (distance: number, durationSeconds: number) => ({ exerciseId: RUNNING, weight: 0, reps: 0, distance, durationSeconds })
   await openApp(`/workouts/exercises/${RUNNING}`, { seed: () => saved('workouts', [workout('w1', '2026-12-08', 'Long run', [run(6.2, 3720)]), workout('w2', '2026-12-15', 'Fast run', [run(3, 1350)])]) })

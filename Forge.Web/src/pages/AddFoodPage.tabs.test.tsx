@@ -73,11 +73,11 @@ describe('foods you log again', () => {
     await openApp('/calories/add?meal=snack', { seed: saved({ foodLog }) })
     await tab('Recent')
     // Each food once, the latest first.
-    await screen.findByRole('button', { name: /Tomato soup/ })
+    await screen.findByRole('button', { name: /^Tomato soup/ })
     expect(screen.getAllByRole('button', { name: /kcal$/ }).map((row) => row.textContent)).toEqual([
       expect.stringContaining('Tomato soup'), expect.stringContaining('Oats'), expect.stringMatching(/Eggs2 × 1 large140 kcal/),
     ])
-    click(/Eggs/)
+    click(/^Eggs/)
     click('Add')
 
     expect(await heading('Snacks · 140 kcal')).toBeTruthy()
@@ -96,17 +96,94 @@ describe('foods you log again', () => {
     const coffee = (['breakfast', 'snack', 'snack', 'snack'] as const).map((meal, i) => food(`c${i}`, { date: '2026-12-14', meal, name: 'Coffee', calories: 5 }))
     await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog: [...coffee, ...foodLog] }) })
     const often = (await screen.findByRole('heading', { name: 'Often at Breakfast' })).parentElement!
-    expect(within(often).getAllByRole('button').map((row) => row.textContent)).toEqual([expect.stringContaining('Eggs'), expect.stringContaining('Oats'), expect.stringContaining('Coffee')])
+    expect(within(often).getAllByRole('button', { name: /kcal$/ }).map((row) => row.textContent)).toEqual([expect.stringContaining('Eggs'), expect.stringContaining('Oats'), expect.stringContaining('Coffee')])
 
     await tab('Lunch')
-    expect(within(await heading('Often at Lunch').then((h) => h.parentElement!)).getAllByRole('button')).toHaveLength(1)
+    expect(within(await heading('Often at Lunch').then((h) => h.parentElement!)).getAllByRole('button', { name: /kcal$/ })).toHaveLength(1)
     await tab('Dinner') // nothing yet
     expect(screen.queryByRole('heading', { name: /^Often/ })).toBeNull()
 
     await tab('Lunch')
-    click(/Tomato soup/)
+    click(/^Tomato soup/)
     click('Add')
     expect(await heading('Lunch · 180 kcal')).toBeTruthy()
+  })
+
+  it('adds several in one visit, each with its +, and undoes the last', async () => {
+    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog }) })
+    await heading('Often at Breakfast')
+    const rows = () => screen.getAllByRole('button', { name: /kcal$/ }).map((row) => row.textContent)
+    const before = rows()
+    const note = () => screen.queryByRole('status')?.textContent
+    const today = () => get('foodLog').slice(foodLog.length)
+
+    click('Add Oats')
+    await waitFor(() => expect(note()).toBe('Added Oats to Breakfast · 300 kcal.Undo'))
+    click('Add Eggs')
+    await waitFor(() => expect(note()).toBe('Added Eggs to Breakfast · 140 kcal.Undo'))
+    // Still here, with every row where it was, so the next tap hits the food you see.
+    expect(screen.getByRole('heading', { level: 1, name: 'Add Food' })).toBeTruthy()
+    expect(rows()).toEqual(before)
+    expect(today()).toEqual([
+      { ...foodLog[2], id: expect.any(String), date: TODAY },
+      { ...foodLog[1], id: expect.any(String), date: TODAY }, // two, as last time
+    ])
+    expect(new Set(get('foodLog').map((f) => f.id)).size).toBe(6)
+
+    click('Undo')
+    await waitFor(() => expect(note()).toBeUndefined())
+    expect(today().map((f) => f.name)).toEqual(['Oats'])
+    expect(JSON.parse(localStorage.getItem('forge.data.foodLog')!)).toEqual(get('foodLog'))
+  })
+
+  // Regression: your own food comes up first, and its + logged what you had last time, whatever you typed.
+  it('logs as many of it as you type, or as you last had when its serving can’t tell', async () => {
+    const grapes = food('grapes', { date: YESTERDAY, name: 'Grapes', serving: '1 cup', servings: 2, calories: 100 })
+    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog: [...foodLog, grapes] }) })
+    const yours = async (typed: string) => {
+      fireEvent.change(await screen.findByRole('searchbox', { name: /Search foods/ }), { target: { value: typed } })
+      return within((await heading('Your foods')).parentElement!).getAllByRole('button', { name: /kcal$/ }).map((row) => row.textContent)
+    }
+    expect(await yours('10 grapes')).toEqual([expect.stringMatching(/2 × 1 cup200 kcal$/)])
+    expect(await yours('eggs')).toEqual([expect.stringMatching(/2 × 1 large140 kcal$/)])
+    expect(await yours('3 eggs')).toEqual([expect.stringMatching(/3 × 1 large210 kcal$/)])
+    fireEvent.click(within((await heading('Your foods')).parentElement!).getByRole('button', { name: 'Add Eggs' }))
+    await settled()
+    expect(get('foodLog').at(-1)).toMatchObject({ name: 'Eggs', servings: 3, calories: 70 })
+  })
+
+  it('logs each food you tap quickly, while the one before is still being saved', async () => {
+    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog }) })
+    await heading('Often at Breakfast')
+    click('Add Oats')
+    click('Add Eggs')
+    click('Add Eggs') // again, before it's saved: still one
+    await settled()
+    expect(get('foodLog').slice(foodLog.length).map((f) => f.name)).toEqual(['Oats', 'Eggs'])
+    expect(screen.getByRole('status').textContent).toMatch(/^Added Eggs to Breakfast/)
+    click('Add Eggs') // once it's saved, it's a second one, and it says so: this could be a double tap
+    await settled()
+    expect(get('foodLog').slice(foodLog.length).map((f) => f.name)).toEqual(['Oats', 'Eggs', 'Eggs'])
+    expect(screen.getByRole('status').textContent).toMatch(/^Added Eggs again to Breakfast/)
+  })
+
+  it('keeps a food logged with its + when you open the next one before it is saved', async () => {
+    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog }) })
+    await tab('Recent')
+    await screen.findByRole('button', { name: 'Add Oats' })
+    click('Add Oats')
+    click(/^Tomato soup/)
+    click('Add') // in its sheet
+    await settled()
+    expect(get('foodLog').slice(foodLog.length).map((f) => f.name)).toEqual(['Oats', 'Tomato soup'])
+  })
+
+  it("says which day it's for when that isn't today, on the food you open too", async () => {
+    await openApp(`/calories/add?date=${YESTERDAY}&meal=breakfast`, { seed: saved({ foodLog }) })
+    await heading('Add Food · Yesterday')
+    await heading('Often at Breakfast')
+    click(/^Oats/)
+    expect(screen.getByRole('dialog', { name: 'Add Food · Yesterday' })).toBeTruthy()
   })
 
   it('says what goes here before you have logged anything', async () => {
@@ -120,7 +197,7 @@ describe('foods you log again', () => {
 
 describe('saved meals', () => {
   it('saves a meal from Calories, then logs all of it again another day', async () => {
-    const foodLog = [food('oats', { date: YESTERDAY, fiber: 8 }), food('milk', { date: YESTERDAY, name: 'Milk', servings: 0.5, calories: 120 }), food('soup', { date: YESTERDAY, meal: 'lunch', name: 'Soup' })]
+    const foodLog = [food('oats', { date: YESTERDAY, brand: 'Quaker', fiber: 8 }), food('milk', { date: YESTERDAY, name: 'Milk', servings: 0.5, calories: 120 }), food('soup', { date: YESTERDAY, meal: 'lunch', name: 'Soup' })]
     await openApp(`/calories?date=${YESTERDAY}`, { seed: saved({ foodLog }) })
     fireEvent.click((await screen.findAllByRole('button', { name: 'Save as Meal' }))[0])
     const sheet = screen.getByRole('dialog', { name: 'Save as Meal' })
@@ -188,6 +265,42 @@ describe('when the phone is too full to save', () => {
     expect(await heading('Snacks · 210 kcal')).toBeTruthy()
     expect(get('foodLog').map((f) => f.calories)).toEqual([90, 120])
     expect(new Set(get('foodLog').map((f) => f.id)).size).toBe(2)
+  })
+
+  it('logs a food once when you tap its + again', async () => {
+    await openApp('/calories/add?meal=breakfast', { seed: saved({ foodLog: [food('oats', { date: YESTERDAY })] }) })
+    await tab('Recent')
+    await screen.findByRole('button', { name: 'Add Oats' })
+    const free = fullPhone('foodLog')
+    click('Add Oats')
+    expect((await screen.findByRole('alert')).textContent).toMatch(FULL)
+    free()
+    click('Add Oats')
+    expect((await screen.findByRole('status')).textContent).toMatch(/^Added Oats/)
+    expect(get('foodLog').map((f) => f.date)).toEqual([YESTERDAY, TODAY])
+  })
+
+  it('logs a saved meal once when you add another food before you try it again', async () => {
+    const item = { serving: '1 cup', servings: 1, calories: 100, protein: 5, carbs: 10, fat: 2 }
+    const savedMeals = [{ id: 'm', name: 'Usual', items: [{ ...item, name: 'Oats' }, { ...item, name: 'Milk' }] }]
+    await openApp('/calories/add?meal=snack', { seed: saved({ savedMeals, foodLog: [food('rice', { date: YESTERDAY, name: 'Rice' })] }) })
+    await tab('Meals')
+    // Room for its first food only.
+    const setItem = Storage.prototype.setItem
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (key === 'forge.data.foodLog' && value.includes('Milk')) throw new DOMException('Full', 'QuotaExceededError')
+      setItem.call(this, key, value)
+    })
+    fireEvent.click(await screen.findByRole('button', { name: /^UsualOats/ }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(FULL)
+    await tab('Recent')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Rice' }))
+    await screen.findByText(/^Added Rice/)
+    full.mockRestore()
+    await tab('Meals')
+    fireEvent.click(await screen.findByRole('button', { name: /^UsualOats/ }))
+    expect(await heading('Snacks · 500 kcal')).toBeTruthy()
+    expect(get('foodLog').map((f) => f.name)).toEqual(['Rice', 'Oats', 'Rice', 'Milk'])
   })
 
   it('logs a saved meal once, too', async () => {
@@ -297,7 +410,7 @@ describe('a search that fails', () => {
     search('zurek')
     expect((await screen.findByText('Online search needs the internet. Your foods still show here, and Quick Add works offline.')).getAttribute('role')).toBe('status')
     expect(screen.queryByText(/Nothing found/)).toBeNull() // not the same as no such food
-    fireEvent.click(within(screen.getByRole('heading', { name: 'Your foods' }).parentElement!).getByRole('button', { name: /zurek/ }))
+    fireEvent.click(within(screen.getByRole('heading', { name: 'Your foods' }).parentElement!).getByRole('button', { name: /zurek.*kcal$/ }))
     click('Add')
     expect(await heading('Snacks · 410 kcal')).toBeTruthy()
   })

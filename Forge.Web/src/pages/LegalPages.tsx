@@ -76,7 +76,7 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Apple Health, if you connect it.</strong> In the iPhone app you can let Forge read your workouts (from
-            your Apple Watch and other apps), heart rate, active calories, resting heart rate, heart rate variability,
+            your Apple Watch and other apps), heart rate, active calories, heart rate variability,
             sleep, steps, and weight from Apple Health. Forge uses and keeps them only on your phone, to show them with your
             training, count them in your calorie budget, and show your recovery and progress. Health data never leaves your
             phone, is never used for advertising or marketing, never sold, and never shared with anyone. Forge only reads
@@ -139,7 +139,8 @@ export function PrivacyPage() {
         <ul className="list-disc space-y-2 pl-5">
           <li>
             <strong>Anthropic</strong> reads the photos you scan, the meals you describe, and your AI searches, only when
-            you do. Under its commercial terms, Anthropic doesn't train its models on them.{' '}
+            you do. Under its commercial terms, Anthropic doesn't train its models on them, and it normally deletes them
+            within 30 days. Forge keeps only the foods you log.{' '}
             <External href="https://www.anthropic.com/legal/privacy">Anthropic's privacy policy</External>
           </li>
           <li>
@@ -168,7 +169,9 @@ export function PrivacyPage() {
         <ul className="list-disc space-y-2 pl-5">
           <li>
             <strong>On your phone:</strong> until you delete it. Settings → Erase All Data removes everything Forge keeps on
-            this phone, and deleting the app does too. A backup you saved stays wherever you saved it until you delete it.
+            this phone. Deleting the app does too, except your Claude API key, which can stay in the iPhone's Keychain:
+            remove it first, with Settings → Claude API key → Remove Key. A backup you saved stays wherever you saved it
+            until you delete it.
           </li>
           <li>
             <strong>Access, correction, and deletion:</strong> depending on where you live (for example California, other US
@@ -323,7 +326,7 @@ const QUESTIONS: [string, ReactNode][] = [
   ['How do I turn on the AI features?', 'Scan a Label, Snap a Meal, Say a Meal, and Search with AI use your own Claude API key. Create one at console.anthropic.com (Settings → API Keys), then paste it in Forge under Settings → Claude API key. Anthropic bills your account for what you use, so set a monthly spend limit there.'],
   ['A photo scan got it wrong.', 'Scans are read by your iPhone or by AI, and are estimates. Check the numbers before you log, and edit them if they look off. A clear, flat, well-lit photo of the label works best.'],
   ['How does Time Out block apps?', "In the iPhone app, each Time Out plan blocks the apps you choose with Apple's Screen Time until that day's goals are done, or once its daily limit is used. Forge asks for Screen Time access the first time you choose apps. Goals start over at midnight, so the apps lock again then. On the website the goals work, but blocking needs the iPhone app."],
-  ['How do I delete my data?', "Settings → Erase All Data removes everything Forge keeps on this phone. Deleting the app deletes it too, so save a backup first if you want to keep it."],
+  ['How do I delete my data?', "Settings → Erase All Data removes everything Forge keeps on this phone. Deleting the app does too, except your Claude API key, which can stay in the iPhone's Keychain: remove it first, with Settings → Claude API key → Remove Key. Save a backup first if you want to keep your data."],
 ]
 
 export function SupportPage() {

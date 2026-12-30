@@ -122,12 +122,12 @@ describe('data from the server and older versions', () => {
     const watch = await api.saveWorkout(health.id, { ...toWorkout(health, health.finishedAt!), source: 'health', activity: 'running', activeCalories: 520, avgHeartRate: 150, maxHeartRate: 178, heartRate: [] })
     expect(watch.source).toBe('health')
 
-    const local = repeatDraft(workouts[0])
+    const local = repeatDraft(workouts[0], workouts)
     expect(local.exercises.map((e) => e.sets[0])).toEqual([{ weight: '190', reps: '5', kind: undefined, done: false }, { weight: '', reps: '', distance: '1.5', time: '13:00', done: false }])
-    const routine = routineDraft((await api.getRoutines())[0])
+    const routine = routineDraft((await api.getRoutines())[0], workouts)
     expect(routine.exercises.map((e) => [e.exerciseId, e.superset, e.sets.length])).toEqual([[1, undefined, 3], [MINE, 1, 1], [25, 1, 1]])
 
-    const suggestion = suggestWeight({ history: recentSessions(workouts, 1, undefined, 3), today: [], index: 0, sets: [{ reps: '5' }], legs: false })
+    const suggestion = suggestWeight({ history: recentSessions(workouts, 1, 3), today: [], index: 0, sets: [{ reps: '5' }], legs: false })
     expect(suggestion).toMatchObject({ weight: 195, reps: 5 })
   })
 

@@ -203,6 +203,13 @@ describe('checking a key', () => {
     anthropic([401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }])
     await expect(checkClaudeKey('sk-ant-wrong')).rejects.toMatchObject({ status: 401 })
   })
+
+  it("a key with a character that can't be sent is a wrong key, not a missing connection", async () => {
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => new Response(new Request(url, init).url)) // throws on it, as fetch does
+    for (const key of ['“sk-ant-new”', 'sk-ant-\u200bnew', 'sk-ant-…']) {
+      await expect(checkClaudeKey(key)).rejects.toMatchObject({ status: 401, message: "Anthropic didn't accept that key." })
+    }
+  })
 })
 
 // What Anthropic sends is outside input: an answer that isn't what the schema says never shows numbers or crashes.

@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import type { HeartRatePoint } from './api'
+import { isNative, type HeartRatePoint } from './api'
 import { RING } from './colors'
 import { parseDate } from './dates'
 import { ZONES, zoneFloors } from './heartRate'
@@ -19,10 +19,16 @@ const BASE = H - PAD.bottom
 
 /**
  * Arrow keys walk the points; Home/End jump to the ends; Escape (or leaving) hides the readout. A tap shows it and it
- * stays after the finger lifts; a scroll that starts on the chart hides it.
+ * stays after the finger lifts; a scroll that starts on the chart hides it. So does a change in how many points there
+ * are (another range, a tested max deleted): that place in the line is another day's by then, or past its end.
  */
 function useReadout(count: number) {
   const [active, setActive] = useState<number>()
+  const [counted, setCounted] = useState(count)
+  if (counted !== count) {
+    setCounted(count)
+    setActive(undefined)
+  }
   const onKeyDown = (e: KeyboardEvent) => {
     const at = active ?? count - 1
     const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: count - 1 }[e.key]
@@ -34,7 +40,8 @@ function useReadout(count: number) {
   const clear = () => setActive(undefined)
   // A finger "leaves" as it lifts, which would hide what the tap just showed; a mouse leaving does hide it.
   const onPointerLeave = (e: PointerEvent) => e.pointerType !== 'touch' && clear()
-  return { active, setActive, onKeyDown, clear, onPointerLeave }
+  // This render still has the old reading: the new points mustn't be asked for it.
+  return { active: counted === count ? active : undefined, setActive, onKeyDown, clear, onPointerLeave }
 }
 
 /** Where the pointer is, in chart units (0..W). */
@@ -46,7 +53,7 @@ const pointerX = (e: PointerEvent<SVGElement>) => {
 function Frame({ label, readout, children, onKeyDown, onBlur }: { label: string; readout?: { x: number; value: string; detail: string }; children: ReactNode; onKeyDown: (e: KeyboardEvent) => void; onBlur: () => void }) {
   return (
     // touch-pan-y: a sideways drag reads along the chart, and an up-and-down one still scrolls the page.
-    <div className="relative mt-3 touch-pan-y rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-coral" tabIndex={0} role="group" aria-label={`${label}. Use the arrow keys to read each value.`} onKeyDown={onKeyDown} onBlur={onBlur}>
+    <div className="relative mt-3 touch-pan-y rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-coral" tabIndex={0} role="group" aria-label={isNative ? label : `${label}. Use the arrow keys to read each value.`} onKeyDown={onKeyDown} onBlur={onBlur}>
       <svg viewBox={`0 0 ${W} ${H}`} className="block w-full overflow-visible select-none" aria-hidden>
         {children}
       </svg>
@@ -130,11 +137,11 @@ export function LineChart({ points, label, color, format, axis = format }: {
       {active !== undefined && <line x1={x(times[active])} x2={x(times[active])} y1={PAD.top} y2={BASE} strokeWidth={1} style={{ stroke: 'var(--muted)' }} />}
       <circle cx={x(times[shown])} cy={y(points[shown].value)} r={4.5} strokeWidth={2} style={{ fill: color, stroke: 'var(--surface)' }} />
       {active === undefined && (
-        // Below the point when the line comes down into it, above when it climbs, so the label sits clear of the line;
-        // a halo in the card's color keeps it readable wherever it lands.
+        // Below the point when the line comes down into it, above when it climbs, so the label sits clear of the line,
+        // unless the dates are there; a halo in the card's color keeps it readable wherever it lands.
         <text
           x={Math.min(x(t1), W - PAD.right)}
-          y={points.length > 1 && points.at(-2)!.value > end.value ? y(end.value) + 20 : y(end.value) - 10}
+          y={points.length > 1 && points.at(-2)!.value > end.value && y(end.value) + 20 <= BASE ? y(end.value) + 20 : Math.max(13, y(end.value) - 10)}
           textAnchor="end"
           fontSize={13}
           fontWeight={600}
@@ -244,6 +251,8 @@ export function BarChart({ bars, bucket, goal, label, color, format }: {
   const slot = PLOT_W / bars.length
   const width = Math.max(2, Math.min(24, slot - 2)) // never wider than 24 px, and a 2 px surface gap between neighbors
   const center = (i: number) => PAD.left + slot * i + slot / 2
+  // The bar under the pointer, or the nearest when it's past either end.
+  const showUnder = (e: PointerEvent<SVGElement>) => setActive(Math.max(0, Math.min(bars.length - 1, Math.floor((pointerX(e) - PAD.left) / slot))))
   const period = (start: string) => (bucket === 'day' ? shortDate(start) : bucket === 'week' ? `Week of ${shortDate(start)}` : shortDate(start, 'month'))
 
   return (
@@ -285,10 +294,18 @@ export function BarChart({ bars, bucket, goal, label, color, format }: {
           </text>
         </g>
       )}
-      {/* Each slot is its bar's hit area: taller and wider than the bar itself. */}
-      {bars.map((bar, i) => (
-        <rect key={bar.start} x={PAD.left + slot * i} y={0} width={slot} height={BASE} fill="transparent" onPointerEnter={() => setActive(i)} onPointerMove={() => setActive(i)} onPointerLeave={onPointerLeave} onPointerCancel={clear} />
-      ))}
+      {/* One hit area for all the bars, not one each: a finger's moves all go to the element it came down on. */}
+      <rect
+        x={PAD.left}
+        y={0}
+        width={PLOT_W}
+        height={BASE}
+        fill="transparent"
+        onPointerDown={showUnder}
+        onPointerMove={showUnder}
+        onPointerLeave={onPointerLeave}
+        onPointerCancel={clear}
+      />
     </Frame>
   )
 }

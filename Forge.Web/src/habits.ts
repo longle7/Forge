@@ -4,13 +4,16 @@ import { addDays, DAY_NAMES, localDate, parseDateTime, weekday } from './dates'
 
 export const EVERY_DAY = 127
 
+/** What a habit asked for on `day`, its target and weekdays: changing them leaves the days before as they were. */
+const askedOn = (habit: Habit, day: string) => habit.before?.find((b) => day < b.until) ?? habit
+
 /** Whether a habit is for that day: one of its weekdays, and not before it was made. */
-export const scheduledOn = (habit: Habit, day: string) => (habit.days & (1 << weekday(day))) !== 0 && day >= localDate(new Date(habit.createdAt))
+export const scheduledOn = (habit: Habit, day: string) => (askedOn(habit, day).days & (1 << weekday(day))) !== 0 && day >= localDate(new Date(habit.createdAt))
 
 /** How many times it was done that day. */
 export const countOn = (habit: Habit, day: string) => habit.checks.find((c) => c.date === day)?.count ?? 0
 
-export const doneOn = (habit: Habit, day: string) => countOn(habit, day) >= habit.dailyTarget
+export const doneOn = (habit: Habit, day: string) => countOn(habit, day) >= askedOn(habit, day).dailyTarget
 
 /** The habit with that day's count set to `count`: a tap, before it's saved. */
 export const withCount = (habit: Habit, day: string, count: number): Habit => ({ ...habit, checks: [...habit.checks.filter((c) => c.date !== day), { date: day, count }] })

@@ -11,6 +11,10 @@ on:
 env:
   BUNDLE_ID: com.longledev.forge
 
+# All this job needs from GitHub is the code.
+permissions:
+  contents: read
+
 jobs:
   invite:
     runs-on: ubuntu-latest # just API calls: no Mac needed

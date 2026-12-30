@@ -39,10 +39,13 @@ export async function shrinkPhoto(file: Blob, max = MAX_SIDE): Promise<Blob> {
 
 const CONSENT_KEY = 'forge.scanConsent'
 
-/** Whether you've agreed to photos going to Anthropic's Claude to be read (asked once, before the first scan). */
-export const hasScanConsent = () => read(CONSENT_KEY) === '1' // storage blocked: asked each time
+/**
+ * Whether you've agreed to photos going to Anthropic's Claude to be read (asked once, before the first scan). "1" was to
+ * other words, which didn't say that Anthropic keeps them for a while, so it's asked again.
+ */
+export const hasScanConsent = () => read(CONSENT_KEY) === '2' // storage blocked: asked each time
 
-export const giveScanConsent = () => write(CONSENT_KEY, '1')
+export const giveScanConsent = () => write(CONSENT_KEY, '2')
 
 /**
  * The iPhone's camera barcode scanner (plugins/barcode-scanner): scan's Cancel rejects with the code "CANCELED". It

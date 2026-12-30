@@ -21,3 +21,15 @@ it('is on the new day as soon as Forge comes back, so a habit tapped then counts
   expect(await screen.findByRole('button', { name: /^Stretch: done/ })).toBeTruthy()
   expect(get('habits')[0].checks).toEqual([{ date: '2026-12-18', count: 1 }, { date: '2026-12-19', count: 1 }])
 })
+
+it('says that Add Food is for yesterday now, when it was left open overnight', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 11, 18, 23, 30))
+  await openApp('/calories/add?date=2026-12-18&meal=snack')
+  fireEvent.click(await screen.findByRole('radio', { name: 'Recent' }))
+  expect(screen.getByRole('heading', { level: 1, name: 'Add Food' })).toBeTruthy()
+
+  vi.setSystemTime(new Date(2026, 11, 19, 7))
+  act(() => void document.dispatchEvent(new Event('visibilitychange')))
+  expect(screen.getByRole('heading', { level: 1, name: 'Add Food · Yesterday' })).toBeTruthy()
+})

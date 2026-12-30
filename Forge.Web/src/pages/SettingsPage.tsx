@@ -34,17 +34,17 @@ export default function SettingsPage() {
     if (!confirm("Erase everything you've logged in Forge on this phone? There's no other copy, so this can't be undone. Back up your data first if you want to keep it.")) return
     setErasing(true)
     setMessage(undefined)
+    forgetHealth() // first, so a sync that's under way stops and brings nothing back
     // One part failing (the phone's full) doesn't stop the rest: your key still goes, and Health brings nothing back.
     const failed = (await Promise.allSettled([eraseAll(), removeKey()])).find((part) => part.status === 'rejected')
     // The workout in progress, with its "Rest is up" reminder and its Live Activity.
     saveDraft(undefined)
     void notifyRestEnd(undefined)
     void endWorkout()
-    for (const key of ['forge.rest', 'forge.scanConsent', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY, REMINDERS_KEY]) write(key, null)
+    for (const key of ['forge.rest', 'forge.scanConsent', 'forge.foodTab', 'forge.foodVerifiedOnly', DISMISSED_KEY, EQUIPMENT_KEY, UNIT_KEY, REMINDERS_KEY]) write(key, null)
     remindHabits([]) // takes back the ones already scheduled
     // What the old server version left behind (its sign-in, unsent saves, ID, and cached copies of your data).
     for (const key of ['forge.token', 'forge.outbox', 'forge.userId', ...Object.keys(localStorage).filter((k) => k.startsWith('forge.cache.'))]) write(key, null)
-    forgetHealth()
     setMessage(
       failed
         ? `Erasing didn't finish, so some of your data is still on this phone. Tap Erase All Data to try again. (${(failed.reason as Error).message})`
