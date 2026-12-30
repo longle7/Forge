@@ -36,13 +36,15 @@ export const role = (set: Pick<WorkoutSet, 'kind'>) => (set.kind === 'warmup' ||
 export const isLift = (set: WorkoutSet) => set.weight > 0 && !isCardioSet(set) && !isWarmup(set)
 
 /**
- * How a set ranks for records: its estimated 1RM, its reps for a bodyweight set, or for cardio its distance (minutes
- * when it has no distance), so a cardio PR is your longest one.
- * ponytail: bodyweight sets score by reps and time-only cardio by minutes, so mixing those with weighted or distance
- * sets of one exercise can mislabel PRs.
+ * How a set ranks for records: its estimated 1RM, its reps for a bodyweight set, or for cardio its distance, so a cardio
+ * PR is your longest one. Cardio without a distance goes by its time, below 0 and so below any with one.
+ * ponytail: bodyweight sets score by reps, so mixing those with weighted sets of one exercise can mislabel PRs.
  */
 const score = (set: WorkoutSet) =>
-  isCardioSet(set) ? set.distance || (set.durationSeconds ?? 0) / 60 : set.weight > 0 ? oneRepMax(set.weight, set.reps) : set.reps
+  isCardioSet(set) ? set.distance || -1 / (set.durationSeconds || 1) : set.weight > 0 ? oneRepMax(set.weight, set.reps) : set.reps
+
+/** Whether a score beats the best before it. A first distance doesn't: there were only times. */
+const isRecord = (value: number, best: number | undefined) => best !== undefined && value > best && (value > 0) === (best > 0)
 
 /** A copy, oldest first. Each start is read once, not on every comparison. */
 export function oldestFirst(workouts: Workout[]): Workout[] {
@@ -67,7 +69,7 @@ export function personalRecords(workouts: Workout[]): Map<string, Set<WorkoutSet
     for (const [exerciseId, i] of top) {
       const previous = best.get(exerciseId)
       const value = score(workout.sets[i])
-      if (previous !== undefined && value > previous) prs.add(workout.sets[i])
+      if (isRecord(value, previous)) prs.add(workout.sets[i])
       if (previous === undefined || value > previous) best.set(exerciseId, value)
     }
     records.set(workout.id, prs)
@@ -95,7 +97,7 @@ export function livePr(workouts: Workout[], exerciseId: number, sets: (WorkoutSe
   if (!best) return undefined
   let top: number | undefined
   sets.forEach((set, i) => {
-    if (set && !isWarmup(set) && score(set) > score(best.set) && (top === undefined || score(set) > score(sets[top]!))) top = i
+    if (set && !isWarmup(set) && isRecord(score(set), score(best.set)) && (top === undefined || score(set) > score(sets[top]!))) top = i
   })
   return top
 }

@@ -162,6 +162,16 @@ describe('personalRecords', () => {
     expect(records.get('b')).toEqual(new Set(b.sets))
     expect(records.get('c')).toEqual(new Set())
   })
+
+  // Regression: minutes were compared with miles, so a short swim from the Watch, which has no distance, was a PR over a mile.
+  it('ranks cardio without a distance by its time, below any with one', () => {
+    const swims = [workout('first', 1, [run(null, 1200)]), workout('longer', 2, [run(null, 1800)]), workout('mile', 3, [run(1, 2700)]), workout('hour', 4, [run(null, 3600)]), workout('further', 5, [run(1.2, 3000)])]
+    const records = personalRecords(swims)
+    expect(swims.filter((w) => records.get(w.id)!.size > 0).map((w) => w.id)).toEqual(['longer', 'further']) // the first distance has none to beat
+    expect(bestSet(swims.slice(0, 4), RUNNING)?.workout.id).toBe('mile')
+    expect(livePr(swims, RUNNING, [run(null, 7200), run(1.3, 2800)])).toBe(1)
+    expect(livePr(swims.slice(0, 2), RUNNING, [run(0.5, 900)])).toBeUndefined()
+  })
 })
 
 it('bestSet finds the highest estimated 1RM and its workout', () => {
