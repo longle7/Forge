@@ -116,7 +116,7 @@ async function json<T>(response: Response): Promise<T> {
  * How well a food matches a search, so foods from USDA and Open Food Facts can be put in one order. Higher is better,
  * compared in turn (see compare):
  * - the name, with its brand, holds every word searched for, in any order ("Chicken, breast, raw" holds "chicken
- *   breast"), the last one maybe still half typed ("chick");
+ *   breast"), the last one maybe still half typed ("chick"). "chips" is in "Kettle chip", not in "Chocolate chip cookie";
  * - a generic food (USDA's own) before a branded product, so "banana" is the fruit before banana-flavored things;
  * - the name, or the brand and name, is the search exactly, then starts with it (a plural counting as its word). Last,
  *   a product named only with its brand ("Chobani"), which doesn't say what it is;
@@ -133,7 +133,9 @@ export function score(query: string, food: Pick<Found, 'name' | 'generic'> & Par
   const name = words(food.name)
   const brand = words(food.brand ?? '')
   const both = [...brand, ...name]
-  const everyWord = wanted.length > 0 && wanted.every((w, i) => both.some((b) => alike(b, w) || (i === wanted.length - 1 && b.startsWith(w))))
+  // What each part of the name is: the chips of "Potato chips", but the cookie of "Chocolate chip cookie, soft".
+  const things = food.name.split(',').flatMap((part) => words(part).slice(-1))
+  const everyWord = wanted.length > 0 && wanted.every((w, i) => both.includes(w) || things.some((thing) => alike(thing, w)) || (i === wanted.length - 1 && both.some((b) => b.startsWith(w))))
   const fit = (text: string[]) => (same(text, wanted) ? 2 : same(text.slice(0, wanted.length), wanted) ? 1 : 0)
   // The brand and name count together only for a search that goes past the brand, or "chicken" would find Chicken of the
   // Sea's tuna as soon as chicken.

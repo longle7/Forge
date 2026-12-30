@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FoodEntry } from './api'
+import { matchEveryday } from './foodSearch'
 import { parseMeal, searchedFor } from './mealParse'
 
 const recent = (over: Partial<FoodEntry>): FoodEntry => ({
@@ -126,6 +127,13 @@ describe('parseMeal', () => {
   })
 })
 
+it('a plural finds the everyday food itself, not what’s made of it', () => {
+  const found = (q: string) => matchEveryday(q).map(({ food }) => food.name)
+  expect(found('chips')).toEqual(['Potato chips', 'Tortilla chips'])
+  expect(found('oats')).toEqual(['Oatmeal', 'Rolled oats, dry'])
+  expect(found('burgers')).toEqual(['Hamburger'])
+})
+
 describe('searchedFor', () => {
   it('takes an amount off the front of an everyday food', () => {
     const searched = (q: string) => searchedFor(q).food
@@ -165,7 +173,12 @@ describe('searchedFor', () => {
     ['3 burgers', '4 ONZ (113 g)', 1], // and ounces, which Open Food Facts copies
     ['6 oz chicken', '4 ONZ (113 g)', 1.5],
     ['2 slices of tomato', '1 medium (123 g)', 1],
-    ['100g eggs', '1 large (50 g)', 1],
+    ['100g eggs', '1 large (50 g)', 2], // a weight tells by the serving's
+    ['6 oz chicken breast', '0.5 breast, bone and skin removed (86 g)', 1.98],
+    ['200 g rice', '1 cup (158 g)', 1.27],
+    ['6 oz chicken', '1 breast', 1], // which doesn't say what it weighs
+    ['12 oz beer', '1 can (12 fl oz) (356 g)', 1], // fluid ounces
+    ['8 oz milk', '1 cup (244 g)', 1],
     ['chicken breast', '0.5 breast (86 g)', 1], // no amount typed
   ])('“%s” is so many of “%s”: %s', (q, serving, servings) => {
     expect(searchedFor(q).servings(serving)).toBe(servings)

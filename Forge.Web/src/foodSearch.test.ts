@@ -283,6 +283,8 @@ describe('ranking', async () => {
     ['chick', 'Chicken, breast, roasted', 1], // still typing
     ['chic breast', 'Chicken, breast, roasted', 0], // only the last word can be half typed
     ['chicken breast', 'Chicken thigh', 0],
+    ['burgers', 'Burger, plain', 1], // a plural, for the thing itself
+    ['chips', 'Chocolate chip cookie', 0], // not for what's made of it
   ])('“%s” has every word of %s: %i', (query, name, everyWord) => {
     expect(score(query, { name, generic: false })[0]).toBe(everyWord)
   })

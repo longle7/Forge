@@ -16,7 +16,7 @@ const NUMBERS: Record<string, number> = {
 const AMOUNT = /^(a couple(?: of)?|a half|half(?: an?)?|(?:\d+ )?\d+\/\d+|\d+(?:\.\d+)?|[a-z]+)\s+/
 
 const UNITS = new Set(['slice', 'cup', 'tbsp', 'tsp', 'g', 'oz', 'piece', 'bowl', 'can', 'bottle', 'scoop', 'glass', 'small', 'medium', 'large'])
-const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', grm: 'g', ounce: 'oz', onz: 'oz' } // USDA writes "30 grm" and "4 onz"
+const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', grm: 'g', ounce: 'oz', onz: 'oz', ozz: 'oz' } // USDA writes "30 grm" and "4 onz"
 const MEASURES = new Set<string | undefined>(['cup', 'tbsp', 'tsp', 'g', 'oz', 'ml']) // the rest count things
 // How a drink's serving starts after its number: "355 ml", "12 fl oz", or "12 oza", USDA's fluid ounces.
 const VOLUME = /^(?:mlt?|cl|dl|l|liters?|litres?|fl|fluid|oza)$/
@@ -86,19 +86,19 @@ function amountOf(word: string): number | undefined {
 }
 
 /**
- * How many of a serving an amount comes to: "2 eggs" is 2 of "1 large", "10 crackers" 2 of "5 crackers". Undefined when
- * the serving can't tell: "10 grapes" isn't 10 cups.
+ * How many of a serving an amount comes to: "2 eggs" is 2 of "1 large", "10 crackers" 2 of "5 crackers", "6 oz" 1.98 of
+ * "0.5 breast (86 g)". Undefined when the serving can't tell: "10 grapes" isn't 10 cups.
  */
 function servingsSaid({ amount, unit }: Said, serving: string): number | undefined {
   const portion = portionUnit(serving)
-  if (!portion) return undefined
   // Not how many there are: "1 small box" of raisins, "1 bag" of chips, "1 medium serving" of fries, "2 slices" of a
   // pizza, or "0.5 breast" of chicken, which most people call one.
-  const items = !MEASURES.has(portion.unit) && !/^[^(]*\b(?:box|bags?|pack(?:age|et)?s?|pouch|portions?|serving|slices)\b/i.test(serving) && portion.count >= 1
-  const tells = (unit && portion.unit === unit) || ((!unit || SIZES.has(unit)) && items)
-  if (!tells) return undefined
-  const servings = amount / portion.count
-  return Math.round(servings * 100) / 100 || servings
+  const items = portion && !MEASURES.has(portion.unit) && !/^[^(]*\b(?:box|bags?|pack(?:age|et)?s?|pouch|portions?|serving|slices)\b/i.test(serving) && portion.count >= 1
+  // Ounces of a cup or a can may be fluid ones, so those don't weigh it.
+  const grams = unit === 'g' ? amount : unit === 'oz' && !/\bcup|fl oz/i.test(serving) ? amount * GRAMS_PER_OZ : 0
+  const weight = Number(serving.match(/([\d.]+) ?g\)?$/)?.[1])
+  const servings = portion && ((unit && portion.unit === unit) || ((!unit || SIZES.has(unit)) && items)) ? amount / portion.count : weight > 0 ? grams / weight : 0
+  return Math.round(servings * 100) / 100 || servings || undefined
 }
 
 /** `servingsSaid` for a food's own serving: one of it when that can't tell, which is sure only for "a coffee" or no amount. */
