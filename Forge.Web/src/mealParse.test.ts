@@ -76,7 +76,7 @@ describe('parseMeal', () => {
   })
 
   it("doesn't take a name for an amount", () => {
-    for (const text of ['four cheese pizza', 'cup noodles', '80/20 ground beef']) expect(read(text).confident, text).toBe(false)
+    for (const text of ['four cheese pizza', 'cup noodles', '80/20 ground beef', '20 gram protein bar', 'a 20g protein bar', 'gram crackers']) expect(read(text).confident, text).toBe(false)
     const own = recent({ name: 'Cup Noodles', serving: '1 container (64 g)' })
     expect(read('cup noodles', [own])).toEqual({ confident: true, foods: ['1 × Cup Noodles [1 container (64 g)]'] })
   })
@@ -149,6 +149,9 @@ describe('searchedFor', () => {
     // So does one in front of an everyday food that says which kind it is.
     for (const q of ['4 cheese pizza', 'Four-cheese pizza', '80/20 ground beef', '93 ground beef', '1 milk', 'cup noodles', '90 lean ground beef', '100 whole wheat bread']) expect(searched(q)).toBe(q)
     expect(['2 cheese pizza', '3 cheese sticks', '1/2 avocado', 'a cup of noodles', '40 chips'].map(searched)).toEqual(['cheese pizza', 'cheese sticks', 'avocado', 'noodles', 'chips'])
+    // Regression: "medium cheddar" was searched for as cheddar, and an 80 g bar with 20 g of protein was a quarter of one.
+    for (const q of ['medium cheddar', '20g protein bar', '30 g protein', '20 grams protein shake', 'gram crackers', 'cup cakes']) expect(searched(q)).toBe(q)
+    expect(['large eggs', 'small fries', '2 medium bananas', '30g protein powder', 'ounce of cheddar', 'cup of rice'].map(searched)).toEqual(['eggs', 'fries', 'bananas', 'protein powder', 'cheddar', 'rice'])
   })
 
   it.each([

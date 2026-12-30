@@ -25,9 +25,9 @@ const GRAMS_PER_OZ = 28.35
 // More than anyone eats at once, in any unit (1,000 g is a kilo): left to Claude, or to you.
 const MAX_AMOUNT = 1000
 
-// Foods with a name that starts like an amount: "4 cheese pizza" isn't four pizzas, nor "cup noodles" a cup of noodles.
-// But "3 cheese sticks" are three.
-const NAMED = /^(?:(?:[3-6]|three|four|five|six) cheese .*[^s]|(?:cup|bowl|glass) noodles?)$/
+// Foods with a name that starts like an amount: "4 cheese pizza" isn't four pizzas, "cup noodles" a cup of noodles, nor a
+// "20 g protein bar" 20 grams of one. But "3 cheese sticks" are three.
+const NAMED = /^(?:(?:[3-6]|three|four|five|six) cheese .*[^s]|(?:cup|bowl|glass) (?:noodles?|cakes?)|[\d.]+ (?:g|grams?) protein(?! powder).*)$/
 
 const JOINER = /\s(?:and|with|plus|&)\s/
 const EVERYDAY_JOINED = everydayFoods.flatMap((f) => [f.food.name, ...f.aliases]).map((n) => n.toLowerCase()).filter((n) => JOINER.test(n))
@@ -72,7 +72,9 @@ function said(part: string): Said {
     text = text.slice(number[0].length)
   }
   const [first, ...rest] = text.split(' ')
-  const unit = rest.length ? unitOf(first) : undefined
+  const word = rest.length ? unitOf(first) : undefined
+  // A weight has a number, or "of" after it: "gram crackers" aren't a gram of crackers.
+  const unit = value || rest[0] === 'of' || (word !== 'g' && word !== 'oz') ? word : undefined
   if (unit) text = rest.join(' ')
   return { amount, unit, food: text.replace(/^of\s+/, '').replace(/_/g, ' ').replace(/[.\s]+$/, ''), counted: !!value || !!unit }
 }
@@ -120,9 +122,11 @@ function ownServings(part: Said, { name, serving }: Pick<FoodEntry, 'name' | 'se
 export function searchedFor(q: string): { food: string; servings: (serving: string, otherwise?: number) => number } {
   const amount = said(q)
   const [best] = amount.counted && matchEveryday(q).length === 0 ? matchEveryday(amount.food) : []
+  // A size alone is a kind, "medium cheddar", unless the food comes in sizes: "large eggs".
+  const isKind = /^\s*(?:small|medium|large)\s/i.test(q) && !SIZES.has(portionUnit(best?.food.serving ?? '')?.unit ?? '')
   // With a unit it's surely an amount ("2 slices of cheese"); a bare number needs the food's whole name, and from 70 up it's
   // a percentage typed without its sign: "90 lean ground beef", "100 whole wheat bread".
-  const isAmount = best && (amount.unit || (best.best[2] === 2 && amount.amount < 70))
+  const isAmount = best && !isKind && (amount.unit || (best.best[2] === 2 && amount.amount < 70))
   return { food: isAmount ? amount.food : q, servings: (serving, otherwise = 1) => (isAmount && servingsSaid(amount, serving)) || otherwise }
 }
 
