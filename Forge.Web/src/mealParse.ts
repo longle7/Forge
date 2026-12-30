@@ -16,7 +16,7 @@ const NUMBERS: Record<string, number> = {
 const AMOUNT = /^(a couple(?: of)?|a half|half(?: an?)?|(?:\d+ )?\d+\/\d+|\d+(?:\.\d+)?|[a-z]+)\s+/
 
 const UNITS = new Set(['slice', 'cup', 'tbsp', 'tsp', 'g', 'oz', 'piece', 'bowl', 'can', 'bottle', 'scoop', 'glass', 'small', 'medium', 'large'])
-const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', grm: 'g', ounce: 'oz' } // USDA writes "30 grm"
+const SPELLED: Record<string, string> = { tablespoon: 'tbsp', teaspoon: 'tsp', gram: 'g', grm: 'g', ounce: 'oz', onz: 'oz' } // USDA writes "30 grm" and "4 onz"
 const MEASURES = new Set<string | undefined>(['cup', 'tbsp', 'tsp', 'g', 'oz', 'ml']) // the rest count things
 // How a drink's serving starts after its number: "355 ml", "12 fl oz", or "12 oza", USDA's fluid ounces.
 const VOLUME = /^(?:mlt?|cl|dl|l|liters?|litres?|fl|fluid|oza)$/

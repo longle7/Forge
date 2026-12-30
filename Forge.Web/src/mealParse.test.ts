@@ -162,6 +162,8 @@ describe('searchedFor', () => {
     ['2 coke', '12 oza (355 ml)', 1], // USDA's fluid ounces
     ['2 coke', '1 can (355 ml)', 2],
     ['10 crackers', '30 grm (30 g)', 1], // USDA's grams
+    ['3 burgers', '4 ONZ (113 g)', 1], // and ounces, which Open Food Facts copies
+    ['6 oz chicken', '4 ONZ (113 g)', 1.5],
     ['2 slices of tomato', '1 medium (123 g)', 1],
     ['100g eggs', '1 large (50 g)', 1],
     ['chicken breast', '0.5 breast (86 g)', 1], // no amount typed
