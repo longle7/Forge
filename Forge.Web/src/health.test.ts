@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveWorkout, type Exercise, type Workout, type WorkoutSet } from './api'
 import { addDays, localDate } from './dates'
+import { editDraft, saveDraft, toWorkout } from './draft'
 import { disconnectHealth, forgetHealth, healthNights, healthRestored, matchWorkout, newWeighIns, recovery, sleepByNight, syncHealth, toForgeWorkout, workoutHealth, type WatchWorkout } from './health'
 import { CHANGED, eraseAll, get, openStore, set } from './store'
 import { workoutTotals } from './workouts'
@@ -415,6 +416,29 @@ describe('syncHealth', () => {
         expect({ first, ...calories() }).toEqual({ first, push: 300 })
         expect(get('workouts')[0].sets).toEqual([BENCH, expect.objectContaining({ ...yours, ...joined })])
       }
+    })
+
+    // Regression: the run joined a workout you were editing, and saving the edit then put back its sets from before.
+    it('waits while you edit yours, so saving the edit can’t lose the Watch’s distance', async () => {
+      const typed = { ...RUN, durationSeconds: 1750 }
+      await finish(hoursAgo(2), 60, [typed])
+      const edit = editDraft(get('workouts')[0])
+      saveDraft(edit)
+      health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(2), 30, { activeCalories: 300, distanceMiles: 3.05 })] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: undefined, r: 300 })
+      await saveWorkout('push', toWorkout(edit, edit.finishedAt!))
+      saveDraft(undefined)
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: 300 })
+      expect(get('workouts')[0].sets).toEqual([expect.objectContaining({ distance: 3.05, durationSeconds: 1750 })])
+    })
+
+    it('a run the Watch went on recording for hours doesn’t give yours its time', async () => {
+      await finish(hoursAgo(4), 60, [{ ...RUN, distance: 3 }])
+      health.workouts.mockResolvedValue({ workouts: [run('R', hoursAgo(4), 180, { activeCalories: 500, distanceMiles: 3.4 })] })
+      await syncHealth(true)
+      expect(calories()).toEqual({ push: undefined, r: 500 })
     })
 
     // Regression: a swim done while a Forge workout was still running was deleted, and its calories went to the lifts.

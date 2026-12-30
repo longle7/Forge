@@ -2,7 +2,9 @@ import { Capacitor, registerPlugin } from '@capacitor/core'
 import { deleteWorkout, getActivity, getExercises, getWeighIns, saveActivity, saveWeighIn, saveWorkout, saveWorkoutHealth, type Exercise, type HeartRatePoint, type WeighIn, type Workout, type WorkoutHealth, type WorkoutInput, type WorkoutSet } from './api'
 import { read, readJson, write } from './cache'
 import { addDays, localDate } from './dates'
+import { loadDraft } from './draft'
 import { get } from './store'
+import { workoutLength } from './workouts'
 
 /** A workout from Apple Health (plugins/health), recorded by the Apple Watch or another app. Times in ms since 1970. */
 export interface WatchWorkout {
@@ -140,13 +142,15 @@ const AMOUNTS = ['distance', 'durationSeconds'] as const
 
 /**
  * Your sets, with the Watch's distance or time for a run, swim, … you typed only the other of, if what you typed is
- * within 20% of the Watch's. Intervals stay as they are: there's no telling how much of it each one was.
+ * within 20% of the Watch's. Intervals stay as they are: there's no telling how much of it each one was. So does a set
+ * without a time when the Watch's is longer than your whole workout: it was left running.
  */
-function fillFromWatch(yours: WorkoutSet[], watch: WorkoutSet[]): WorkoutSet[] {
-  return yours.map((set) => {
+function fillFromWatch(yours: Workout, watch: WorkoutSet[]): WorkoutSet[] {
+  return yours.sets.map((set) => {
     const its = watch.find((s) => s.exerciseId === set.exerciseId)
-    if (!its || yours.filter((s) => s.exerciseId === set.exerciseId).length > 1) return set
+    if (!its || yours.sets.filter((s) => s.exerciseId === set.exerciseId).length > 1) return set
     if (AMOUNTS.some((amount) => set[amount] && its[amount] && Math.abs(set[amount] - its[amount]) > its[amount] * 0.2)) return set
+    if (!set.durationSeconds && (its.durationSeconds ?? 0) * 1000 > workoutLength(yours)) return set
     return { ...set, distance: set.distance ?? its.distance, durationSeconds: set.durationSeconds ?? its.durationSeconds }
   })
 }
@@ -171,12 +175,13 @@ function sameSession(watch: Workout, yours: WorkoutSet[], isNew: boolean): boole
 /**
  * Puts a Watch workout where it belongs, so one session is one workout: its calories and heart rate go to the one you
  * logged in Forge at the same time, or else it's one of its own. One that's in already (not `isNew`) came before you
- * finished yours, and goes once it has joined it. Numbers yours has already are never written over; both stay then.
+ * finished yours, and goes once it has joined it. Numbers yours has already are never written over; both stay then. While
+ * you're editing yours they stay two until the next sync, as saving the edit puts back the sets it opened with.
  */
 function placeWatchWorkout(watch: Workout, isNew: boolean): Promise<unknown>[] {
   const yours = matchWorkout({ start: Date.parse(watch.startedAt), end: Date.parse(watch.finishedAt) }, get('workouts'))
-  const sets = fillFromWatch(yours?.sets ?? [], watch.sets)
-  if (yours && !hasWatchNumbers(yours) && sameSession(watch, sets, isNew)) {
+  const sets = yours ? fillFromWatch(yours, watch.sets) : []
+  if (yours && yours.id !== loadDraft()?.id && !hasWatchNumbers(yours) && sameSession(watch, sets, isNew)) {
     const { activeCalories, avgHeartRate, maxHeartRate, heartRate } = watch
     const joined = saveWorkoutHealth(yours.id, { sets, activeCalories, avgHeartRate, maxHeartRate, heartRate })
     return isNew ? [joined] : [joined, deleteWorkout(watch.id)]
@@ -360,8 +365,7 @@ async function sync(): Promise<number> {
   // The longest first, so a cooldown doesn't take the place of the lifts before it. Saved all together, with nothing
   // awaited in between: store.ts writes changes made together as one write of the file, not one each (a first sync can
   // bring in dozens). The same for the calories and weights below.
-  const length = (w: Workout) => Date.parse(w.finishedAt) - Date.parse(w.startedAt)
-  await Promise.all([...incoming, ...early].sort((a, b) => length(b) - length(a)).flatMap((w) => placeWatchWorkout(w, incoming.includes(w))))
+  await Promise.all([...incoming, ...early].sort((a, b) => workoutLength(b) - workoutLength(a)).flatMap((w) => placeWatchWorkout(w, incoming.includes(w))))
   if (!healthConnected()) return 0
   write(SEEN_KEY, JSON.stringify([...seen].slice(-500))) // ponytail: the last 500 is plenty for a week of overlap
   write(SYNCED_KEY, String(startedAt))
