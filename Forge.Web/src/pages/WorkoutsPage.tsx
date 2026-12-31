@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { deleteRoutine, getExercises, getPlan, getRoutines, getWorkouts, isCardio, type PlanDay, type Routine, type Workout } from '../api'
+import { ChangeTodaySheet } from '../ChangeTodaySheet'
 import { Card, dangerButton, DayDot, Group, Notice, Page, plainButton, primaryButton, SectionTitle, Sheet, Status, tintedButton, WorkoutRow } from '../components'
 import { addDays, DAY_NAMES, localDate, weekday, workoutStart } from '../dates'
 import { emptyDraft, loadDraft, planDraft, repeatDraft, routineDraft, saveDraft, useStartWorkout, type Draft } from '../draft'
@@ -174,9 +175,8 @@ function RoutineSheet({ routine, workouts, names, onChanged, onClose }: { routin
 }
 
 /**
- * Today's workout, on Home and the Workouts tab: Continue the one in progress; start today's planned workout (or
- * see that it's done, or that it's a rest day, with your first three routines to start anyway); or, with no plan
- * yet, start one (empty, a repeat of the last, or one of your first three routines).
+ * Today's workout, on Home and the Workouts tab: Continue the one in progress; see what you did today; start today's
+ * planned workout, or see that it's a rest day, and change either (ChangeTodaySheet); or, with no plan yet, start one (empty, a repeat of the last, or one of your first three routines).
  * The workout itself opens at /workouts/active.
  */
 export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
@@ -189,6 +189,10 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
   const draft = loadDraft()
   const planned = planFor(plan.data, today)
   const done = workedOut(workouts.data, today)
+  const logged = filterWorkouts(workouts.data ?? [], 'logged', today)[0]
+  // What you did, which needn't be what was planned. A Watch workout doesn't say, so then it's the plan's name.
+  const doneName = (planToShow(plan.data).length && logged?.name) || (done && planned?.name)
+  const [changing, setChanging] = useState(false)
   const last = workouts.data?.find((w) => w.sets.length > 0) // a Watch strength session has none to repeat
   const names = new Map(exercises.data?.map((e) => [e.id, e.name]))
   const cardio = new Set(exercises.data?.filter(isCardio).map((e) => e.id))
@@ -234,12 +238,24 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
 
   if (loading) return <Status loading rows={1} />
 
-  if (planned && done) {
+  const change = (
+    <>
+      <button onClick={() => setChanging(true)} className={plainButton}>
+        <Icon name="repeat" className="size-5" />
+        Change
+      </button>
+      {changing && (
+        <ChangeTodaySheet plan={plan.data ?? []} routines={routines.data ?? []} workouts={workouts.data ?? []} exercises={exercises.data ?? []} today={today} onClose={() => setChanging(false)} />
+      )}
+    </>
+  )
+
+  if (doneName) {
     return (
       <Card>
-        {eyebrow("Today's plan")}
+        {eyebrow('Today')}
         <p className="mt-0.5 flex items-center gap-2 text-[22px] font-bold">
-          {planned.name} <Icon name="check" className="size-6 text-green-ink" />
+          {doneName} <Icon name="check" className="size-6 text-green-ink" />
         </p>
         <p className="text-[15px] text-muted">Done for today.</p>
         <button onClick={() => start(emptyDraft())} className={`mt-3 -ml-1 ${plainButton}`}>
@@ -261,6 +277,7 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
           <Icon name="play" className="size-5 fill-current" />
           Start {planned.name}
         </button>
+        <div className="mt-2 -ml-1">{change}</div>
       </Card>
     )
   }
@@ -274,12 +291,11 @@ export function TodayWorkoutCard({ quiet = false }: { quiet?: boolean }) {
           Rest day <Icon name="moon" className="size-5 text-muted" />
         </p>
         {nextPlan && <p className="text-[15px] text-muted">Next: {nextPlan.name}, {DAY_NAMES[weekday(next)]}</p>}
-        {routineButtons}
         <div className="mt-3 -ml-1 flex flex-wrap gap-x-5">
+          {change}
           <button onClick={() => start(emptyDraft())} className={plainButton}>
             Start a workout anyway
           </button>
-          {allRoutines}
         </div>
       </Card>
     )

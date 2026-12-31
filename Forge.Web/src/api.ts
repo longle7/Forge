@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core'
 import { builtInExercises } from './builtInExercises'
 import { localDate, localTime } from './dates'
+import { withChanges } from './plan'
 import { get, set, update } from './store'
 
 // What Forge keeps: the shapes saved on the phone (store.ts), the same as the old server's JSON.
@@ -122,7 +123,16 @@ export interface PlanDay {
   name: string // "Push Day"
   createdAt: string // when it was first planned
   exercises: PlanExercise[]
+  // One-off changes (Change, on today's card), as "YYYY-MM-DD" days:
+  movedTo?: string[] // that do this workout instead of their own
+  movedFrom?: string[] // on its weekday that don't do it
   until?: string // "YYYY-MM-DD", the day it became a rest day again: it's kept, so the weeks before keep the plan they had
+}
+
+/** On `date`, do `dayOfWeek`'s workout, or rest (null). Its own weekday puts it back to the usual plan. */
+export interface PlanChange {
+  date: string // YYYY-MM-DD
+  dayOfWeek: number | null
 }
 
 export interface PlanExercise {
@@ -316,10 +326,12 @@ export const getPlan = async () => [...get('plan')].sort((a, b) => a.dayOfWeek -
 export async function savePlanDay(day: number, plan: { name: string; exercises: PlanExercise[] }): Promise<PlanDay> {
   const planned = (d: PlanDay) => d.dayOfWeek === day && !d.until
   const existing = get('plan').find(planned)
-  const planDay = { dayOfWeek: day, name: plan.name.trim(), exercises: plan.exercises, createdAt: existing?.createdAt ?? new Date().toISOString() }
+  const planDay = { ...existing, dayOfWeek: day, name: plan.name.trim(), exercises: plan.exercises, createdAt: existing?.createdAt ?? new Date().toISOString() }
   await update('plan', (list) => upsert(list, planned, planDay))
   return planDay
 }
+/** Changes single days, all in one save, and leaves the weekly plan alone. */
+export const changePlan = (changes: PlanChange[]) => update('plan', (list) => withChanges(list, changes))
 /** Ends a weekday's plan today, leaving the weeks before as they were. One planned only today just goes. */
 export const makeRestDay = (day: number) => {
   const today = localDate(new Date())

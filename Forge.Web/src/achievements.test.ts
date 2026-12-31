@@ -32,6 +32,8 @@ it.each([
   { name: 'a day added to the plan asks no more of the weeks before', workouts: onDays('2026-10-05', '2026-10-07', '2026-10-09', '2026-10-12', '2026-10-14', '2026-10-16'), plan: [...mondayWednesdayFriday, planned(2, wednesday21st)], weeks: 2 },
   { name: 'a day taken out leaves a week that was short as it was', workouts: onDays('2026-10-05', '2026-10-07', '2026-10-12', '2026-10-14', '2026-10-16'), plan: [planned(1), planned(3), planned(5, undefined, '2026-10-21')], weeks: 1 },
   { name: 'the week the plan changes goes by the fewer days', workouts: onDays('2026-10-19', '2026-10-20'), plan: [planned(1), planned(3), planned(5, undefined, '2026-10-21')], weeks: 1 },
+  { name: 'a day changed to rest takes one off its week', workouts: onDays('2026-10-12', '2026-10-14', '2026-10-19', '2026-10-20', '2026-10-21'), plan: [planned(1), planned(3), { ...planned(5), movedFrom: ['2026-10-16'] }], weeks: 2 },
+  { name: 'a workout added to a rest day asks for no more', workouts: onDays('2026-10-13', '2026-10-14', '2026-10-16'), plan: [{ ...planned(1), movedTo: ['2026-10-13'] }, planned(3), planned(5)], weeks: 1 },
   { name: 'the weeks before the first plan go by 2 days', workouts: onDays('2026-10-05', '2026-10-07', '2026-10-12', '2026-10-14'), plan: [1, 2, 3, 4].map((day) => planned(day, wednesday21st)), weeks: 2 },
 ])('weeklyStreak: $name', ({ workouts, plan, weeks }) => {
   expect(weeklyStreak(workouts, plan, '2026-10-21')).toBe(weeks)

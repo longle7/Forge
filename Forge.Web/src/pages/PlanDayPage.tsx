@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { getExercises, getPlan, isCardio, makeRestDay, savePlanDay, type Exercise, type PlanDay } from '../api'
 import { dangerButton, field, Notice, NotFound, Page, plainButton, primaryButton, Status, tapArea, tintedButton } from '../components'
-import { DAY_NAMES } from '../dates'
+import { DAY_NAMES, localDate, weekday, weekDays } from '../dates'
 import { builderToPlanExercises, planDraft, planExercisesToBuilder, useStartWorkout } from '../draft'
 import { Icon } from '../icons'
-import { usePolling, useAction } from '../usePolling'
+import { isChanged, planFor } from '../plan'
+import { useAction, useNow, usePolling } from '../usePolling'
 import { WorkoutBuilder } from '../WorkoutBuilder'
 
 const BACK = { to: '/workouts', label: 'Workouts' }
@@ -14,6 +15,7 @@ const NAME_IDEAS = ['Push Day', 'Pull Day', 'Leg Day', 'Upper Body', 'Lower Body
 /** Plan one weekday (/workouts/plan/1 = Monday): a name and exercises with sets × reps, or make it a rest day. */
 export default function PlanDayPage() {
   const day = Number(useParams().day)
+  const today = localDate(useNow(60_000))
   const plan = usePolling(getPlan, '/plan')
   const exercises = usePolling(getExercises, '/exercises')
 
@@ -25,10 +27,13 @@ export default function PlanDayPage() {
       </Page>
     )
   }
-  return <PlanEditor day={day} existing={plan.data?.find((p) => p.dayOfWeek === day && !p.until)} exercises={exercises.data ?? []} />
+  // This week's day may do another workout (Change, on today's card); the editor always has the usual one.
+  const date = weekDays(today).find((d) => weekday(d) === day)!
+  const thisWeek = isChanged(plan.data, date) ? (planFor(plan.data, date)?.name ?? 'Rest day') : undefined
+  return <PlanEditor day={day} thisWeek={thisWeek} existing={plan.data?.find((p) => p.dayOfWeek === day && !p.until)} exercises={exercises.data ?? []} />
 }
 
-function PlanEditor({ day, existing, exercises }: { day: number; existing: PlanDay | undefined; exercises: Exercise[] }) {
+function PlanEditor({ day, thisWeek, existing, exercises }: { day: number; thisWeek: string | undefined; existing: PlanDay | undefined; exercises: Exercise[] }) {
   const navigate = useNavigate()
   const cardio = new Set(exercises.filter(isCardio).map((e) => e.id))
   const [name, setName] = useState(existing?.name ?? '')
@@ -57,6 +62,11 @@ function PlanEditor({ day, existing, exercises }: { day: number; existing: PlanD
 
   return (
     <Page title={DAY_NAMES[day]} back={BACK}>
+      {thisWeek && (
+        <Notice>
+          This week only: {thisWeek}. You're editing the usual {DAY_NAMES[day]}.
+        </Notice>
+      )}
       {/* The saved plan, whichever day it is: to do Thursday's workout on Wednesday, or catch up on a missed one. */}
       {existing && (
         <button onClick={() => setMessage(startWorkout(planDraft(existing, cardio)))} className={`w-full ${tintedButton}`}>

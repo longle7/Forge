@@ -13,7 +13,7 @@ import { isUnlocked, TIME_OUT, todaySoFar, unlockGoals } from '../timeout'
 import { failure, useNow, usePolling } from '../usePolling'
 import { WeighInSheet } from '../WeighInSheet'
 import { toDisplay, unitLabel } from '../units'
-import { formatWeight, showWeight } from '../workouts'
+import { filterWorkouts, formatWeight, showWeight } from '../workouts'
 import { TodayWorkoutCard } from './WorkoutsPage'
 
 /** Home: today at a glance: your rings, today's workout, calories left, and your weight. */
@@ -59,7 +59,9 @@ export default function HomePage() {
       .filter(Boolean)
       .join(' · ')
 
-  const moveDetail = planName ? `${planName}${done ? ' done' : ' to do'}` : restDay ? 'Rest day' : done ? 'Workout done' : 'No workout yet'
+  // What you logged today, which needn't be what was planned.
+  const logged = filterWorkouts(workouts.data ?? [], 'logged', today)[0]
+  const moveDetail = logged ? `${logged.name} done` : planName ? `${planName}${done ? ' done' : ' to do'}` : restDay ? 'Rest day' : done ? 'Workout done' : 'No workout yet'
   // The plan sets each week's goal, so the streak waits for it.
   const streakWeeks = workouts.data && plan.data ? weeklyStreak(workouts.data, plan.data, today) : 0
   // Every Time Out plan's goals together, each goal once (one not yet met wins): unlocked once they're all done.
