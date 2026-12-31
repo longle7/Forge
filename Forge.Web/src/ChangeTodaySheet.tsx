@@ -6,7 +6,7 @@ import { routineDraft, useStartWorkout } from './draft'
 import { Icon } from './icons'
 import { workoutMuscles } from './lifts'
 import { WorkoutMuscles } from './MuscleFigure'
-import { changeOptions, planFor, undoChanges } from './plan'
+import { changeOptions, planFor, restChanges, undoChanges } from './plan'
 import { useAction } from './usePolling'
 
 /**
@@ -47,7 +47,7 @@ export function ChangeTodaySheet({ plan, routines, workouts, exercises, today, o
           />
         ))}
         {planFor(plan, today) && (
-          <Choice picture={<Icon name="moon" className="size-6 text-muted" />} name="Rest day" effect="Just today" disabled={busy} onClick={() => save([{ date: today, dayOfWeek: null }])} />
+          <Choice picture={<Icon name="moon" className="size-6 text-muted" />} name="Rest day" effect="Just today" disabled={busy} onClick={() => save(restChanges(plan, today))} />
         )}
       </Group>
       {routines.length > 0 && (

@@ -17,7 +17,7 @@ export function planFor(plan: PlanDay[] | undefined, day: string, dayOfWeek = we
 }
 
 /** Whether a day was changed from the usual plan. */
-export const isChanged = (plan: PlanDay[] | undefined, day: string) => !!plan?.some((p) => p.movedTo?.includes(day) || p.movedFrom?.includes(day))
+export const isChanged = (plan: PlanDay[] | undefined, day: string) => !!plan?.some((p) => counted(p, day) && (p.movedTo?.includes(day) || p.movedFrom?.includes(day)))
 
 /** There was a weekly plan on `day`, and that weekday wasn't in it. */
 export const isRestDay = (plan: PlanDay[] | undefined, day: string) => planOn(plan, day).length > 0 && !planFor(plan, day)
@@ -42,6 +42,21 @@ export function withChanges(plan: PlanDay[], changes: PlanChange[]): PlanDay[] {
   })
 }
 
+/**
+ * `changes`, and a day still ahead that an earlier swap emptied gets its workout back if they leave it out of the week:
+ * resting after all puts back the workout you'd moved to today.
+ */
+function andPutBack(plan: PlanDay[], today: string, changes: PlanChange[]): PlanChange[] {
+  const changed = withChanges(plan, changes)
+  const week = weekDays(today)
+  const shown = week.map((day) => planFor(changed, day)?.dayOfWeek)
+  const emptied = week.filter((day) => day > today && !planFor(changed, day) && usualPlan(changed, day) && !shown.includes(weekday(day)))
+  return [...changes, ...emptied.map((date) => ({ date, dayOfWeek: weekday(date) }))]
+}
+
+/** The changes that make today a rest day. */
+export const restChanges = (plan: PlanDay[], today: string) => andPutBack(plan, today, [{ date: today, dayOfWeek: null }])
+
 /** A workout to do today instead, and the changes that make it so. `swapsWith` is the day that gets one in return. */
 export interface PlanOption {
   plan: PlanDay
@@ -61,7 +76,9 @@ export function changeOptions(plan: PlanDay[], today: string): PlanOption[] {
   const shown = week.map((day) => planFor(plan, day)?.dayOfWeek)
   const leftOut = [today, ...ahead].map((day) => usualPlan(plan, day)?.dayOfWeek).find((d) => d !== undefined && !shown.includes(d))
   const todays = planFor(plan, today)?.dayOfWeek
-  const inReturn = leftOut ?? todays ?? null
+  // Swapped off a day that's passed, then left out: given back only when today has nothing of its own to give.
+  const swappedOff = week.filter((day) => day < today && isChanged(plan, day) && planFor(plan, day)).map(weekday).find((d) => !shown.includes(d) && plan.some((p) => p.dayOfWeek === d && !p.until))
+  const inReturn = leftOut ?? todays ?? swappedOff ?? null
 
   const offered = new Set([todays])
   const options: PlanOption[] = []
@@ -69,7 +86,7 @@ export function changeOptions(plan: PlanDay[], today: string): PlanOption[] {
     if (!other || other.until || offered.has(other.dayOfWeek)) return
     offered.add(other.dayOfWeek)
     const change = { date: today, dayOfWeek: other.dayOfWeek }
-    options.push({ plan: other, swapsWith, changes: swapsWith ? [change, { date: swapsWith, dayOfWeek: inReturn }] : [change] })
+    options.push({ plan: other, swapsWith, changes: swapsWith ? [change, { date: swapsWith, dayOfWeek: inReturn }] : andPutBack(plan, today, [change]) })
   }
   for (const day of ahead) offer(planFor(plan, day), day)
   for (const other of plan) offer(other)

@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import type { PlanDay, Workout } from './api'
 import { addDays, dayLabel, localDate, weekday } from './dates'
 import { planDraft } from './draft'
-import { changeOptions, isRestDay, planFor, undoChanges, withChanges, workedOut } from './plan'
+import { changeOptions, isRestDay, planFor, restChanges, undoChanges, withChanges, workedOut } from './plan'
 
 const pushDay: PlanDay = {
   dayOfWeek: 1,
@@ -70,7 +70,7 @@ const named = (plan: PlanDay[], ...days: string[]) => days.map((day) => planFor(
 const offers = (plan: PlanDay[], today: string) => changeOptions(plan, today).map((o) => [o.plan.name, o.swapsWith])
 /** `plan` after picking `name` in Change on `today`. */
 const pick = (plan: PlanDay[], today: string, name: string) => withChanges(plan, changeOptions(plan, today).find((o) => o.plan.name === name)!.changes)
-const rest = (plan: PlanDay[], today: string) => withChanges(plan, [{ date: today, dayOfWeek: null }])
+const rest = (plan: PlanDay[], today: string) => withChanges(plan, restChanges(plan, today))
 
 it('doing a later workout today swaps the two days, this week only, and a second swap builds on the first', () => {
   expect(offers(week, monday)).toEqual([['Pull Day', wednesday], ['Leg Day', friday]])
@@ -101,6 +101,24 @@ it('changing your mind never loses a workout: one left out is offered, and goes 
 
   const again = pick(week, wednesday, 'Push Day') // Monday's, so Pull is left out
   expect(named(pick(again, wednesday, 'Leg Day'), wednesday, friday)).toEqual(['Leg Day', 'Pull Day'])
+})
+
+it('resting after all, or doing an earlier workout, puts back the one a swap had moved to today', () => {
+  const swapped = pick(week, tuesday, 'Pull Day') // so Wednesday rests
+  expect(named(rest(swapped, tuesday), tuesday, wednesday)).toEqual([undefined, 'Pull Day'])
+  expect(named(pick(swapped, tuesday, 'Push Day'), tuesday, wednesday)).toEqual(['Push Day', 'Pull Day'])
+})
+
+it('a workout swapped off a day that has passed, then left out, goes to the day of the next swap', () => {
+  const rested = rest(pick(week, monday, 'Pull Day'), wednesday) // Push was due on Wednesday
+  expect(named(pick(rested, wednesday, 'Leg Day'), monday, wednesday, friday)).toEqual(['Pull Day', 'Leg Day', 'Push Day'])
+  // One you chose to skip stays skipped.
+  expect(named(pick(rest(week, monday), tuesday, 'Pull Day'), tuesday, wednesday)).toEqual(['Pull Day', undefined])
+})
+
+it('undoChanges has nothing left to undo once a changed weekday is over', () => {
+  const swapped = pick(week, monday, 'Pull Day').map((p) => (p.dayOfWeek === 3 ? { ...p, until: monday } : p))
+  expect(undoChanges(withChanges(swapped, undoChanges(swapped, monday)!), monday)).toBeUndefined()
 })
 
 it('undoChanges puts the rest of the week back, unless a workout would be done twice', () => {

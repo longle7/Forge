@@ -117,6 +117,7 @@ function statsAfterEach(workouts: Workout[], plan: PlanDay[]): AchievementStats[
   const prs = personalRecords(workouts)
   const daysByWeek = new Map<string, Set<string>>() // Monday → the days you trained that week, so far
   const streaks = new Map<string, number>() // Monday → weeks in a row trained enough, through that week
+  const goals = new Map<string, number>() // Monday → days to train that week
   let stats = NO_STATS
   return oldestFirst(workouts).map((workout) => {
     const day = workoutDay(workout)
@@ -124,7 +125,9 @@ function statsAfterEach(workouts: Workout[], plan: PlanDay[]): AchievementStats[
     const days = (daysByWeek.get(monday) ?? new Set<string>()).add(day)
     daysByWeek.set(monday, days)
     // Workouts come oldest first, so last week's streak is final by the time this week is met.
-    if (days.size === weeklyGoal(plan, monday)) streaks.set(monday, (streaks.get(addDays(monday, -7)) ?? 0) + 1)
+    const goal = goals.get(monday) ?? weeklyGoal(plan, monday)
+    goals.set(monday, goal)
+    if (days.size === goal) streaks.set(monday, (streaks.get(addDays(monday, -7)) ?? 0) + 1)
 
     const heaviest = new Map(stats.heaviest) // a copy: the stats before this workout must stay as they were
     for (const set of workout.sets) {
