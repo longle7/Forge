@@ -1,14 +1,16 @@
 import { Component, useEffect, useRef, type MouseEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { ApiError, type Workout } from './api'
+import { ApiError, type Exercise, type Workout } from './api'
 import { workoutStart } from './dates'
 import { foodIcon } from './foodIcon'
 import { Icon, type IconName } from './icons'
+import { musclesWorked, workoutMuscles } from './lifts'
+import { WorkoutMuscles } from './MuscleFigure'
 import { haptic } from './notify'
 import { formatKcal } from './nutrition'
 import type { DayStatus } from './progress'
 import { useTitle } from './usePolling'
-import { formatDay, formatDuration, workoutLength, workoutTotals } from './workouts'
+import { formatDay, formatDuration, workoutLength } from './workouts'
 
 // Buttons: one look per job, every one at least 44 px tall (Apple's minimum tap size).
 
@@ -393,13 +395,20 @@ export function BadgeIcon({ icon }: { icon: IconName }) {
   )
 }
 
-/** A finished workout in a list (Home, Workouts, History): its name, "day · length · totals", and PR when it set any. */
-export function WorkoutRow({ workout, prs }: { workout: Workout; prs: number }) {
-  const summary = [formatDay(workoutStart(workout)), workout.source === 'health' && 'Apple Watch', formatDuration(workoutLength(workout)), workoutTotals(workout)].filter(Boolean).join(' · ')
+/** A finished workout in a list (Home, Workouts, History): the muscles it worked, its name, "day · length", and PR when it set any. */
+export function WorkoutRow({ workout, exercises, prs }: { workout: Workout; exercises: Exercise[]; prs: number }) {
+  const muscles = workoutMuscles(workout.sets, exercises)
+  const summary = [formatDay(workoutStart(workout)), workout.source === 'health' && 'Apple Watch', formatDuration(workoutLength(workout))].filter(Boolean).join(' · ')
   return (
     <Row to={`/workouts/history/${workout.id}`} detail={prs > 0 ? <PrBadge /> : undefined}>
-      <span className="block font-medium">{workout.name}</span>
-      <span className="block text-[15px] text-muted">{summary}</span>
+      <span className="flex items-center gap-3">
+        <WorkoutMuscles muscles={muscles} />
+        <span className="min-w-0">
+          <span className="block font-medium">{workout.name}</span>
+          <span className="block text-[15px] text-muted">{summary}</span>
+          <span className="sr-only">{musclesWorked(muscles)}</span>
+        </span>
+      </span>
     </Row>
   )
 }

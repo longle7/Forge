@@ -28,7 +28,7 @@ afterEach(() => vi.useRealTimers())
 const open = (search = '', workouts = WORKOUTS) => openApp(`/workouts/history${search}`, { seed: () => saved('workouts', workouts) })
 /** The months on the page, each with the names of its workouts. */
 const months = () =>
-  Object.fromEntries(screen.getAllByRole('heading', { level: 2 }).map((title) => [title.textContent, within(title.parentElement!).getAllByRole('link').map((row) => row.querySelector('span span')!.textContent)]))
+  Object.fromEntries(screen.getAllByRole('heading', { level: 2 }).map((title) => [title.textContent, within(title.parentElement!).getAllByRole('link').map((row) => row.querySelector('.font-medium')!.textContent)]))
 const chosen = () => screen.getByRole('radio', { checked: true }).textContent
 
 it('shows every workout, newest first by month, then only the kind you choose', async () => {

@@ -10,6 +10,7 @@ import {
   GROUP_MUSCLES,
   inFilter,
   liftInfo,
+  workoutMuscles,
   LIFTS,
   MUSCLE_GROUP,
   muscleDetail,
@@ -80,6 +81,18 @@ it.each([
 ])('a lift you added under $muscleGroup gets its group’s pose and muscles', ({ muscleGroup, pose, primary }) => {
   const lift = liftInfo({ name: 'Zercher Thing (Barbell)', muscleGroup })
   expect(lift).toMatchObject({ pose, primary, equipment: 'barbell', cues: [] })
+})
+
+it('workoutMuscles lists each muscle once, main muscles ahead of helping ones, for the exercises done', () => {
+  const exercises = [
+    { id: 1, name: 'Bench Thing', muscleGroup: 'Chest', isCustom: true }, // helps the triceps
+    { id: 2, name: 'Triceps Thing', muscleGroup: 'Arms', isCustom: true }, // is for them
+    { id: 3, name: 'Leg Thing', muscleGroup: 'Legs', isCustom: true },
+  ]
+  const muscles = workoutMuscles([{ exerciseId: 1 }, { exerciseId: 1 }, { exerciseId: 2 }], exercises)
+  expect(muscles.primary).toEqual(['chest', 'biceps', 'triceps'])
+  expect(muscles.secondary).toEqual(['frontDelts', 'forearms'])
+  expect(workoutMuscles([], exercises)).toEqual({ primary: [], secondary: [] })
 })
 
 it('knows a built-in by its name, and only by its own entries', () => {

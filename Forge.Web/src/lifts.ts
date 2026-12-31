@@ -1244,6 +1244,18 @@ export function liftInfo(exercise: Pick<Exercise, 'name' | 'muscleGroup'>): Lift
 }
 
 /**
+ * The muscles a whole workout works, for its body figure: each one once, and one that's a main muscle of any of its
+ * exercises isn't listed as only helping. `done` is its sets or planned exercises.
+ */
+export function workoutMuscles(done: { exerciseId: number }[], exercises: Exercise[]): Pick<LiftInfo, 'primary' | 'secondary'> {
+  const ids = new Set(done.map((d) => d.exerciseId))
+  const lifts = exercises.filter((e) => ids.has(e.id)).map(liftInfo)
+  const primary = new Set(lifts.flatMap((lift) => lift.primary))
+  const secondary = new Set(lifts.flatMap((lift) => lift.secondary).filter((muscle) => !primary.has(muscle)))
+  return { primary: [...primary], secondary: [...secondary] }
+}
+
+/**
  * Whether a search matches an exercise: every word typed, in any order, starts a word of its name or of another name
  * gyms use for it. So "delt fly machine" and "deltoid fly" both find Reverse Pec Deck (Machine).
  */

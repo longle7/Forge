@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { getWorkouts, type Workout } from '../api'
+import { getExercises, getWorkouts, type Workout } from '../api'
 import { Group, Page, Segmented, Status, tintedButton, WorkoutRow } from '../components'
 import { parseDate, realDay, workoutStart } from '../dates'
 import { healthConnected } from '../health'
@@ -27,6 +27,7 @@ const month = (iso: string) => {
  */
 export default function HistoryPage() {
   const workouts = usePolling(getWorkouts, '/workouts')
+  const exercises = usePolling(getExercises, '/exercises')
   const [params, setParams] = useSearchParams()
   const show = SHOW.find((o) => o.value === params.get('show'))?.value ?? 'all'
   const day = realDay(params.get('day')) // a bad link shows all days
@@ -66,7 +67,7 @@ export default function HistoryPage() {
       {[...months].map(([title, list]) => (
         <Group key={title} title={title}>
           {list.map((workout) => (
-            <WorkoutRow key={workout.id} workout={workout} prs={records.get(workout.id)?.size ?? 0} />
+            <WorkoutRow key={workout.id} workout={workout} exercises={exercises.data ?? []} prs={records.get(workout.id)?.size ?? 0} />
           ))}
         </Group>
       ))}
