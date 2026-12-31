@@ -15,6 +15,7 @@ export default function WorkoutsPage() {
   const today = localDate(useNow(60_000))
   const workouts = usePolling(getWorkouts, '/workouts')
   const plan = usePolling(getPlan, '/plan')
+  const exercises = usePolling(getExercises, '/exercises')
   const records = useMemo(() => personalRecords(workouts.data ?? []), [workouts.data])
   // Logged and Apple Watch workouts apart, so a month of Watch walks can't push your lifts out of sight.
   const logged = filterWorkouts(workouts.data ?? [], 'logged').slice(0, 3)
@@ -42,7 +43,7 @@ export default function WorkoutsPage() {
       {logged.length > 0 && (
         <Group>
           {logged.map((w) => (
-            <WorkoutRow key={w.id} workout={w} prs={records.get(w.id)?.size ?? 0} />
+            <WorkoutRow key={w.id} workout={w} exercises={exercises.data ?? []} prs={records.get(w.id)?.size ?? 0} />
           ))}
         </Group>
       )}
@@ -53,7 +54,7 @@ export default function WorkoutsPage() {
           <SectionTitle title="From Apple Watch" link={{ to: '/workouts/history?show=watch', label: 'See All' }} />
           <Group>
             {watch.map((w) => (
-              <WorkoutRow key={w.id} workout={w} prs={records.get(w.id)?.size ?? 0} />
+              <WorkoutRow key={w.id} workout={w} exercises={exercises.data ?? []} prs={records.get(w.id)?.size ?? 0} />
             ))}
           </Group>
         </>

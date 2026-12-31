@@ -16,7 +16,7 @@ const walk = (id: string, day: string) => workout(id, day, 'Outdoor Walk', [{ ex
 const rows = (section: string) => {
   // A section's list comes right after its title.
   const list = screen.getByRole('heading', { name: section }).parentElement!.nextElementSibling as HTMLElement
-  return within(list).queryAllByRole('link').map((row) => row.querySelector('span span')!.textContent)
+  return within(list).queryAllByRole('link').map((row) => row.querySelector('.font-medium')!.textContent)
 }
 
 beforeEach(() => {
