@@ -22,8 +22,8 @@ const ScreenTime = registerPlugin<{
 
 /** Blocking apps needs the plugin, which is only in the iPhone app. */
 export const blockingSupported = () => Capacitor.isPluginAvailable('ScreenTime')
-/** What Time Out says where it can't block (the website, or an iPhone build without Screen Time). */
-export const BLOCKING_LATER = 'Blocking comes to the iPhone app once Apple approves Screen Time access. The goals work now.'
+/** What Time Out says where it can't block: the website. */
+export const BLOCKING_LATER = 'Blocking apps works only in the iPhone app. The goals work here too.'
 
 /**
  * Asks for Screen Time access (Apple's sheet, the first time), then shows Apple's app picker for a plan. Resolves to

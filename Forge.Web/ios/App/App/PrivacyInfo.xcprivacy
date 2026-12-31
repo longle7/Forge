@@ -7,8 +7,9 @@
   - What you log and what's read from Apple Health stay on this iPhone, so they aren't collected: Forge has no server.
   - Photos of food, and other content (meals you describe, foods you search for with AI), go to Anthropic to be read, with
     your own API key, for app functionality only. We never see them: not linked.
-  - Required-reason API: file timestamps (C617.1: @capacitor/filesystem reads the dates and sizes of files in the app's
-    own container). Nothing in the app uses UserDefaults; if Time Out comes back, so do its reasons: CA92.1 and 1C8F.1.
+  - Required-reason APIs: file timestamps (C617.1: @capacitor/filesystem reads the dates and sizes of files in the app's
+    own container), and UserDefaults (1C8F.1: Time Out's plans, in the App Group shared with the TimeOutMonitor
+    extension; CA92.1: the app's own, which they fall back to).
 -->
 <plist version="1.0">
 <dict>
@@ -51,6 +52,15 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+				<string>1C8F.1</string>
 			</array>
 		</dict>
 	</array>
