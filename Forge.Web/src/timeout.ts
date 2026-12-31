@@ -74,9 +74,12 @@ export const isUnlocked = (goals: UnlockGoal[]) => goals.every((g) => g.met)
 /** A daily limit as words: "1h 30m a day". */
 export const limitLabel = (minutes: number) => `${formatDuration(minutes * 60_000)} a day`
 
-/** A plan's line under its name: locked or not (by its goals), how many apps it blocks, and its daily limit. */
+/**
+ * A plan's line under its name: locked or not (by its goals), how many apps it blocks, and its daily limit. With a limit
+ * it only says the goals are done: the limit may have blocked the apps again, which only the iPhone knows.
+ */
 export function planSummary(plan: TimeOutPlan, goals: UnlockGoal[]): string {
-  const state = goals.length === 0 ? 'No goals' : isUnlocked(goals) ? 'Unlocked' : 'Locked'
+  const state = goals.length === 0 ? 'No goals' : !isUnlocked(goals) ? 'Locked' : plan.dailyLimitMinutes ? 'Goals done' : 'Unlocked'
   const apps = plan.appCount ? `${plan.appCount} chosen` : 'No apps chosen'
   return [state, apps, plan.dailyLimitMinutes && `Limit ${limitLabel(plan.dailyLimitMinutes)}`].filter(Boolean).join(' · ')
 }

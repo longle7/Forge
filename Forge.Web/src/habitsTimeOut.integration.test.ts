@@ -99,7 +99,7 @@ describe('Time Out plans', () => {
     now = await goals(plan)
     expect(now.every((g) => g.met)).toBe(true)
     expect(isUnlocked(now)).toBe(true)
-    expect(planSummary(plan, now)).toBe('Unlocked · 3 chosen · Limit 1h 30m a day')
+    expect(planSummary(plan, now)).toBe('Goals done · 3 chosen · Limit 1h 30m a day')
   })
 
   it('counts a rest day in the weekly plan as the workout done', async () => {

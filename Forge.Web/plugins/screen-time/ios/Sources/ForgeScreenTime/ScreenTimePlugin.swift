@@ -44,6 +44,10 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
             let picker = AppPicker(selection: plans.selection(id) ?? FamilyActivitySelection()) { chosen in
                 host?.dismiss(animated: true)
                 guard let chosen else { return call.resolve() }
+                // Past 50 of either, Screen Time blocks none of them, without an error.
+                guard chosen.applicationTokens.count <= 50, chosen.webDomainTokens.count <= 50 else {
+                    return call.reject("Screen Time can block up to 50 apps and 50 websites in a plan. Choose fewer, or whole categories.")
+                }
                 plans.save(chosen, for: id)
                 // The daily limit counts the chosen apps, so the next sync starts watching again with the new ones.
                 var plan = plans.plan(id)
@@ -59,8 +63,8 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    /// Every plan, from Forge: { plans: [{ id, locked, hasGoals, dailyLimitMinutes }] }. `locked`: today's goals aren't
-    /// all met. Blocks or unblocks each plan's apps, has DeviceActivity watch each plan that needs it (goals lock again at
+    /// Every plan, from Forge: { plans: [{ id, locked, hasGoals, freeDays, dailyLimitMinutes }] }. `locked`: today's
+    /// goals aren't all met; `freeDays`: the coming days that need nothing done. Blocks or unblocks each plan's apps, has DeviceActivity watch each plan that needs it (goals lock again at
     /// midnight; a limit counts the day's use), and unblocks and forgets plans no longer in Forge. Resolves { counts }:
     /// each plan's apps, categories, and websites chosen on this iPhone (0 after restoring a backup on another one).
     @objc func sync(_ call: CAPPluginCall) {
@@ -79,11 +83,14 @@ public class ScreenTimePlugin: CAPPlugin, CAPBridgedPlugin {
             var plan = plans.plan(id)
             plan.hasGoals = entry["hasGoals"] as? Bool ?? false
             plan.goalsMetAt = (entry["locked"] as? Bool ?? false) ? nil : Date()
+            plan.freeDays = entry["freeDays"] as? [String]
             let limit = entry["dailyLimitMinutes"] as? Int ?? 0
             let watching: Int? = (plan.hasGoals || limit > 0) ? limit : nil
             // A different limit starts the day over, like changing one in Screen Time; choosing apps again doesn't.
             if limit != (plan.monitoredLimit ?? 0) { plan.limitReachedAt = nil }
-            if watching != plan.monitoredLimit || plan.appsChanged {
+            // Also when the iPhone stopped watching by itself (access turned off and on again, say).
+            let stopped = watching != nil && !center.activities.contains(DeviceActivityName(rawValue: id))
+            if watching != plan.monitoredLimit || plan.appsChanged || stopped {
                 do {
                     try watch(id, limit: watching, selection: plans.selection(id), center: center)
                     plan.monitoredLimit = watching

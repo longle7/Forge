@@ -14,7 +14,7 @@ name: TestFlight
 #   ASC_PRIVATE_KEY   the contents of AuthKey_<ID>.p8
 # Signing is automatic: Xcode uses the key to fetch certificates and profiles from Apple, so none are stored here.
 # That covers the app extensions too, and their capabilities. All but Family Controls, which Time Out needs: it signs for
-# TestFlight only once Apple has approved it, so it's left out until then (docs/family-controls-request.md).
+# TestFlight only once Apple has approved it for both bundle IDs (docs/family-controls-request.md).
 
 on:
   workflow_dispatch:

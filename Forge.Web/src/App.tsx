@@ -41,7 +41,7 @@ const TABS: { to: string; label: string; icon: IconName }[] = [
 ]
 
 export default function App() {
-  // Apple Health: bring in new Watch workouts when the app opens or comes back (syncHealth keeps it to every 5 minutes).
+  // Apple Health: bring in new Watch workouts when the app opens or comes back (syncHealth keeps it to once a minute).
   useEffect(() => {
     const sync = () => {
       if (!document.hidden) syncHealth().catch(() => {}) // not allowed: next time

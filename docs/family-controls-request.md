@@ -2,24 +2,22 @@
 
 Time Out blocks apps with Apple's Screen Time APIs (Family Controls, Managed Settings, Device Activity). Those build and
 run in development, but a TestFlight or App Store build is signed with the Family Controls entitlement only after Apple
-approves it for each bundle ID, and signing fails without it. So Time Out is off for now: its code and tests are all here,
-but the app hides it (`TIME_OUT` in `Forge.Web/src/timeout.ts`) and the iPhone build leaves Screen Time out.
+approves it for each bundle ID, and signing fails without it.
 
-## Turning Time Out on
+## Once Apple approves
 
-1. Once Apple has approved both bundle IDs below, tick **Family Controls (Distribution)** for each one: developer.apple.com →
-   Certificates, Identifiers & Profiles → Identifiers → the ID → Additional Capabilities.
-2. Revert the commit "Leave Screen Time out of the iPhone build" (`git log --grep="Leave Screen Time out"`). It brings back
-   the plugin, the entitlement, and the TimeOutMonitor extension. Then run `npm install` in `Forge.Web`.
-3. Set `TIME_OUT` to `true`, and update `EFFECTIVE_DATE` in `Forge.Web/src/legal.ts`: the Privacy Policy covers Screen
-   Time again.
-4. Merge, and run TestFlight.
+1. Tick **Family Controls (Distribution)** for each bundle ID below: developer.apple.com → Certificates, Identifiers &
+   Profiles → Identifiers → the ID → Additional Capabilities.
+2. Merge the pull request that turns Time Out on, if it isn't yet, and run TestFlight.
+
+To ship without Time Out again: set `TIME_OUT` to `false` in `Forge.Web/src/timeout.ts`, and redo the commit "Leave Screen
+Time out of the iPhone build" (`git cherry-pick 4bbfd2b`).
 
 ## How to send it
 
 1. Sign in as the Account Holder at https://developer.apple.com/contact/request/family-controls-distribution
 2. Send one request for each bundle ID below (the form asks for one at a time), pasting the text under it.
-3. Apple answers by email, usually in a few days to a few weeks. Once both are approved, turn Time Out on (above).
+3. Apple answers by email, usually in a few days to a few weeks. Once both are approved, do the steps above.
 
 | Bundle ID | What it is |
 |---|---|

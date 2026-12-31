@@ -59,7 +59,7 @@ describe('a new plan', () => {
     await sheetGone()
     const id = ScreenTime.chooseApps.mock.lastCall![0].id
     await savedPlans([{ id, name: 'Games', goals: { ...NO_GOALS, unlockAfterMeals: 2, unlockAfterWeighIn: true }, dailyLimitMinutes: 30, appCount: 3 }])
-    await waitFor(() => expect(ScreenTime.sync).toHaveBeenLastCalledWith({ plans: [{ id, locked: true, hasGoals: true, dailyLimitMinutes: 30 }] }))
+    await waitFor(() => expect(ScreenTime.sync).toHaveBeenLastCalledWith({ plans: [{ id, locked: true, hasGoals: true, freeDays: [], dailyLimitMinutes: 30 }] }))
   })
 
   it("says why no apps can be chosen when Screen Time isn't allowed, and saves the plan without them", async () => {
@@ -184,7 +184,7 @@ it('unlocks a plan as you do its goals, and locks it again when one is taken bac
   await waitFor(() => expect(saved('weighIns')).toEqual([{ date: TODAY, weight: 180 }]))
   await waitFor(() => expect(blocked()).toEqual({ social: false }))
   fireEvent.click(screen.getByRole('link', { name: 'Time Out' }))
-  expect(await card('Social')).toMatch(/Unlocked.*Weigh in\(done\)Finish today's habits \(1 of 1\)\(done\)/)
+  expect(await card('Social')).toMatch(/Goals done.*Weigh in\(done\)Finish today's habits \(1 of 1\)\(done\)/)
 
   await tap(/^Read: done/)
   await waitFor(async () => expect(await card('Social')).toContain('Locked'))

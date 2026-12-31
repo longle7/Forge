@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { TimeOutPlan } from './api'
-import { localDate } from './dates'
+import { addDays, localDate } from './dates'
 import { CHANGED, get, update } from './store'
 import { isUnlocked, todaySoFar, unlockGoals } from './timeout'
 
@@ -9,6 +9,7 @@ interface PlanLock {
   id: string
   locked: boolean // today's goals aren't all met yet
   hasGoals: boolean // locks again at midnight, when the goals start over
+  freeDays: string[] // but not on these coming days, which need nothing done (a rest day, no habits due)
   dailyLimitMinutes: number | null
 }
 
@@ -37,9 +38,12 @@ export async function chooseApps(id: string): Promise<number | undefined> {
 /** Each plan's lock, from what's logged today. */
 function planLocks(today: string): PlanLock[] {
   const day = todaySoFar({ plan: get('plan'), workouts: get('workouts'), food: get('foodLog').filter((f) => f.date === today), weighIns: get('weighIns'), habits: get('habits') }, today)
+  // The iPhone locks at midnight with Forge closed, so it's told about the week ahead.
+  const ahead = [1, 2, 3, 4, 5, 6, 7].map((n) => addDays(today, n)).map((date) => ({ date, day: todaySoFar({ plan: get('plan'), habits: get('habits') }, date) }))
   return get('timeoutPlans').map((plan) => {
     const goals = unlockGoals(plan.goals, day)
-    return { id: plan.id, locked: !isUnlocked(goals), hasGoals: goals.length > 0, dailyLimitMinutes: plan.dailyLimitMinutes ?? null }
+    const freeDays = goals.length ? ahead.filter((a) => isUnlocked(unlockGoals(plan.goals, a.day))).map((a) => a.date) : []
+    return { id: plan.id, locked: !isUnlocked(goals), hasGoals: goals.length > 0, freeDays, dailyLimitMinutes: plan.dailyLimitMinutes ?? null }
   })
 }
 
