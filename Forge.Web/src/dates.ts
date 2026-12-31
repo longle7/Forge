@@ -36,6 +36,16 @@ export function monthStart(day: string, months = 0): string {
 /** 0 = Sunday … 6 = Saturday. */
 export const weekday = (day: string) => parseDate(day).getDay()
 
+/** The Monday of `day`'s week: weeks run Monday to Sunday. */
+export function weekOf(day: string): string {
+  const date = parseDate(day)
+  date.setDate(date.getDate() - ((date.getDay() + 6) % 7))
+  return localDate(date)
+}
+
+/** The seven days of `day`'s week, Monday first. */
+export const weekDays = (day: string) => [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(weekOf(day), n))
+
 /** When a workout started, by the clock where it was done, so its day and time stay the same when you travel. */
 export const workoutStart = (workout: { startedAt: string; startedLocal?: string }) => workout.startedLocal ?? workout.startedAt
 

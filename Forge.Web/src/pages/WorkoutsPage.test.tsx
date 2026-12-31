@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { Routine } from '../api'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PlanDay, Routine, Workout } from '../api'
 import { loadDraft } from '../draft'
 import { get } from '../store'
 import { openApp } from '../testUi'
@@ -166,4 +166,56 @@ it('opens a day you trained from This Week, and any other day as its plan', asyn
   tap('button', 'History')
   fireEvent.click(await screen.findByRole('link', { name: /^Friday/ }))
   expect(await screen.findByRole('heading', { level: 1, name: 'Friday' })).toBeTruthy()
+})
+
+describe("Change, on today's card", () => {
+  const plans = (dayOfWeek: number, name: string, exerciseId: number): PlanDay => ({ dayOfWeek, name, createdAt: at('2026-12-01'), exercises: [{ exerciseId, sets: 3, reps: 8 }] })
+  const open = (workouts: Workout[] = []) =>
+    openApp('/workouts', {
+      seed: () => {
+        saved('plan', [plans(4, 'Push Day', BENCH), plans(6, 'Leg Day', SQUAT)]) // today, and Saturday
+        saved('routines', [PUSH_A])
+        saved('workouts', workouts)
+      },
+    })
+  const change = async (choice: RegExp) => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Change Today' })).getByRole('button', { name: choice }))
+  }
+
+  it("swaps today with a later day, starts that day's workout, and goes back to the usual plan", async () => {
+    await open()
+    await change(/^Leg Day\s*Swaps with Saturday/)
+    expect(await screen.findByRole('button', { name: 'Start Leg Day' })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Saturday, Push Day, planned' })).toBeTruthy()
+    await change(/^Back to the Usual Plan/)
+    expect(await screen.findByRole('button', { name: 'Start Push Day' })).toBeTruthy()
+    await change(/^Leg Day/)
+    fireEvent.click(await screen.findByRole('button', { name: 'Start Leg Day' }))
+    await screen.findByRole('textbox', { name: 'Workout name' })
+    expect(loadDraft()).toMatchObject({ name: 'Leg Day', exercises: [{ exerciseId: SQUAT }] })
+  })
+
+  it('rests today, and keeps the change when you edit the plan', async () => {
+    await open()
+    await change(/^Rest day/)
+    expect(await screen.findByText('Next: Leg Day, Saturday')).toBeTruthy()
+    fireEvent.click(screen.getByRole('link', { name: 'Thursday (today), rest day' }))
+    expect(await screen.findByText("This week only: Rest day. You're editing the usual Thursday.")).toBeTruthy()
+    tap('button', 'Save Thursday')
+    expect(await screen.findByText('Next: Leg Day, Saturday')).toBeTruthy()
+  })
+
+  it('starts a routine, and names what you did once you have trained', async () => {
+    await open()
+    await change(/^Push A\s*Start now/)
+    await screen.findByRole('textbox', { name: 'Workout name' })
+    expect(loadDraft()?.name).toBe('Push A')
+    cleanup()
+    await open([workout('w1', '2026-12-17', 'Push A', [set(BENCH, 135, 8)])])
+    expect(await screen.findByText('Done for today.')).toBeTruthy()
+    expect(screen.getByText('Done for today.').previousElementSibling?.textContent).toBe('Push A ')
+    expect(screen.queryByRole('button', { name: 'Change' })).toBeNull()
+  })
 })

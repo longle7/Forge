@@ -1,6 +1,6 @@
 import { MUSCLE_GROUPS, type DayTotals, type Exercise, type PlanDay, type Workout } from './api'
 import { addDays, localDate, parseDate, weekday, workoutDay } from './dates'
-import { counted, isRestDay, planFor } from './plan'
+import { isRestDay, planFor } from './plan'
 import { isLift, isWarmup, oneRepMax } from './workouts'
 
 /** The day the plan started counting: when its first weekday was planned. Undefined with no plan. */
@@ -20,7 +20,7 @@ export function plannedDays(plan: PlanDay[], workouts: Workout[], from: string, 
   const date = parseDate(from > start ? from : start)
   for (let day = localDate(date); day <= today; date.setDate(date.getDate() + 1), day = localDate(date)) {
     const done = trained.has(day)
-    if (!plan.some((p) => p.dayOfWeek === date.getDay() && (counted(p, day) || (done && p.until === day)))) continue
+    if (!planFor(plan, day, date.getDay()) && !(done && plan.some((p) => p.dayOfWeek === date.getDay() && p.until === day))) continue
     if (day === today && !done) continue
     days.push({ day, done })
   }
