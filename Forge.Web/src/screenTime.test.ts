@@ -81,6 +81,16 @@ describe('syncLocks', () => {
     expect(plugin.sync).toHaveBeenLastCalledWith({ plans: [expect.objectContaining({ id: 'meals', locked: false }), expect.objectContaining({ id: 'habits', locked: false })] })
   })
 
+  // Regression: the iPhone locked every plan at midnight, rest days too, until Forge was opened.
+  it("tells the iPhone which days of the week ahead need nothing done, so it doesn't lock at their midnight", async () => {
+    const planned = (dayOfWeek: number) => ({ dayOfWeek, name: 'Push Day', createdAt: '2026-11-02T12:00:00Z', exercises: [] })
+    await set('plan', [1, 3, 5].map(planned)) // Monday, Wednesday, Friday; NOW is a Sunday
+    await set('timeoutPlans', [plan('workout', { unlockAfterWorkout: true }), plan('meals too', { unlockAfterWorkout: true, unlockAfterMeals: 1 }), plan('no goals')])
+    await syncLocks(NOW)
+    const freeDays = Object.fromEntries(plugin.sync.mock.lastCall![0].plans.map((p: { id: string; freeDays: string[] }) => [p.id, p.freeDays]))
+    expect(freeDays).toEqual({ workout: ['2026-12-15', '2026-12-17', '2026-12-19', '2026-12-20'], 'meals too': [], 'no goals': [] })
+  })
+
   it("ignores counts for plans it doesn't have, and saves nothing when the counts already match", async () => {
     await set('timeoutPlans', [plan('social', {}, 2)])
     const saved = storage.get('forge.data.timeoutPlans')

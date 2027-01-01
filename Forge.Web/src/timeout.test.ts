@@ -71,9 +71,9 @@ describe('syncLocks', () => {
     await syncLocks(now)
     expect(screenTime.sync).toHaveBeenLastCalledWith({
       plans: [
-        { id: 'workout', locked: true, hasGoals: true, dailyLimitMinutes: null },
-        { id: 'weigh-in', locked: false, hasGoals: true, dailyLimitMinutes: 45 },
-        { id: 'limit only', locked: false, hasGoals: false, dailyLimitMinutes: 60 },
+        { id: 'workout', locked: true, hasGoals: true, freeDays: [], dailyLimitMinutes: null },
+        { id: 'weigh-in', locked: false, hasGoals: true, freeDays: [], dailyLimitMinutes: 45 },
+        { id: 'limit only', locked: false, hasGoals: false, freeDays: [], dailyLimitMinutes: 60 },
       ],
     })
   })
@@ -82,7 +82,7 @@ describe('syncLocks', () => {
     await set('timeoutPlans', [plan('workout', { unlockAfterWorkout: true })])
     await set('workouts', [{ id: 'w', name: 'Push', startedAt: '2026-12-13T10:00', finishedAt: '2026-12-13T11:00', sets: [] }])
     await syncLocks(now)
-    expect(screenTime.sync).toHaveBeenLastCalledWith({ plans: [{ id: 'workout', locked: false, hasGoals: true, dailyLimitMinutes: null }] })
+    expect(screenTime.sync).toHaveBeenLastCalledWith({ plans: [{ id: 'workout', locked: false, hasGoals: true, freeDays: [], dailyLimitMinutes: null }] })
   })
 
   it("takes each plan's app count from the iPhone (a backup restored on another phone has none chosen)", async () => {

@@ -54,7 +54,7 @@ const HEART_RATE_FAILED_KEY = 'forge.healthHeartRateFailed' // the workout whose
 /** Home's Connect card was dismissed with Not Now (HealthSettings.tsx). */
 export const HEALTH_PROMPT_KEY = 'forge.healthPromptDismissed'
 const FIRST_SYNC_DAYS = 30
-const EVERY_MS = 5 * 60_000
+const EVERY_MS = 60_000
 
 /** Apple Health is only on the iPhone app. */
 export const healthSupported = () => Capacitor.getPlatform() === 'ios'
@@ -334,7 +334,7 @@ let syncing: Promise<number> | undefined
  * as a workout you logged in Forge adds its calories and heart rate to it; any other becomes a workout of its own,
  * saved under Apple Health's ID so it's never added twice (see placeWatchWorkout). Then the last week's active calories,
  * for the calorie budget (see dayBudget), and the last 30 days' weights from a smart scale, as weigh-ins on days without
- * one. Runs when the app opens or comes back (at most every 5 minutes), and with `force` once you've saved a workout and
+ * one. Runs when the app opens or comes back (at most once a minute: a Watch workout can be what unlocks Time Out), and with `force` once you've saved a workout and
  * from Settings → Sync Now. Resolves to how many workouts came in or got Watch data.
  */
 export function syncHealth(force = false): Promise<number> {

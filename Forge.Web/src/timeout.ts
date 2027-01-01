@@ -4,10 +4,10 @@ import { isRestDay, planFor, workedOut } from './plan'
 import { formatDuration, plural } from './workouts'
 
 /**
- * Off until Apple approves Family Controls, which blocking apps needs (docs/family-controls-request.md says how to turn
- * it on). While it's off its tab is Habits, and nothing mentions Time Out; plans already saved stay in your data.
+ * Blocking apps needs Apple's Family Controls in the build's signing (docs/family-controls-request.md). Turned off, its
+ * tab is Habits, and nothing mentions Time Out; plans already saved stay in your data.
  */
-export const TIME_OUT: boolean = false
+export const TIME_OUT: boolean = true
 
 /** What today looks like, as far as Time Out's goals go. */
 export interface TodaySoFar {
@@ -74,9 +74,12 @@ export const isUnlocked = (goals: UnlockGoal[]) => goals.every((g) => g.met)
 /** A daily limit as words: "1h 30m a day". */
 export const limitLabel = (minutes: number) => `${formatDuration(minutes * 60_000)} a day`
 
-/** A plan's line under its name: locked or not (by its goals), how many apps it blocks, and its daily limit. */
+/**
+ * A plan's line under its name: locked or not (by its goals), how many apps it blocks, and its daily limit. With a limit
+ * it only says the goals are done: the limit may have blocked the apps again, which only the iPhone knows.
+ */
 export function planSummary(plan: TimeOutPlan, goals: UnlockGoal[]): string {
-  const state = goals.length === 0 ? 'No goals' : isUnlocked(goals) ? 'Unlocked' : 'Locked'
+  const state = goals.length === 0 ? 'No goals' : !isUnlocked(goals) ? 'Locked' : plan.dailyLimitMinutes ? 'Goals done' : 'Unlocked'
   const apps = plan.appCount ? `${plan.appCount} chosen` : 'No apps chosen'
   return [state, apps, plan.dailyLimitMinutes && `Limit ${limitLabel(plan.dailyLimitMinutes)}`].filter(Boolean).join(' · ')
 }

@@ -72,7 +72,7 @@ export default function HomePage() {
     { label: 'Eat', value: budget ? eaten / budget : 0, color: RING.eat, detail: goals ? `${formatKcal(eaten)} of ${formatKcal(budget)} kcal` : 'Set goal', to: goals ? '/calories' : '/setup' },
     // Unlock joins once Time Out has goals to meet.
     ...(unlock.length
-      ? [{ label: 'Unlock', value: met / unlock.length, color: RING.unlock, to: '/timeout', detail: isUnlocked(unlock) ? 'Apps unlocked' : `Locked · ${met} of ${unlock.length} goals` }]
+      ? [{ label: 'Unlock', value: met / unlock.length, color: RING.unlock, to: '/timeout', detail: isUnlocked(unlock) ? 'Goals done' : `Locked · ${met} of ${unlock.length} goals` }]
       : []),
   ]
 

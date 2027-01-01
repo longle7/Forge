@@ -32,8 +32,8 @@ const open = (path: string, settings: Record<string, string> = {}, data: object 
       for (const [key, value] of Object.entries(settings)) localStorage.setItem(key, value)
     },
   })
-// Synced 3 minutes ago, so opening the app doesn't sync again by itself (it does every 5).
-const CONNECTED = { 'forge.healthConnected': '1', 'forge.healthSyncedAt': String(time(11, 57)) }
+// Synced 30 seconds ago, so opening the app doesn't sync again by itself (it does once a minute).
+const CONNECTED = { 'forge.healthConnected': '1', 'forge.healthSyncedAt': String(time(12) - 30_000) }
 const button = (name: string) => screen.findByRole('button', { name })
 const tap = async (name: string) => fireEvent.click(await button(name))
 const tab = (name: string) => fireEvent.click(screen.getByRole('link', { name }))
